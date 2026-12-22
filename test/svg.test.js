@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_APPEARANCE } from "../src/appearance.js";
+import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
+import { SCREEN, createRenderer } from "../src/render.js";
+import { lengthOf } from "../src/stage.js";
+import { animatedSvg } from "../src/svg.js";
+
+const base = { tool: "", settled: false, hatching: false, babies: 0, mood: 1, energy: 1 };
+const scenes = [
+  ...Object.entries(VARIANTS).flatMap(([state, list]) => list.map(variant => ({ ...base, state, variant }))),
+  ...Object.entries(TOOL_VARIANTS).flatMap(([tool, list]) => list.map(variant => ({ ...base, state: "working", tool, variant }))),
+  { ...base, state: "working", tool: "Other", variant: "busy" },
+];
+
+test("a picture is plain shapes: no script, no link, nothing from elsewhere", () => {
+  for (const scene of scenes) {
+    const svg = animatedSvg(scene, DEFAULT_APPEARANCE);
+    assert.doesNotMatch(svg.replace("http://www.w3.org/2000/svg", ""), /script|href|url\(|http|\son\w+=/i);
+    assert.doesNotMatch(svg, /undefined|NaN/);
+  }
+});
+
+/** What the SVG shows in frame `i` of `count`, read back from its markup: a list of colours. */
+function readFrame(svg, i, count) {
+  const { W, H } = SCREEN, pixels = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
+  const inner = svg.slice(svg.indexOf("<g transform"));
+  const draw = shapes => {
+    for (const [, colour, d] of shapes.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
+      for (const [, x, y, n] of d.matchAll(/M(\d+) (\d+)h(\d+)/g)) pixels.fill(colour, y * W + +x, y * W + +x + +n);
+  };
+  draw(inner.replace(/<g( class="r")? opacity.*?<\/g>/g, ""));
+  for (const [, shapes, values, times] of inner.matchAll(/<g(?: class="r")? opacity[^>]*>(.*?)<animate[^>]* values="([^"]+)" keyTimes="([^"]+)"/g)) {
+    const at = times.split(";").findLastIndex(time => Number(time) <= (i + 0.5) / count);
+    if (values.split(";")[at] === "1") draw(shapes);
+  }
+  return pixels;
+}
+
+/** The same moment, straight from the renderer. */
+function render(scene, look, t) {
+  const { W, H } = SCREEN, pixels = new Array(W * H).fill("");
+  const ctx = { fillStyle: "", fillRect(x, y, w, h) { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let k = Math.max(0, x); k < Math.min(W, x + w); k++) pixels[j * W + k] = this.fillStyle; } };
+  createRenderer(ctx).draw(scene.state, { ...scene, act: { variant: scene.variant, since: t } }, t, look);
+  return pixels;
+}
+
+test("frame by frame, the picture is what the renderer draws", () => {
+  for (const scene of scenes.filter(s => s.state !== "egg" && !lengthOf({ ...s, act: s }).once)) {
+    const svg = animatedSvg(scene, DEFAULT_APPEARANCE), ms = Number(/dur="(\d+)ms"/.exec(svg)[1]), count = Math.round(ms / 80);
+    for (const i of [0, 7, Math.floor(count / 2), count - 1]) {
+      const got = readFrame(svg, i, count), want = render({ ...scene, hatch: Infinity }, DEFAULT_APPEARANCE, i * 80);
+      assert.equal(got.findIndex((colour, at) => colour !== want[at]), -1, `${scene.state} ${scene.variant} frame ${i}: first pixel that differs`);
+    }
+  }
+});
+
+test("a loop goes round; an ending plays once and holds", () => {
+  const loop = animatedSvg({ ...base, state: "waiting", variant: "wave" }, DEFAULT_APPEARANCE);
+  assert.match(loop, /repeatCount="indefinite"/);
+  const once = animatedSvg({ ...base, state: "talking", variant: "report" }, DEFAULT_APPEARANCE);
+  assert.match(once, /fill="freeze"/);
+  assert.doesNotMatch(once, /indefinite/);
+});
+
+test("the same scene is always the same picture", () => {
+  assert.equal(animatedSvg(scenes[1], DEFAULT_APPEARANCE), animatedSvg({ ...scenes[1] }, { ...DEFAULT_APPEARANCE }));
+});

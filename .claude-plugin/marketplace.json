@@ -1,0 +1,11 @@
+{
+  "name": "shellmate",
+  "owner": { "name": "The Shellmate contributors" },
+  "plugins": [
+    {
+      "name": "shellmate",
+      "source": "./",
+      "description": "A pixel pet that pops up beside your Claude Code session and acts out what Claude is doing."
+    }
+  ]
+}
