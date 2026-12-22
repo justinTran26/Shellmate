@@ -67,6 +67,19 @@ describe('the question at the start', () => {
     })
   }
 
+  // The app pauses a session nobody is using, and the open question is closed with it.
+  for (const [answer, times] of [[undefined, 2], ['Not this time', 1]] as const) {
+    test(`coming back after ${answer ?? 'no answer'} asks ${times === 2 ? 'again' : 'no more'}`, async ($, on) => {
+      const { seen, clock } = engine(on, { answer })
+      await $.session.start(START)
+      await clock.settle()
+      await $.session.start(START)
+      await clock.settle()
+      expect(seen.asked).toHaveLength(times)
+      expect(seen.opened).toHaveLength(0)
+    })
+  }
+
   test('"always" brings him without asking', async ($, on) => {
     const { seen, clock } = engine(on, { store: { when: 'always' } })
     await $.session.start(START)

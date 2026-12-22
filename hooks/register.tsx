@@ -35,7 +35,7 @@ const CREW_KEY = 'crew'
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
 const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-1' })
-const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-1' })
+const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-2' })
 
 // One session, one pet. All of this starts over when the plugin is reloaded.
 const pet = new PanelPet()
@@ -109,7 +109,14 @@ async function greet($: EngineInterface) {
   let answer = ''
   try {
     answer = await $.ui.ask(PLUGIN.question, { header: 'Shellmate', options: [ANSWERS.yes, ANSWERS.always, ANSWERS.no, ANSWERS.never] })
-  } catch { /* dismissed: not this time */ } finally { asking = false }
+  } catch {
+    // Closed without an answer, which may not have been the person's doing: the app pauses a session nobody
+    // is using, and an open question goes with it. That is not a no, so nothing is remembered, and coming
+    // back to the session asks again.
+    $.ui.log(PLUGIN.unanswered)
+
+    return
+  } finally { asking = false }
 
   if (answer === ANSWERS.always) await $.store.set(WHEN_KEY, 'always')
   if (answer === ANSWERS.never) await $.store.set(WHEN_KEY, 'never')
@@ -151,6 +158,7 @@ export const register: Register = on => {
     })
     $.clock.every(LOOK_MS, () => void refresh($))
     const started = await next(e)
+    greeted = false
     void greet($)   // not waited for: the session does not stand still for a pet
 
     return started

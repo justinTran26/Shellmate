@@ -274,6 +274,7 @@ export const PLUGIN = Object.freeze({
   command: "Bring your pet into this session, or say when to ask",
   question: "Want a Shellmate for this session?",
   answers: Object.freeze({ yes: "Yes, this time", always: "Always", no: "Not this time", never: "Never ask" }),
+  unanswered: "No pet for now. /shellmate brings one in at any time.",
   nobody: "No pet here yet.",
   here: (name, always) => name + " is here." + (always ? " He will come along to every session." : ""),
   left: "Your Shellmate has left this session. /shellmate brings him back.",
