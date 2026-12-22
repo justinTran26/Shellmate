@@ -1,0 +1,26 @@
+{
+  "name": "shellmate",
+  "version": "0.1.0",
+  "description": "A pixel pet that lives through a Claude Code session.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test",
+    "shots": "node scripts/shots.js",
+    "live:install": "node scripts/hooks.js install",
+    "live:uninstall": "node scripts/hooks.js uninstall",
+    "live:status": "node scripts/hooks.js status"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0"
+  }
+}

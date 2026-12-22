@@ -1,0 +1,23 @@
+node_modules/
+
+# Real session transcripts hold private code and prompts. Never commit them.
+# Only the hand-written fixture is tracked. If you keep transcripts next to the
+# app while testing, leave them as .jsonl or put them in transcripts/.
+*.jsonl
+!fixtures/*.jsonl
+/transcripts/
+
+# Scratch pictures from scripts/shots.js. The README picture in docs/ is tracked.
+/shots.png
+
+# Written by Claude Code beside a plugin it loads from here.
+/.claude-plugin/types/
+
+# Local settings, secrets, editor and OS noise
+.claude/settings.local.json
+.env
+.env.*
+.DS_Store
+*.log
+.idea/
+.vscode/
