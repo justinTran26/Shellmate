@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_APPEARANCE, PARTS, normalizeAppearance } from "../src/appearance.js";
+import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
+import { GUYS } from "../src/guys.js";
+import { PREVIEWS } from "../src/labels.js";
+import { HUE } from "../src/props.js";
+import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
+import { SCENES } from "../src/scenes.js";
+
+const WHO = Object.keys(GUYS);
+const POSES = PREVIEWS.map(p => p[0]);
+const HATS = PARTS.find(p => p[0] === "hat")[2].map(c => c[0]);
+/** A guy the way he comes. */
+const own = (guy, extra = {}) => ({ ...DEFAULT_APPEARANCE, guy, color: GUYS[guy].color, eyes: GUYS[guy].eyes, ...extra });
+
+/** Stands in for a canvas context: paints into a grid so tests can look at the picture. Anything off the screen is counted. */
+function fakeContext({ W, H } = SCREEN) {
+  const grid = new Array(W * H).fill("");
+  return {
+    grid, problems: new Set(), calls: 0, fillStyle: "",
+    fillRect(x, y, w, h) {
+      this.calls++;
+      if (![x, y, w, h].every(Number.isInteger) || w < 1 || h < 1) this.problems.add(`bad rect ${x},${y},${w},${h}`);
+      if (!/^#[0-9a-f]{6}$/.test(this.fillStyle)) this.problems.add(`bad colour ${this.fillStyle}`);
+      if (x < 0 || y < 0 || x + w > W || y + h > H) this.problems.add(`off the screen at ${x},${y}`);
+      for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) grid[j * W + i] = this.fillStyle;
+    },
+  };
+}
+
+/** Draw one moment of one pose; returns the context. */
+function paint(pose, look = DEFAULT_APPEARANCE, { now = 5944, hatch = Infinity, since = 3000, mood = 1, energy = 1, babies } = {}) {
+  const ctx = fakeContext(), [state, tool = "", variant = ""] = pose.split(":");
+  createRenderer(ctx).draw(state, { tool, act: { variant, since }, babies: babies ?? (tool === "Agent" ? 1 : 0), hatch, mood, energy }, now, look);
+  return ctx;
+}
+const picture = ctx => ctx.grid.join("");
+const has = (ctx, colour) => ctx.grid.includes(colour);
+const count = (ctx, colour) => ctx.grid.filter(c => c === colour).length;
+const clean = (ctx, what) => assert.deepEqual([...ctx.problems], [], what);
+
+test("every version the director can pick has a scene, and every scene can be picked", () => {
+  for (const [state, variants] of Object.entries(VARIANTS)) {
+    if (state === "egg") continue;   // drawn by the renderer itself
+    const scenes = Object.keys(SCENES[state]).filter(name => state !== "idle" || name !== "still");   // for the builder only
+    assert.deepEqual(scenes.sort(), [...variants].sort(), state);
+  }
+  for (const [tool, variants] of Object.entries(TOOL_VARIANTS)) assert.deepEqual(Object.keys(SCENES.working[tool]).sort(), [...variants].sort(), tool);
+});
+
+test("every pose draws cleanly and stays on the screen, for every guy in every hat", () => {
+  for (const guy of WHO) for (const hat of HATS) for (const pose of POSES) for (const [since, now] of [[0, 1000], [450, 2250], [3000, 5944]]) {
+    clean(paint(pose, own(guy, { hat }), { since, now, babies: 1 }), `${pose} ${guy} ${hat} ${since}`);
+  }
+});
+
+test("nothing leaves the screen at any moment of a pose", () => {
+  // The tallest hat and the widest one, through a dozen seconds of every pose.
+  for (const guy of WHO) for (const pose of POSES) for (let since = 0; since <= 12000; since += 240) {
+    clean(paint(pose, own(guy, { hat: since % 480 ? "tophat" : "cowboy" }), { since, now: 4000 + since * 1.37, babies: 2 }), `${pose} ${guy} since=${since}`);
+  }
+});
+
+test("every colour, eyes and hat draws on every guy, and shows", () => {
+  for (const guy of WHO) for (const [key, , choices] of PARTS) {
+    const pictures = new Set(choices.map(([id]) => {
+      const ctx = paint("idle::still", own(guy, { [key]: id }));
+      clean(ctx, `${guy} ${key}=${id}`);
+      return picture(ctx);
+    }));
+    assert.equal(pictures.size, choices.length, `${guy}: every ${key} looks different`);
+  }
+});
+
+test("each pose looks different from every other", () => {
+  for (const guy of WHO) {
+    const seen = new Map();
+    for (const pose of POSES) {
+      const pic = picture(paint(pose, own(guy)));
+      assert.ok(!seen.has(pic), `${pose} looks the same as ${seen.get(pic)} (${guy})`);
+      seen.set(pic, pose);
+    }
+  }
+});
+
+test("drawing is a pure function of its inputs, whatever the clock says", () => {
+  for (const pose of POSES) {
+    assert.equal(picture(paint(pose)), picture(paint(pose)), pose);
+    clean(paint(pose, DEFAULT_APPEARANCE, { now: -5000, since: 0 }), pose);
+  }
+});
+
+test("a state or tool nobody has drawn yet still gets a picture", () => {
+  for (const pose of ["working:SomethingNew:busy", "working:Bash:unheard-of", "sad::unheard-of", "idle::"]) clean(paint(pose), pose);
+});
+
+test("nothing is redrawn until the picture changes", () => {
+  const ctx = fakeContext(), renderer = createRenderer(ctx);
+  const draw = (now, look = DEFAULT_APPEARANCE) => { ctx.calls = 0; renderer.draw("idle", { act: { variant: "calm", since: 0 } }, now, look); return ctx.calls; };
+  assert.ok(draw(1600) > 0);
+  assert.equal(draw(1610), 0, "the same frame again");
+  assert.ok(draw(1610, own("cat")) > 0, "another guy");
+  assert.ok(draw(1700, own("cat")) > 0, "the next frame");
+});
+
+test("he stands in one place whatever he is doing", () => {
+  const { W } = SCREEN;
+  /** The leftmost column with anything of his in it. */
+  const standsAt = ctx => { for (let x = 0; x < W; x++) for (let y = 0; y < 40; y++) if (ctx.grid[y * W + x] !== ctx.grid[0]) return x; return W; };
+  for (const guy of ["robot", "dino"]) {
+    const home = standsAt(paint("talking::aside", own(guy)));
+    for (const pose of POSES.filter(p => /^(idle|talking|working|sad::wince)/.test(p) && !p.startsWith("working:Read"))) {
+      assert.ok(Math.abs(standsAt(paint(pose, own(guy))) - home) <= 1, `${pose} moved the ${guy}`);
+    }
+  }
+});
+
+test("thinking is a bulb: off while the prompt sinks in, lit once he is working it out", () => {
+  for (const since of [0, 400, 800, 1200, 2000]) {
+    assert.ok(has(paint("idle::calm", DEFAULT_APPEARANCE, { since }), HUE.gold), "calm: lit");
+    assert.ok(!has(paint("idle::pondering", DEFAULT_APPEARANCE, { since }), HUE.gold), "pondering: off");
+  }
+  const lit = Array.from({ length: 20 }, (_, i) => has(paint("idle::restless", DEFAULT_APPEARANCE, { since: i * 80 }), HUE.gold));
+  assert.ok(lit.includes(true) && lit.includes(false), "restless: it flickers");
+});
+
+test("each kind of news has its colour: green for passed, red for failed", () => {
+  for (const pose of ["party::cheer", "party::encore", "talking::report"]) assert.ok(has(paint(pose), HUE.green), pose);
+  for (const pose of ["sad::wince", "sad::crushed"]) assert.ok(has(paint(pose), HUE.red), pose);
+  assert.ok(count(paint("sad::crushed"), HUE.red) > count(paint("sad::wince"), HUE.red), "failed tests are a bigger deal than one failed call");
+  assert.ok(count(paint("party::encore"), HUE.green) > 0 && picture(paint("party::encore")) !== picture(paint("party::cheer")));
+});
+
+test("props show how far the work has got", () => {
+  const written = since => count(paint("working:Write:pencil", DEFAULT_APPEARANCE, { since }), HUE.dark);
+  assert.ok(written(240) < written(1500) && written(1500) < written(3000), "a page fills up");
+  const ticks = since => count(paint("working:Todo:checklist", DEFAULT_APPEARANCE, { since }), HUE.green);
+  assert.ok(ticks(80) === 0 && ticks(960) > 0 && ticks(1760) > ticks(960), "a list is ticked off");
+  const edit = since => paint("working:Edit:diff", DEFAULT_APPEARANCE, { since });
+  assert.ok(has(edit(240), HUE.red) && !has(edit(240), HUE.green), "an edit starts out red");
+  assert.ok(has(edit(1760), HUE.green), "and turns green");
+  assert.ok(!has(paint("working:Mcp:plug", DEFAULT_APPEARANCE, { since: 80 }), HUE.green));
+  assert.ok(!has(paint("working:Mcp:plug", DEFAULT_APPEARANCE, { since: 2080 }), HUE.red), "a plug that is in has no red light");
+});
+
+test("eyes that rest closed open when there is something to look at", () => {
+  // With the same pose, closed eyes and block eyes only differ while he is not looking at anything.
+  const same = pose => picture(paint(pose, own("cat", { eyes: "closed" }))) === picture(paint(pose, own("cat", { eyes: "blocks" })));
+  assert.ok(!same("idle::still") && !same("talking::aside"));
+  assert.ok(same("working:Read:code") && same("idle::calm") && same("waiting::notice"));
+});
+
+test("a helper shows beside him for as long as one is at work", () => {
+  for (const guy of WHO) {
+    const alone = picture(paint("idle::calm", own(guy), { babies: 0 })), helped = picture(paint("idle::calm", own(guy), { babies: 1 }));
+    assert.notEqual(alone, helped, guy);
+  }
+  assert.notEqual(picture(paint("working:Agent:helper", undefined, { babies: 1 })), picture(paint("working:Agent:helper", undefined, { babies: 2 })), "two helpers");
+});
+
+test("the session shows in him: mood and energy", () => {
+  assert.notEqual(picture(paint("idle::calm", undefined, { mood: 0.2 })), picture(paint("idle::calm")), "low mood");
+  const tempo = energy => [5000, 5400, 5800, 6200, 6600].map(now => picture(paint("idle::calm", undefined, { energy, now }))).join("|");
+  assert.notEqual(tempo(0.05), tempo(1), "low energy");
+});
+
+test("the egg shows whose it is, and hatching throws shell about, briefly", () => {
+  assert.notEqual(picture(paint("egg::egg")), picture(paint("egg::egg", own("robot", { color: "coral" }))));
+  assert.notEqual(picture(paint("egg::egg", undefined, { since: 0 })), picture(paint("egg::egg", undefined, { since: 3000 })), "the crack runs");
+  const calm = picture(paint("idle::calm"));
+  assert.notEqual(picture(paint("idle::calm", undefined, { hatch: 300 })), calm);
+  assert.equal(picture(paint("idle::calm", undefined, { hatch: 5000 })), calm);
+});
+
+test("a new pose lands with a dip that settles", () => {
+  const ctx = fakeContext(), renderer = createRenderer(ctx), dino = own("dino");
+  const info = variant => ({ act: { variant, since: 0 } });
+  renderer.draw("idle", info("calm"), 960, dino);
+  renderer.draw("sad", info("crushed"), 1000, dino);
+  const landing = picture(ctx);
+  renderer.draw("sad", info("crushed"), 1200, dino);
+  assert.notEqual(picture(ctx), landing);
+});
+
+test("the builder's small pictures draw cleanly and tell the choices apart", () => {
+  for (const [draw, size, key] of [[drawPortrait, PORTRAIT, "guy"], [drawPortrait, PORTRAIT, "hat"], [drawFace, FACE, "eyes"]]) {
+    const pictures = new Set(PARTS.find(p => p[0] === key)[2].map(([id]) => {
+      const ctx = fakeContext(size);
+      draw(ctx, normalizeAppearance({ ...DEFAULT_APPEARANCE, [key]: id }));
+      if (draw === drawPortrait) clean(ctx, `${key}=${id}`);   // a face is cropped on purpose
+      assert.ok(ctx.grid.every(Boolean));
+      return picture(ctx);
+    }));
+    assert.equal(pictures.size, PARTS.find(p => p[0] === key)[2].length, key);
+  }
+});

@@ -1,0 +1,162 @@
+/**
+ * The drawing kit the guys, their hats and their props are made with: simple
+ * shapes, shaded and outlined the same way, so everything looks like it
+ * belongs together. A Pen collects pixels; render.js copies them to a canvas.
+ * No DOM.
+ *
+ * Coordinates are the guy's own: x 0..40 with his middle at 20, feet on row 31.
+ * Props sit to his right, around x 52.
+ */
+
+export const WHITE = "#ffffff";
+export const CREAM = "#fff3e0";
+export const PAPER = "#fff6e6";
+
+const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+
+/** The colour `k` of the way from a to b. Colours are always "#rrggbb", in lower case. */
+export function mix(a, b, k) {
+  const to = channels(b);
+  return "#" + channels(a).map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, "0")).join("");
+}
+
+/** The same colour in shadow. */
+export const shade = c => mix(c, "#33285a", 0.2);
+
+/** Whether two colours are too close to tell apart next to each other. */
+export function near(a, b) {
+  const to = channels(b);
+  return channels(a).reduce((sum, v, i) => sum + Math.abs(v - to[i]), 0) < 70;
+}
+
+// Pixels are kept in a Map under one number per position, which leaves room for negative coordinates.
+const MARGIN = 32, ROW = 256;
+const keyOf = (x, y) => (y + MARGIN) * ROW + x + MARGIN;
+const xOf = key => (key % ROW) - MARGIN;
+const yOf = key => Math.floor(key / ROW) - MARGIN;
+const NEIGHBOURS = [-1, 1, -ROW, ROW];
+
+export class Pen {
+  /** @param {string} colour the main colour: outlines and dark details are a deep version of it */
+  constructor(colour) {
+    this.edge = mix(colour, "#1b1930", 0.76);
+    this.ink = mix(colour, "#14122a", 0.9);
+    this.out = new Map();      // everything drawn so far
+    this.group = this.out;     // what is being drawn into right now: the picture itself, or a layer
+    this.dx = 0; this.dy = 0;
+  }
+
+  /** Every pixel as fn(x, y, colour). */
+  each(fn) { for (const [key, colour] of this.out) fn(xOf(key), yOf(key), colour); }
+
+  /* ---- grouping ---- */
+
+  put(x, y, c) { this.group.set(keyOf(Math.round(x) + this.dx, Math.round(y) + this.dy), c); }
+
+  /** Draw fn moved by (dx, dy), in whole pixels. */
+  at(dx, dy, fn) {
+    this.dx += dx; this.dy += dy;
+    fn();
+    this.dx -= dx; this.dy -= dy;
+  }
+
+  /** Run fn into a group of its own, and return that group. */
+  #apart(fn) {
+    const before = this.group, own = this.group = new Map();
+    fn();
+    this.group = before;
+    return own;
+  }
+
+  /**
+   * A layer: everything fn draws gets one outline round the whole of it. A
+   * `soft` layer blends into what is already behind it, so a head sits on a
+   * body without a hard line between the two.
+   */
+  layer(fn, soft = false) {
+    const own = this.#apart(fn), line = new Map();
+    for (const key of own.keys()) for (const step of NEIGHBOURS) {
+      if (own.has(key + step)) continue;
+      const under = this.out.get(key + step);
+      line.set(key + step, soft && under && under !== this.edge ? mix(under, "#2a2148", 0.3) : this.edge);
+    }
+    for (const part of [line, own]) for (const [key, c] of part) this.out.set(key, c);
+  }
+
+  /** Erase what fn draws from the current layer. */
+  cut(fn) { for (const key of this.#apart(fn).keys()) this.group.delete(key); }
+
+  /** Draw fn only where the current layer already has something: markings that stay inside the shape. */
+  inside(fn) { for (const [key, c] of this.#apart(fn)) if (this.group.has(key)) this.group.set(key, c); }
+
+  /** Draw fn, and its mirror image on the other side of his middle (x = 20). */
+  both(fn) {
+    for (const [key, c] of this.#apart(fn)) {
+      const x = xOf(key) - this.dx, y = yOf(key) - this.dy;
+      this.put(x, y, c);
+      this.put(40 - x, y, c);
+    }
+  }
+
+  /* ---- shapes. `flat` leaves out the shading along the lower right. ---- */
+
+  box(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.put(x + i, y + j, c); }
+
+  /** An ellipse centred on (cx, cy). Rows below `bottom` are left off. */
+  oval(cx, cy, rx, ry, c, flat = false, bottom = Infinity) {
+    const hit = (x, y) => ((x - cx) / (rx + 0.35)) ** 2 + ((y - cy) / (ry + 0.35)) ** 2 <= 1;
+    for (let y = Math.floor(cy - ry - 1); y <= Math.min(cy + ry + 1, bottom); y++) {
+      for (let x = Math.floor(cx - rx - 1); x <= cx + rx + 1; x++) {
+        if (hit(x, y)) this.put(x, y, flat || (hit(x + 2, y + 1) && y < bottom) ? c : shade(c));
+      }
+    }
+  }
+
+  /** A box with corners rounded by r. */
+  round(x, y, w, h, r, c, flat = false) {
+    for (let j = 0; j < h; j++) {
+      const e = Math.min(j, h - 1 - j);
+      const inset = e < r ? Math.round(r - Math.sqrt(Math.max(0, r * r - (r - e - 0.5) ** 2))) : 0;
+      for (let i = inset; i < w - inset; i++) this.put(x + i, y + j, flat || (i < w - inset - 2 && j < h - 1) ? c : shade(c));
+    }
+  }
+
+  /** A filled polygon. */
+  poly(points, c) {
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
+      let on = false;
+      const px = x - 0.01, py = y + 0.01;
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [xi, yi] = points[i], [xj, yj] = points[j];
+        if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) on = !on;
+      }
+      if (on) this.put(x, y, c);
+    }
+  }
+
+  /** A smooth closed curve through the points (a Catmull-Rom spline), filled. */
+  curve(points, c, flat = false) {
+    const n = points.length, path = [];
+    for (let i = 0; i < n; i++) {
+      const [a, b, d, e] = [-1, 0, 1, 2].map(k => points[(i + k + n) % n]);
+      for (let s = 0; s < 10; s++) {
+        const t = s / 10;
+        path.push([0, 1].map(k => 0.5 * (2 * b[k] + (d[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * d[k] - e[k]) * t * t + (3 * b[k] - a[k] - 3 * d[k] + e[k]) * t * t * t)));
+      }
+    }
+    const filled = this.#apart(() => this.poly(path, c));
+    for (const key of filled.keys()) this.group.set(key, flat || filled.has(key + ROW + 2) ? c : shade(c));
+  }
+
+  /** A line `w` pixels thick. */
+  line([x0, y0], [x1, y1], w, c) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))), o = w >> 1;
+    for (let i = 0; i <= n; i++) this.box(x0 + (x1 - x0) * i / n - o, y0 + (y1 - y0) * i / n - o, w, w, c);
+  }
+
+  /** Pixel art: rows of text in which every "X" is a pixel. */
+  art(rows, x, y, c) {
+    rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === "X") this.put(x + i, y + j, c); });
+  }
+}

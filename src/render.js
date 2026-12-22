@@ -1,0 +1,167 @@
+/**
+ * Puts a picture together: the backdrop, the guy in the pose his scene asks
+ * for, his hat, and the prop. The only output is a 2D canvas context
+ * (fillStyle and fillRect), so this runs against a fake context in tests.
+ *
+ * Who he is comes from guys.js and wardrobe.js, what he does from scenes.js.
+ * Every picture is a function of its inputs; nothing is random.
+ */
+import { GUYS } from "./guys.js";
+import { CREAM, Pen, WHITE, mix, near } from "./pen.js";
+import { toolFamily } from "./rules.js";
+import { helper, sceneFor } from "./scenes.js";
+import { COLORS, HATS, isBareheaded } from "./wardrobe.js";
+
+/** The screen, in the guy's own pixels. LEFT and TOP are where his (0, 0) is. */
+export const SCREEN = Object.freeze({ W: 78, H: 52, LEFT: 12, TOP: 12 });
+/** The size of a small picture of him on his own (see drawPortrait). */
+export const PORTRAIT = Object.freeze({ W: 48, H: 48, LEFT: 4, TOP: 11 });
+/** The size of a picture of just his face (see drawFace). */
+export const FACE = Object.freeze({ W: 30, H: 30 });
+
+const FRAME_MS = 80;        // pictures change this often: crisp steps, like the pixels
+const FLOOR = 32;           // the row just under his feet
+const HATCH_MS = 900;
+const LAND_MS = 160;        // how long he takes to settle into a new pose
+const GLUM_BELOW = 0.5;     // mood under this and he stops smiling
+const NIGHT = "#1f1d3a";
+const SICKLY = "#a3b76a";
+const HELPER_X = -7;        // where a helper waits while he does something else
+
+/** A time cut to whole frames. */
+const framed = ms => (Number.isFinite(ms) ? Math.floor(ms / FRAME_MS) * FRAME_MS : ms);
+
+/** His two colours. The second gives way to cream when it would not show against the first. */
+function coloursOf(look) {
+  const a = COLORS[look.color], accent = GUYS[look.guy].accent;
+  return { a, b: near(a, accent) ? CREAM : accent };
+}
+
+/** Draw the guy himself, hat and all. */
+function drawGuy(look, pose, time, { a, b }) {
+  const guy = GUYS[look.guy], p = new Pen(a), full = { head: [0, 0], ...pose };
+  if (full.reach) full.reach = [full.reach[0] + guy.nudge, full.reach[1]];
+  const eyes = { style: look.eyes, mood: full.mood, look: full.look, awake: full.awake, blink: ((time % 4.3) + 4.3) % 4.3 < 0.13 };
+  guy.draw(p, { a, b, bare: isBareheaded(look.hat), eyes, pose: full, time });
+  const hat = HATS[look.hat];
+  if (hat) p.at(guy.hat[0] + full.head[0], guy.hat[1] + full.head[1], () => hat(p, guy.hat[2], guy.hat[3]));
+  return p;
+}
+
+/**
+ * Copy a pen's pixels to the canvas. With `waist`, that row is left out and
+ * everything above it moves down one: a standing guy breathing out.
+ */
+function stamp(ctx, p, dx, dy, waist = 0) {
+  p.each((x, y, c) => {
+    if (waist && y === waist) return;
+    ctx.fillStyle = c;
+    ctx.fillRect(x + dx, y + dy + (waist && y < waist ? 1 : 0), 1, 1);
+  });
+}
+
+function drawBackdrop(ctx, { W, H, LEFT, TOP }, sky, ground, floats, shift = 0) {
+  const fill = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  fill(0, 0, W, H, sky);
+  if (floats) fill(LEFT + shift + 13, TOP + FLOOR + 1, 15, 1, ground);
+  else { fill(LEFT + shift + 8, TOP + FLOOR + 1, 25, 1, ground); fill(LEFT + shift + 11, TOP + FLOOR + 2, 19, 1, ground); }
+}
+
+/** The egg before the session starts. The longer it waits, the further the crack runs. */
+function drawEgg(ctx, a, since, now) {
+  const p = new Pen(a), rock = Math.floor(now / 1400) % 2 ? Math.round(Math.sin(now / 180)) : 0;
+  p.layer(() => {
+    p.oval(20, 19, 10, 12, CREAM);
+    p.inside(() => { p.oval(15, 12, 2.4, 2.4, a, true); p.oval(26, 17, 3, 3, a, true); p.oval(16, 26, 3, 2.4, a, true); });
+  });
+  for (let i = 0; i < Math.min(9, Math.floor(since / 350)); i++) p.box(12 + i * 2, 21 - (i % 2), 2, 1, p.edge);
+  stamp(ctx, p, SCREEN.LEFT + EGG_SHIFT + rock, SCREEN.TOP);
+}
+const EGG_SHIFT = 7, STILL_SHIFT = 7;   // with nothing beside him he stands in the middle
+
+/** Bits of shell flying off a guy who has just hatched. */
+function drawShell(p, hatch) {
+  const k = hatch / HATCH_MS;
+  for (let i = 0; i < 6; i++) {
+    const angle = -Math.PI * (0.12 + 0.152 * i), far = 12 + k * 14;
+    p.layer(() => p.box(19 + Math.cos(angle) * far, 17 + Math.sin(angle) * far + k * k * 18, 3 - (i % 2), 2, CREAM));
+  }
+}
+
+export function createRenderer(ctx) {
+  // The little that is remembered between frames: the picture on screen, and when the pose last changed.
+  let shown = "", lastPose = null, poseChangedAt = -Infinity;
+
+  /**
+   * @param {string} state one of STATES in pet.js
+   * @param {{ tool?: string, act?: { variant: string, since: number }, babies?: number,
+   *           hatch?: number, mood?: number, energy?: number }} info
+   *        act is the director's choice (direct.js); low mood stops him smiling, low energy slows his breathing
+   * @param {number} now animation clock, ms
+   * @param {object} look a normalized appearance (see appearance.js)
+   */
+  function draw(state, info, now, look) {
+    const variant = (info.act && info.act.variant) || "", since = framed(Math.max(0, (info.act && info.act.since) || 0));
+    const clock = framed(now), hatch = framed(info.hatch ?? Infinity), babies = info.babies || 0, energy = info.energy ?? 1;
+    const glum = (info.mood ?? 1) < GLUM_BELOW, pace = energy < 0.15 ? 0.5 : energy < 0.4 ? 0.75 : 1;
+    const poseKey = [state, info.tool, variant].join(":");
+    if (poseKey !== lastPose) { if (lastPose !== null) poseChangedAt = now; lastPose = poseKey; }
+    const landing = now - poseChangedAt < LAND_MS && state !== "party";
+
+    // Nothing is redrawn until something in the picture has changed.
+    const key = [poseKey, since, clock, hatch, babies, glum, pace, landing, look.guy, look.color, look.eyes, look.hat].join("|");
+    if (key === shown) return;
+    shown = key;
+
+    const guy = GUYS[look.guy], colours = coloursOf(look), time = clock / 1000;
+    if (state === "egg") {
+      drawBackdrop(ctx, SCREEN, mix(colours.a, WHITE, 0.78), mix(colours.a, WHITE, 0.58), true, EGG_SHIFT);
+      drawEgg(ctx, colours.a, since, clock);
+      return;
+    }
+
+    const scene = sceneFor(state, toolFamily(info.tool), variant)(since / 1000, { guy, babies, glum });
+    const a = scene.sick ? mix(colours.a, SICKLY, 0.6) : colours.a, tones = { a, b: colours.b }, light = scene.night ? NIGHT : WHITE;
+    const shift = state === "idle" && variant === "still" ? STILL_SHIFT : 0, left = SCREEN.LEFT + shift;
+    drawBackdrop(ctx, SCREEN, mix(a, light, scene.night ? 0.88 : 0.78), mix(a, light, scene.night ? 0.7 : 0.58), guy.floats, shift);
+
+    const jump = scene.dy || 0, reaching = Boolean(scene.pose.reach);
+    const bob = guy.floats ? Math.round(Math.sin(time * 2 * pace)) + (landing ? 1 : 0) : 0;
+    const breathingOut = !guy.floats && !jump && (landing || (!reaching && (((time * pace) % 2.4) + 2.4) % 2.4 > 1.4));
+
+    if (babies > 0 && toolFamily(info.tool) !== "Agent") {   // a helper is still at work somewhere
+      const mini = new Pen(a);
+      helper(mini, guy, HELPER_X, -(Math.floor(time / 0.6) % 2), a, tones.b);
+      stamp(ctx, mini, left, SCREEN.TOP);
+    }
+    stamp(ctx, drawGuy(look, { ...scene.pose, busy: Boolean(scene.prop) && !scene.over }, time, tones), left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
+    if (scene.prop) {
+      const p = new Pen(a);
+      p.at(scene.over || scene.pose.up ? 0 : guy.nudge, 0, () => scene.prop(p, tones, time));
+      if (scene.over) guy.hands(p, a);
+      stamp(ctx, p, left, SCREEN.TOP + (scene.over ? bob : 0));
+    }
+    if (hatch >= 0 && hatch < HATCH_MS) {
+      const p = new Pen(a);
+      drawShell(p, hatch);
+      stamp(ctx, p, left, SCREEN.TOP);
+    }
+  }
+
+  return { draw };
+}
+
+/** His face, close up, FACE.W by FACE.H: for telling eyes apart. */
+export function drawFace(ctx, look) {
+  const colours = coloursOf(look), [x, y] = GUYS[look.guy].face;
+  ctx.fillStyle = mix(colours.a, WHITE, 0.78);
+  ctx.fillRect(0, 0, FACE.W, FACE.H);
+  stamp(ctx, drawGuy(look, {}, 100.6, colours), FACE.W / 2 - x, FACE.H / 2 - y);
+}
+
+/** A small still picture of him on his own, PORTRAIT.W by PORTRAIT.H: what the builder's buttons show. */
+export function drawPortrait(ctx, look) {
+  const colours = coloursOf(look);
+  drawBackdrop(ctx, PORTRAIT, mix(colours.a, WHITE, 0.78), mix(colours.a, WHITE, 0.58), GUYS[look.guy].floats);
+  stamp(ctx, drawGuy(look, {}, 100.6, colours), PORTRAIT.LEFT, PORTRAIT.TOP);
+}

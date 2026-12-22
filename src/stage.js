@@ -1,0 +1,127 @@
+/**
+ * The stage: sees to it that every animation the pet starts, it finishes.
+ *
+ * The session decides what the pet should be doing (pet.js, direct.js), and
+ * that can change at any moment. The stage stands between that and the
+ * drawing: when the session moves on in the middle of an animation, the rest
+ * of it is played first, faster if there is much left, and only then does the
+ * next one begin, from its own beginning. If something came and went in the
+ * meantime, the latest such thing is acted out before the pet goes back to
+ * thinking or sleep; anything else is left to the log. So the pet is never
+ * more than two times HURRY_MS behind.
+ *
+ * It keeps its own time, which is why the pet carries on moving while a replay
+ * is paused or over. Pure logic, no drawing.
+ */
+import { TOOL_VARIANTS } from "./direct.js";
+import { toolFamily } from "./rules.js";
+
+/** The rest of an animation takes at most this long once something else is waiting to be shown (ms). */
+export const HURRY_MS = 1500;
+
+/** What the pet does when there is nothing to show; and a wait, which means nothing once it is over. Not worth catching up on. */
+const FILLER = Object.freeze(["idle", "asleep"]), PASSING = Object.freeze([...FILLER, "egg", "waiting"]);
+
+/** Goes round for ever; `ms` is once round. */
+const loop = ms => Object.freeze({ ms, once: false });
+/** Has an ending: after `ms` it is done, and holds or only fidgets. */
+const once = ms => Object.freeze({ ms, once: true });
+
+/**
+ * How long each animation takes, by state (or tool family) and version. These
+ * are the lengths of the scenes in scenes.js: change one there, change it here.
+ */
+export const LENGTHS = Object.freeze({
+  egg: { egg: once(0) },   // hatching is what ends it
+  idle: { calm: loop(1400), pondering: loop(1400), restless: loop(1600), still: once(0) },
+  talking: { aside: once(1300), explain: loop(3400), report: once(1600) },
+  waiting: { notice: once(600), wave: loop(2400), impatient: loop(640) },
+  sad: { wince: once(600), crushed: once(800), raincloud: loop(2000) },
+  dizzy: { woozy: loop(2094), spinning: loop(898) },
+  sick: { thermometer: once(1400), fever: loop(1600) },
+  party: { cheer: loop(2400), encore: loop(2400), victory: loop(2400) },
+  asleep: { nap: loop(4200), deep: loop(4200), night: loop(4200) },
+  Read: { code: loop(4000), docs: loop(4000), data: loop(4000) },
+  Edit: { diff: loop(9000) }, Write: { pencil: loop(4400) },
+  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000) },
+  Grep: { magnifier: loop(4000) }, Glob: { folders: loop(1800) },
+  WebSearch: { globe: loop(1800) }, WebFetch: { download: loop(1920) },
+  Agent: { helper: once(2600) }, Todo: { checklist: loop(3600) }, Mcp: { plug: once(1700) },
+  Other: { busy: loop(1500) },
+});
+
+/** Which animation a view asks for: a group and version in LENGTHS. */
+function sceneOf(view) {
+  const family = toolFamily(view.tool);
+  const group = view.state !== "working" ? view.state : Object.hasOwn(TOOL_VARIANTS, family) ? family : "Other";
+  return { group, variant: view.act.variant };
+}
+
+/** The length of the animation a view asks for. One that is not listed is taken to have nothing to finish. */
+export function lengthOf(view) {
+  const { group, variant } = sceneOf(view);
+  return (Object.hasOwn(LENGTHS, group) && LENGTHS[group][variant]) || once(0);
+}
+
+/** How far into a previewed animation to be after `ms`: it starts over now and then, but only between rounds. */
+export function previewTime(view, ms, every) {
+  const length = lengthOf(view).ms;
+  return ms % (length ? Math.ceil(every / length) * length : every);
+}
+
+export class Stage {
+  constructor() { this.reset(); }
+
+  /** Forget what is on: the next view is shown as it is. For a jump in time, where there is nothing to finish. */
+  reset() {
+    this.view = null;      // the view being acted out
+    this.scene = "";
+    this.played = 0;       // ms of its animation shown so far
+    this.end = -1;         // where it has to get to before something else may start; -1 when nothing else is waiting
+    this.rate = 1;
+    this.asked = 0;        // the view's own time in the state, to notice it starting over
+    this.again = false;    // an animation with an ending has been asked for once more
+    this.last = 0;
+    this.missed = null;    // the latest view worth showing that came up while another was being finished
+  }
+
+  #begin(view, scene, played) {
+    this.view = view; this.scene = scene; this.played = played;
+    this.end = -1; this.rate = 1; this.again = false; this.missed = null;
+  }
+
+  /**
+   * @param {object} view a player snapshot: what the session says the pet should be doing
+   * @param {number} now a clock in ms that runs whenever the pet should move
+   * @returns {object} the view to draw. The pose and its caption may be those of a moment ago; stats and counters are current
+   */
+  show(view, now) {
+    const { group, variant } = sceneOf(view), scene = group + ":" + variant, since = view.act.since;
+    const passed = this.view ? Math.max(0, now - this.last) : 0;
+    this.last = now;
+    if (!this.view) this.#begin(view, scene, since);
+    else {
+      const { ms, once: ends } = lengthOf(this.view);
+      if (scene === this.scene) {
+        // The same animation, perhaps for another file: it carries on, without a jump back to the start.
+        this.end = -1; this.rate = 1; this.view = view; this.missed = null;
+        this.played += passed;
+        if (since < this.asked) this.again = ends;
+        if (this.again && this.played >= ms) this.#begin(view, scene, 0);
+      } else {
+        if (this.end < 0) {
+          this.end = ends ? Math.max(ms, this.played) : ms ? Math.ceil(this.played / ms) * ms : this.played;
+          this.rate = Math.max(1, (this.end - this.played) / HURRY_MS);
+        }
+        if (!PASSING.includes(view.state)) this.missed = { view, scene };
+        this.played += passed * this.rate;
+        if (this.played >= this.end) {
+          const next = FILLER.includes(view.state) && this.missed ? this.missed : { view, scene };
+          this.#begin(next.view, next.scene, 0);
+        }
+      }
+    }
+    this.asked = since;
+    return { ...this.view, stats: view.stats, counters: view.counters, hatch: view.hatch, act: { variant: this.view.act.variant, since: this.played } };
+  }
+}
