@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Transcripts are private, so this page may talk to one place only: the local server it was loaded from, which live mode listens to. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="A pixel pet that lives through a Claude Code session.">
+<meta name="theme-color" content="#2a2438">
+<title>Shellmate</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="masthead">
+    <h1>Shellmate</h1>
+    <div class="row session">
+      <button class="quiet" id="back" type="button" hidden>Dashboard</button>
+      <button class="quiet liveonly" id="popOut" type="button" title="Keep the pets in a small window on top of your other apps">Pop out</button>
+      <button class="quiet" id="sessionButton" type="button" popovertarget="sessionMenu">Change session</button>
+    </div>
+  </header>
+  <noscript><p class="notice">Shellmate needs JavaScript to draw the pet and read your transcript.</p></noscript>
+  <p class="notice" id="boot">Starting… If this message stays, the page was opened straight from disk. Run <code>npm start</code> in the project folder and open the address it prints.</p>
+
+  <div class="stage">
+    <!-- One card: the pet, what he is doing, and the controls for the session he is acting out. -->
+    <section class="habitat" aria-label="Your pet">
+      <header class="habitat-head">
+        <span class="nameplate" id="petName"></span>
+        <span class="project session" id="project"></span>
+        <button class="quiet session" id="edit" type="button">Edit pet</button>
+      </header>
+      <div class="screen">
+        <canvas id="screen" width="78" height="52" role="img" aria-label="Pixel pet" aria-describedby="caption"></canvas>
+        <span class="tag" id="poseTag" hidden></span>
+      </div>
+      <!-- Not a live region: it changes several times a second at speed. #live carries a slowed-down copy. -->
+      <p class="caption" id="caption"><strong id="stateLabel"></strong><span id="stateDetail"></span></p>
+
+      <div class="playback session" role="group" aria-label="Playback">
+        <div class="row replayonly">
+          <button class="primary" id="play" type="button" aria-keyshortcuts="Space" title="Play or pause (space bar)">Pause</button>
+          <input id="timeline" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+          <span class="time" id="time">0:00 / 0:00</span>
+          <select id="speed" aria-label="Playback speed" title="Playback speed"></select>
+        </div>
+        <!-- A live session has no timeline: it is happening now. -->
+        <div class="row liveonly">
+          <span class="livedot" aria-hidden="true"></span><strong id="liveLabel">Live</strong>
+          <span class="time" id="liveTime"></span>
+        </div>
+      </div>
+
+      <!-- Live mode, when you have chosen to answer here: what Claude Code is asking, with buttons. main.js fills it in. -->
+      <section class="ask session" id="ask" aria-labelledby="askTitle" hidden>
+        <h2 id="askTitle"></h2>
+        <div id="askBody"></div>
+        <div class="row" id="askActions"></div>
+        <p class="hint" id="askNote"></p>
+      </section>
+    </section>
+  </div>
+
+  <!-- Live, with several sessions running: a small screen for each. dashboard.js fills it in. -->
+  <section class="crew session" aria-label="Dashboard">
+    <ul class="mates" id="mates"></ul>
+  </section>
+
+  <p class="session" id="msg" role="status"></p>
+  <div class="session liveonly liveopts">
+    <label class="check"><input id="answerHere" type="checkbox" aria-describedby="answerHint"> <span>Let me answer permission prompts and questions here</span></label>
+    <p class="hint" id="answerHint"></p>
+  </div>
+
+  <section class="panel builder" id="builder" aria-labelledby="builderTitle" hidden></section>
+
+  <!-- Everything else there is to know, out of the way until asked for. -->
+  <details class="more session">
+    <summary>Stats and events</summary>
+    <div class="columns">
+      <section aria-label="Stats">
+        <div class="meter"><span>Fullness <small>context window used</small></span><b id="vFull"></b><div class="bar" aria-hidden="true"><i id="mFull"></i></div></div>
+        <div class="meter"><span>Mood <small>recent tool success</small></span><b id="vMood"></b><div class="bar" aria-hidden="true"><i id="mMood"></i></div></div>
+        <div class="meter"><span>Energy <small>session tokens left</small></span><b id="vEnergy"></b><div class="bar" aria-hidden="true"><i id="mEnergy"></i></div></div>
+        <dl class="counters">
+          <div><dt>Tokens used</dt><dd id="cTokens">0</dd></div>
+          <div><dt>Tests passed</dt><dd id="cPass">0</dd></div>
+          <div><dt>Failed calls</dt><dd id="cFail">0</dd></div>
+          <div><dt>Times dizzy</dt><dd id="cDizzy">0</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="logTitle">
+        <h2 id="logTitle">Recent events</h2>
+        <ol id="log"></ol>
+        <div class="row pose">
+          <label for="preview">Preview a pose</label>
+          <select id="preview"><option value="">Off</option></select>
+        </div>
+      </section>
+    </div>
+  </details>
+
+  <!-- Opened by "Change session". The browser closes it on Escape or a click outside. -->
+  <section class="menu" id="sessionMenu" popover aria-labelledby="sessionTitle">
+    <h2 id="sessionTitle">What should your pet act out?</h2>
+    <button id="watch" type="button">Watch live<small>A pet for every Claude Code session running now</small></button>
+    <button id="demo" type="button">Demo dashboard<small>Five made-up sessions at once, no setup</small></button>
+    <label class="filebtn">Open transcript<small>Replay a finished session (.jsonl)</small><input id="file" type="file" accept=".jsonl,.json,.txt"></label>
+    <button id="sample" type="button">Play the sample<small>A short bug fix, about two minutes</small></button>
+    <p class="hint">You can also drop a transcript anywhere on the page. It is read in your browser and never leaves this machine.</p>
+    <details class="hint">
+      <summary>Where do I find one?</summary>
+      <p>Claude Code keeps every session in the hidden folder <code>~/.claude/projects</code>, one subfolder per project. In the Mac file picker, press Cmd+Shift+G and type that path. On Windows, paste <code>%USERPROFILE%\.claude\projects</code> into the picker's address bar.</p>
+    </details>
+  </section>
+
+  <p class="sr-only" id="live" aria-live="polite"></p>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
