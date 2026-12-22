@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: all actions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #f3f3f1; color: #1c1e26; font: 15px/1.45 ui-sans-serif, system-ui, sans-serif; padding: 24px clamp(16px, 3vw, 40px) 40px; max-width: 1360px; margin: auto; }
+  h1 { font-size: 24px; letter-spacing: -.02em; line-height: 1.15; }
+  h2 { font-size: 18px; letter-spacing: -.01em; margin: 32px 0 12px; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 28px; align-items: start; margin-top: 16px; }
+  #hero { border-radius: 12px; }
+  #now { margin-top: 10px; font-size: 17px; font-weight: 650; min-height: 1.5em; }
+  #now span { color: #62656f; font-weight: 400; margin-left: 6px; }
+  h3 { font-size: 14px; margin: 0 0 8px; } h3:not(:first-child) { margin-top: 18px; }
+  .fits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .fits button, .acts button { padding: 0; border: 0; background: none; text-align: left; }
+  .fits canvas { border-radius: 8px; aspect-ratio: 1; border: 2px solid transparent; }
+  .fits [aria-pressed="true"] canvas, .acts [aria-pressed="true"] canvas { outline: 3px solid #1c1e26; }
+  .fits span { display: block; font-size: 14px; margin-top: 5px; }
+  .sw { display: flex; flex-wrap: wrap; gap: 10px; }
+  .sw button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #0003; }
+  .sw [aria-pressed="true"] { outline: 3px solid #1c1e26; outline-offset: 2px; }
+  .acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 14px; align-items: start; }
+  .acts canvas { border-radius: 10px; }
+  .acts b { display: block; margin-top: 8px; } .acts small { display: block; font-size: 14px; color: #555863; }
+  button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; border-radius: 8px; }
+  @media (max-width: 1000px) { .acts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .top { grid-template-columns: minmax(0, 1fr); } .acts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<h1>The pixel guy, grown up</h1>
+<div class="top">
+  <div><canvas id="hero"></canvas><p id="now"></p></div>
+  <div><h3>Outfit</h3><div class="fits" id="fits"></div><h3>His colour</h3><div class="sw" id="furs"></div><h3>Accent</h3><div class="sw" id="accs"></div></div>
+</div>
+<h2>Every action</h2>
+<main class="acts" id="acts"></main>
+<script>
+"use strict";
+const W = 96, H = 72, F = 62, S = 8, { sin, cos, PI, abs, min, max, floor, round, hypot, sqrt, ceil } = Math, TAU = PI * 2;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), lerp = (a, b, k) => a + (b - a) * k, ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, k) => { a = hex(a); b = hex(b); return "#" + a.map((v, i) => round(lerp(v, b[i], k)).toString(16).padStart(2, "0")).join(""); };
+const INK = "#1c1e26", PAPER = "#fbfaf6", RULE = "#b9bbc2", GREEN = "#3f9d63", RED = "#cf4a45", SCREEN = "#171a22", LAMP = "#f3c044";
+const EAR = [".L....", "LLL...", "LpLL..", "LppfL.", "LppffL", "LfpffL", "LffffL", "LffffL"], TUFT = ["...L..L....", "L.LL.LL.L..", "LLLLLLLLLL."];
+const TICK = ["......a", ".....aa", "a...aa.", "aa.aa..", ".aaa...", "..a...."], CROSS = ["aa...aa", ".aa.aa.", "..aaa..", "..aaa..", ".aa.aa.", "aa...aa"], QM = [".aaaa.", "aa..aa", "....aa", "...aa.", "..aa..", "......", "..aa.."], ZED = ["aaaaa", "...a.", "..a..", ".a...", "aaaaa"], TAIL = ["....L", "..LLa", "LLaaa", "..LLa", "....L"], MINITICK = ["....a", "a..a.", ".aa.."];
+
+function brush(c) {
+  const P = (x, y, w, h, col) => { if (w > 0 && h > 0) { c.fillStyle = col; c.fillRect(round(x), round(y), round(w), round(h)); } };
+  const art = (rows, x, y, pal, flip, k = 1) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const q = pal[r[flip ? r.length - 1 - i : i]]; if (q) P(round(x) + i * k, round(y) + j * k, k, k, q); } });
+  const slab = (x, y, w, h, r, col) => { x = round(x); y = round(y); w = round(w); h = round(h); for (let j = 0; j < h; j++) { const e = min(j, h - 1 - j), q = e < r ? round(r - sqrt(max(0, r * r - (r - e - .5) ** 2))) : 0; P(x + q, y + j, w - q * 2, 1, col); } };
+  const box = (x, y, w, h, r, col, line = INK) => { slab(x, y, w, h, r, line); slab(x + 1, y + 1, w - 2, h - 2, max(0, r - 1), col); };
+  const disc = (x, y, r, col, line) => { x = round(x); y = round(y); for (let j = -r; j <= r; j++) { const q = floor(sqrt((r + .4) ** 2 - j * j)); P(x - q, y + j, q * 2 + 1, 1, line || col); } if (line) disc(x, y, r - 1, col); };
+  const stroke = (pts, w, col) => { for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]], n = max(1, ceil(max(abs(b[0] - a[0]), abs(b[1] - a[1])))); for (let k = 0; k <= n; k++) { const x = round(lerp(a[0], b[0], k / n)), y = round(lerp(a[1], b[1], k / n)); if (w === 5) { P(x - 2, y - 1, 5, 3, col); P(x - 1, y - 2, 3, 5, col); } else P(x - (w >> 1), y - (w >> 1), w, w, col); } } };
+  return { P, art, slab, box, disc, stroke };
+}
+class Rig { constructor() { this.m = {}; this.dt = 1 / 60; } s(k, to, q = 260, d = 26) { const a = this.m[k] ??= { x: to, v: 0 }; for (let i = 0; i < 3; i++) { const h = this.dt / 3; a.v += ((to - a.x) * q - a.v * d) * h; a.x += a.v * h; } return a.x; } }
+
+/* ---- outfits: what goes on the chest, and what goes on the head ---- */
+const FITS = [
+  { name: "Jacket", top: "#2b2f3a", chest({ P }, x, y, A) { P(x - 3, y + 1, 7, 16, "#e9e8e4"); P(x - 4, y + 1, 1, 16, "#454b5a"); P(x + 4, y + 1, 1, 16, "#454b5a"); P(x + 6, y + 7, 2, 1, A); } },
+  { name: "Suit", top: "#27344f", chest({ P }, x, y, A) { for (let j = 0; j < 9; j++) { const w = 5 - (j >> 1); P(x - w, y + 1 + j, w * 2 + 1, 1, "#f2f1ed"); P(x - w - 1, y + 1 + j, 1, 1, "#3f5075"); P(x + w + 1, y + 1 + j, 1, 1, "#3f5075"); } P(x - 1, y + 2, 3, 2, A); P(x, y + 4, 1, 1, A); P(x - 1, y + 5, 3, 3, A); P(x, y + 8, 1, 2, A); P(x, y + 12, 1, 1, "#8d9ab8"); P(x + 5, y + 6, 3, 1, "#f2f1ed"); } },
+  { name: "Hoodie", top: "#767c88", chest({ P }, x, y) { P(x - 7, y + 1, 15, 2, "#565c69"); P(x - 3, y + 3, 1, 5, "#eceae4"); P(x + 3, y + 3, 1, 4, "#eceae4"); P(x - 5, y + 11, 11, 1, "#565c69"); P(x - 6, y + 12, 1, 4, "#565c69"); P(x + 6, y + 12, 1, 4, "#565c69"); },
+    head({ P, box }, x, y, A) { P(x - 7, y - 11, 15, 2, INK); P(x - 9, y - 10, 3, 1, INK); P(x + 7, y - 10, 3, 1, INK); for (const s of [-1, 1]) { box(x + s * 12 - 2, y - 5, 5, 9, 2, "#30343f"); P(x + s * 12, y - 2, 1, 3, A); } } },
+  { name: "Flight jacket", top: "#6b4a34", lens: "#c98a3a", chest({ P }, x, y, A) { P(x - 8, y + 1, 6, 3, "#dccfb4"); P(x + 3, y + 1, 6, 3, "#dccfb4"); P(x - 6, y + 4, 3, 1, "#dccfb4"); P(x + 4, y + 4, 3, 1, "#dccfb4"); P(x - 2, y + 1, 5, 3, "#2b2f3a"); P(x, y + 4, 1, 12, "#c9b98f"); P(x - 7, y + 7, 4, 2, A); P(x - 9, y + 14, 19, 2, "#4c3425"); } },
+  { name: "Stealth", top: "#23252d", mask: true, chest({ P }, x, y, A) { P(x - 5, y + 1, 11, 2, "#3a3e4a"); for (let i = 0; i < 13; i++) P(x - 7 + i, y + 3 + i, 3, 1, "#454a58"); P(x + 1, y + 9, 3, 3, A); } },
+  { name: "Workshop", top: "#8a3f36", beard: true, chest({ P }, x, y) { for (const i of [-6, 0, 6]) P(x + i, y + 1, 1, 15, "#5e2923"); for (const j of [5, 10]) P(x - 9, y + j, 19, 1, "#5e2923"); P(x - 2, y + 1, 5, 3, "#eceae4"); },
+    head({ P, slab }, x, y, A) { slab(x - 10, y - 11, 21, 8, 5, INK); slab(x - 9, y - 10, 19, 6, 4, "#3b4250"); P(x - 11, y - 6, 23, 3, INK); P(x - 10, y - 6, 21, 2, "#525b6d"); P(x + 5, y - 6, 3, 2, A); } },
+];
+const FURS = ["#74ad95", "#8a92a6", "#c79a63", "#b5654c", "#5f86ad", "#565a66"], ACCS = ["#d9603f", "#d9a43a", "#3d84c6", "#3f9d63", "#8d95a5"];
+
+function limb(B, a, b, bend, col, line, len = 7) { const dx = b[0] - a[0], dy = b[1] - a[1], d = hypot(dx, dy) || 1, l = max(len, d / 2 + .2), h = sqrt(max(0, l * l - d * d / 4)) * bend, e = [a[0] + dx / 2 - dy / d * h, a[1] + dy / 2 + dx / d * h]; B.stroke([a, e, b], 5, line); B.stroke([a, e, b], 3, col); }
+function head(B, x, y, L, p, t) {
+  const { P, art, slab, box } = B, line = mix(L.fur, INK, .74), shade = mix(L.fur, INK, .16), pal = { L: line, f: L.fur, p: mix(L.fur, INK, .38) };
+  art(EAR, x - 11, y - 15, pal); art(EAR, x + 6, y - 15, pal, true); if (!L.fit.head) art(TUFT, x - 5, y - 11, pal);
+  box(x - 12, y - 9, 25, 19, 7, L.fur, line); slab(x + 8, y - 5, 4, 12, 2, shade); slab(x - 8, y + 7, 17, 2, 1, shade); P(x - 8, y - 8, 12, 1, mix(L.fur, "#ffffff", .3));
+  if (L.fit.mask) { slab(x - 11, y + 1, 23, 8, 5, "#2f323d"); P(x - 11, y + 1, 23, 1, "#4a4f5e"); P(x - 1, y + 4, 3, 1, "#4a4f5e"); } else slab(x - 6, y + 2, 13, 7, 3, L.fit.beard ? mix(L.fur, INK, .5) : mix(L.fur, "#ffffff", .42));
+  L.fit.head?.(B, x, y, L.acc);
+  const lx = round(p.look || 0), gy = y - 4 + (p.nod || 0); P(x - 11, gy, 23, 1, INK); for (const s of [0, 1]) { const q = x - 9 + s * 11 + lx; P(q, gy, 8, 4, L.fit.lens ? mix(L.fit.lens, INK, .55) : INK); P(q + 1, gy + 4, 6, 1, INK); const g = floor((t * 7 + 9) % 40) - 2 - s * 10; for (let j = 1; j < 4; j++) if (g - j >= 0 && g - j < 7) P(q + g - j, gy + j, 2, 1, L.fit.lens || "#6d86a6"); }
+  if (L.fit.mask) return; const m = y + 5, K = L.fit.beard ? "#f0ece4" : INK, mo = p.mouth;
+  if (mo === "talk") { P(x - 1, m - 1, 5, 3, INK); P(x, m + 1, 3, 1, "#b4574f"); } else if (mo === "grin") { P(x - 3, m - 1, 8, 3, INK); P(x - 2, m - 1, 6, 1, "#ffffff"); } else if (mo === "flat") P(x - 2, m, 6, 1, K); else if (mo === "down") { P(x - 2, m, 5, 1, K); P(x - 3, m + 1, 1, 1, K); P(x + 3, m + 1, 1, 1, K); } else { P(x - 2, m, 5, 1, K); P(x + 3, m - 1, 1, 1, K); P(x + 4, m - 2, 1, 1, K); }
+}
+function mini(B, x, y, L, i, t) { const { P, box, slab } = B, line = mix(L.fur, INK, .74), b = sin(t * 9 + i * 2) > 0 ? 1 : 0; for (const s of [0, 1]) { P(x - 6 + s * 9, y - 16, 3, 4, line); P(x - 5 + s * 9, y - 14, 1, 3, L.fur); } box(x - 5, y - 6, 11, 7, 2, L.fit.top); box(x - 7, y - 13, 15, 10, 4, L.fur, line); P(x - 6, y - 10, 13, 1, INK); P(x - 5, y - 10, 5, 3, INK); P(x + 1, y - 10, 5, 3, INK); P(x - 1, y - 5, 3, 1, line); box(x - 6, y - 3, 13, 6, 1, "#aab0bd"); P(x - 5 + b * 8, y - 4, 3, 2, L.fur); P(x, y - 1, 1, 1, L.acc); }
+
+/* shared props */
+const sheet = ({ P, box }, x = 54, y = 13, w = 36, h = 41) => { box(x + 1, y + 2, w, h, 1, "#c3c1ba", "#c3c1ba"); box(x, y, w, h, 1, PAPER); };
+const pen = ({ stroke, P }, x, y, A) => { stroke([[x, y], [x + 2, y - 2]], 1, INK); stroke([[x + 2, y - 3], [x + 7, y - 8]], 3, INK); stroke([[x + 3, y - 4], [x + 6, y - 7]], 1, A); };
+const desk = ({ P }) => { P(45, 52, 49, 1, INK); P(45, 53, 49, 2, "#8d7458"); P(45, 55, 49, 1, INK); P(49, 56, 3, 6, INK); P(87, 56, 3, 6, INK); };
+const monitor = ({ P, box }) => { P(71, 46, 5, 5, INK); P(65, 50, 17, 2, INK); box(53, 16, 39, 31, 2, "#4a4f5d"); P(55, 18, 35, 26, SCREEN); };
+const badge = ({ disc, art }, x, y, k, col, icon) => { const r = round(14 * k); if (r < 2) return; disc(x, y, r, col, INK); if (k > .75) art(icon, x - 6, y - 5, { a: "#ffffff" }, false, 2); };
+const pop = u => u <= 0 ? 0 : u < .16 ? u / .16 * 1.1 : u < .26 ? lerp(1.1, 1, (u - .16) / .1) : 1;
+const CODE = [[0, 14], [3, 20], [3, 12], [6, 17], [3, 9], [0, 22], [3, 15]];
+
+/* ---- actions. pose: x, dy, l/r hands (relative to x and chest), head offset ---- */
+const ACTS = [
+  ["think", "Thinking", "Hand on chin until the light comes on.", 4.4, (t, x = 32) => { const on = t > 1.7 && !(t > 1.8 && t < 1.92); return { x, r: [6, 2], rb: 1, l: [6, 11], lb: -1, hx: 1, hy: on ? -1 : 0, look: 1, mouth: on ? "" : "flat", back({ P, box, slab, disc, stroke }) { disc(72, 27, 11, on ? LAMP : "#dfe0e2", INK); P(68, 36, 9, 3, on ? LAMP : "#dfe0e2"); P(67, 35, 1, 4, INK); P(77, 35, 1, 4, INK); for (const j of [0, 3]) { P(68, 39 + j, 9, 2, "#7f8592"); P(68, 41 + j, 9, 1, INK); } P(70, 45, 5, 2, INK); P(66, 20, 3, 4, on ? "#fff3cd" : "#ffffff"); const w = on ? "#b86a16" : "#9b9ea8"; stroke([[70, 35], [69, 28], [71, 30], [72, 28], [73, 30], [75, 28], [74, 35]], 1, w); if (on) for (const [a, b] of [[72, 11], [72, 9], [58, 18], [56, 16], [86, 18], [88, 16], [55, 28], [52, 28], [89, 28], [92, 28]]) P(a, b, 2, 2, "#d98a24"); } }; }],
+  ["talk", "Talking", "Explains it to you in a speech bubble.", 4.6, t => { const n = [24, 18, 26, 12], q = t * 26, on = q < 80; return { x: 28, r: [15, 3 + (on ? round(sin(t * 5) * 2) : 5)], rb: -1, l: [-10, 14], lb: 1, mouth: on && floor(t * 7) % 2 ? "talk" : "", look: 1, back({ P, box, art }) { box(52, 9, 38, 31, 4, PAPER); art(TAIL, 48, 26, { L: INK, a: PAPER }); let s = 0; n.forEach((w, i) => { P(57, 15 + i * 6, clamp(q - s, 0, w), 2, i === 0 ? INK : "#8b8e99"); s += w; }); } }; }],
+  ["read", "Reading", "Works down the page line by line, then turns it.", 5, t => { const u = t % 2.5, row = min(3, floor(u / .5)), k = (u / .5) % 1, side = t > 2.5 ? 1 : 0, turn = u > 2.1 ? (u - 2.1) / .4 : 0; return { x: 48, r: [17, 10], rb: -1, l: [-17, 10], lb: 1, hy: 2, nod: 1, hx: side * 2 - 1, look: round(k * 2 - 1), mouth: "flat", front({ P, box }, L, x, y) { const b = y + 3; box(x - 19, b, 39, 18, 2, L.acc); for (const s of [0, 1]) { const q = x - 17 + s * 18; P(q, b + 1, 17, 14, PAPER); P(q, b + 15, 17, 1, "#c9c6bc"); for (let i = 0; i < 4; i++) { const w = [13, 11, 13, 8][(i + s) % 4], act = side === s && i === row && !turn, seen = s < side || (s === side && i < row); P(q + 2, b + 3 + i * 3, w, 1, seen ? "#6b6f7b" : RULE); if (act) { P(q + 1, b + 2 + i * 3, w * k + 2, 3, "#ffe08a"); P(q + 2, b + 3 + i * 3, w, 1, INK); } } } P(x, b + 1, 1, 15, "#a9a69b"); if (turn && side) { const w = round(cos(turn * PI) * 16); P(w > 0 ? x + 1 : x + w, b - 1, abs(w), 15, "#ffffff"); P(x + w, b - 1, 1, 15, INK); P(min(x, x + w), b - 2, abs(w) + 1, 1, INK); } } }; }],
+  ["search", "Searching", "Sweeps the glass over the code, then finds it.", 4.6, t => { const u = clamp(t / 2.9), z = u * 3, r = min(2, floor(z)), k = ease(z - r), found = t > 2.9, gx = found ? 74 : lerp(r % 2 ? 80 : 63, r % 2 ? 63 : 80, k), gy = found ? 37 : 21 + r * 8 + 0, x = 27 + (gx - 63) * .35; return { x, r: [gx - x - 7, gy - 36 + 9], rb: -1, l: [-10, 14], lb: 1, look: 1, mouth: found ? "" : "flat", hy: found ? -1 : 0, back(B) { sheet(B); CODE.slice(0, 6).forEach(([i, w], j) => B.P(58 + i, 18 + j * 6, w, 2, found && j === 3 ? LAMP : RULE)); if (found) { B.P(62, 34, 23, 6, "#ffe08a"); B.P(64, 36, 17, 2, INK); } }, front({ stroke, disc, P }, L) { stroke([[gx - 5, gy + 6], [gx - 9, gy + 10]], 3, INK); for (let a = 0; a < 40; a++) P(gx + cos(a / 40 * TAU) * 8 - 1, gy + sin(a / 40 * TAU) * 8 - 1, 2, 2, INK); P(gx - 4, gy - 5, 3, 1, "#ffffff"); P(gx - 5, gy - 4, 1, 2, "#ffffff"); if (found) for (const [a, b] of [[gx - 1, gy - 14], [gx + 9, gy - 11], [gx - 11, gy - 11]]) P(a, b, 2, 3, L.acc); } }; }],
+  ["write", "Writing", "Fills a blank page, one line at a time.", 5, t => { const ln = [22, 17, 24, 14, 20], q = min(4, floor(t / .85)), k = clamp((t - q * .85) / .7), px = 58 + ln[q] * k, py = 20 + q * 7, x = 29 + (px - 58) * .45; return { x, r: [px - x - 1, py - 36 + 1], rb: -1, l: [-10, 14], lb: 1, look: 1, mouth: "flat", step: k < 1, back(B, L) { sheet(B); ln.forEach((w, i) => { if (i <= q) B.P(58, 20 + i * 7, i < q ? w : w * k, 2, INK); }); }, front(B, L) { pen(B, px, py + 1, L.acc); } }; }],
+  ["edit", "Editing", "Strikes out the bad line and puts the fix under it.", 5, t => { const a = clamp((t - .5) / .8), b = clamp((t - 1.9) / 1.1), fix = t > 1.6, px = 58 + (fix ? 24 * b : 22 * a), py = fix ? 36 : 28, x = 29 + (px - 58) * .42; return { x, r: [px - x - 1, py - 36 + 1], rb: -1, l: [-10, 14], lb: 1, look: 1, mouth: b === 1 ? "" : "flat", back(B) { const { P } = B; sheet(B); P(58, 19, 18, 2, RULE); P(55, 25, 34, 7, "#f6d9d6"); P(58, 27, 21, 2, mix(RED, PAPER, .3)); P(57, 28, 23 * a, 1, "#8e2623"); if (fix) { P(55, 33, 34, 7, "#d5ecdc"); P(58, 35, 24 * b, 2, GREEN); } P(58, 43, 24, 2, RULE); P(58, 49, 15, 2, RULE); }, front(B, L) { pen(B, px, py, L.acc); } }; }],
+  ["run", "Running a command", "Types it, hits enter, watches it go.", 5, t => { const ty = clamp(t / 1.3), go = t > 1.6, h = i => ty < 1 && sin(t * 22 + i * PI) > 0 ? 1 : 0, bar = clamp((t - 1.8) / 2.2); return { x: 33, r: [24, 12 - h(1)], rb: -1, l: [14, 12 - h(0)], lb: -1, look: 1, hy: go ? 0 : 1, mouth: bar === 1 ? "" : "flat", back(B, L) { const { P, stroke } = B; desk(B); monitor(B); stroke([[58, 21], [60, 23], [58, 25]], 1, L.acc); const n = floor(ty * 6); for (let i = 0; i < n; i++) P(63 + i * 4, 22, 3, 3, "#e8eaf0"); if (!go && floor(t * 4) % 2 === 0) P(63 + n * 4, 21, 2, 5, "#e8eaf0"); if (go) { P(58, 30, clamp((t - 1.7) * 40, 0, 20), 2, "#7d8496"); P(58, 34, clamp((t - 2.1) * 40, 0, 26), 2, "#7d8496"); P(58, 39, 29, 3, "#343946"); P(58, 39, 29 * bar, 3, bar === 1 ? GREEN : L.acc); } }, front({ P }) { P(43, 49, 20, 3, INK); P(44, 50, 18, 1, "#c9ccd4"); } }; }],
+  ["test", "Testing", "Arms crossed while the checks come in.", 5, t => { const n = t / .95; return { x: 29, r: [-4, 7], rb: 1, l: [6, 9], lb: -1, look: 1, hy: n % 1 > .02 && n % 1 < .2 && n < 5 && n > 1 ? 1 : 0, mouth: n > 4 ? "" : "flat", back(B) { const { P, art } = B; desk(B); monitor(B); for (let i = 0; i < 4; i++) { const y = 20 + i * 6, ok = n > i + 1; if (ok) art(MINITICK, 57, y, { a: "#5fd08a" }); else if (n > i) { const q = floor(t * 8) % 4; P(57 + [0, 2, 2, 0][q], y + [0, 0, 2, 2][q], 2, 2, "#e8eaf0"); } else P(58, y + 1, 2, 1, "#4d5363"); P(65, y + 1, [20, 15, 22, 17][i], 2, ok ? "#5fd08a" : n > i ? "#e8eaf0" : "#4d5363"); } } }; }],
+  ["web", "Browsing the web", "Spins the globe to look something up.", 4, t => ({ x: 29, r: [24 + round(sin(t * PI / 2)), 2 + round(cos(t * PI / 2) * 2)], rb: -1, l: [-10, 14], lb: 1, look: 1, back({ P, disc, stroke }, L) { P(70, 50, 5, 9, INK); P(62, 58, 21, 4, INK); P(63, 59, 19, 1, "#7f8592"); disc(72, 33, 18, "#4f8fc4", INK); for (let y = -16; y <= 16; y++) { const w = floor(sqrt(17 * 17 - y * y)); for (let i = -w; i <= w; i++) { const lon = Math.asin(clamp(i / (w + .5), -1, 1)) + t * PI / 2, lat = y / 17, n = sin(lon * 2 + 1 + lat * 2.2) * cos(lat * 3.1 + sin(lon) * .9) + .35 * sin(lon * 4 + lat * 6); if (n > .32) P(72 + i, 33 + y, 1, 1, i > w * .55 ? "#4d8a5f" : "#69ab78"); else if (i > w * .62) P(72 + i, 33 + y, 1, 1, "#3f77a8"); } } P(62, 22, 4, 2, "#a9d0ec"); P(60, 24, 2, 3, "#a9d0ec"); } })],
+  ["plan", "Planning", "Moves each job across the board.", 5, t => { const j = min(1, floor(t / 2.3)), u = clamp((t - j * 2.3 - .3) / 1.1), k = ease(u), cx = lerp(55, 67, k), cy = 20 + j * 9, hold = u > 0 && u < 1, x = 27 + k * 6; return { x, r: [cx - x + 1, cy - 36 + 5], rb: -1, l: [-10, 14], lb: 1, look: 1, step: hold, mouth: "flat", back(B, L) { const { P, box } = B; box(52, 11, 41, 43, 2, PAPER); for (const q of [65, 79]) P(q, 13, 1, 39, RULE); for (const [i, c] of [[0, "#8b8e99"], [1, L.acc], [2, GREEN]]) P(55 + i * 13 + (i ? 1 : 0), 14, 8, 2, c); const card = (a, b, c) => { box(a, b, 9, 7, 1, c); P(a + 2, b + 2, 5, 1, INK); P(a + 2, b + 4, 3, 1, INK); }; card(82, 20, mix(GREEN, PAPER, .55)); card(82, 29, mix(GREEN, PAPER, .55)); card(55, 38, "#e4e3de"); if (j === 0) card(55, 29, "#e4e3de"); else card(67, 20, mix(L.acc, PAPER, .5)); card(cx, cy, k > .5 ? mix(L.acc, PAPER, .5) : "#e4e3de"); } }; }],
+  ["helper", "Handing off", "Points, and two helpers get to work.", 4.4, t => { const a = clamp((t - .5) / .4), b = clamp((t - 1) / .4); return { x: 26, r: [t > .3 ? 22 : 9, t > .3 ? 3 : 12], rb: -1, l: [-9, 11], lb: 1, look: 1, mouth: t > .3 && t < 1.8 && floor(t * 7) % 2 ? "talk" : "", back(B, L) { if (a > 0) mini(B, 62, F - 2 - round(sin(a * PI) * 5), L, 0, t); if (b > 0) mini(B, 82, F - 2 - round(sin(b * PI) * 5), L, 1, t); for (const [k, x] of [[a, 62], [b, 82]]) if (k === 1) for (let i = 0; i < 3; i++) if (t * 1.6 % 4 > i + (x > 70 ? .5 : 0)) B.P(x - 6, 38 - i * 4, [12, 8, 10][i], 2, i === 1 ? L.acc : "#8b8e99"); } }; }],
+  ["wait", "Needs you", "Hand up. He has a question and stops for you.", 4, t => ({ x: 34, r: [18 + (t % 2 < .8 && floor(t * 5) % 2 ? 1 : 0), -20], rb: 1, l: [-9, 11], lb: 1, mouth: "flat", back({ P, box, art }, L) { const y = 12 - (t % 2 < .15 ? 1 : 0); box(62, y, 26, 24, 4, L.acc); art(TAIL, 58, y + 14, { L: INK, a: L.acc }); art(QM, 69, y + 5, { a: "#ffffff" }, false, 2); } })],
+  ["pass", "Tests passed", "One clean fist pump.", 3.6, t => { const p = t > .5, d = t > .3 && t < .5; return { x: 32, r: d ? [11, 8] : p ? [20, -7] : [11, 6], rb: -1, l: [-9, 11], lb: 1, dy: d ? 1 : p && t < .75 ? -2 : 0, hy: p ? -1 : 0, mouth: p ? "grin" : "", back(B) { badge(B, 72, 29, pop(t - .45), GREEN, TICK); if (t > .55 && t < 1) for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, r = 17 + (t - .55) * 10; B.P(72 + cos(a) * r, 29 + sin(a) * r, 2, 2, LAMP); } } }; }],
+  ["fail", "Tests failed", "Hand to the face. Takes a second.", 4, t => ({ x: 31, r: t > .5 ? [3, -5] : [10, 13], rb: 1, l: [-10, 15], lb: 1, hy: t > .5 ? 3 : 0, hx: t > .5 && t < 2.6 ? round(sin(t * 4)) : 0, nod: t > .5 ? 1 : 0, mouth: "down", back(B) { const s = t > .3 && t < .6 ? round(sin(t * 60)) : 0; badge(B, 72 + s, 29, pop(t - .2), RED, CROSS); } })],
+  ["stuck", "Stuck", "Same loop again. Scratches his head.", 4, t => ({ x: 31, r: [8 + (floor(t * 6) % 2), -17], rb: 1, l: [-9, 11], lb: 1, hx: -1, hy: 1, look: 1, mouth: "flat", back({ P, stroke }, L) { const a0 = t * PI / 2; for (const o of [0, PI]) { for (let i = 0; i < 46; i++) { const a = a0 + o + i / 46 * 2.35; P(72 + cos(a) * 14 - 2, 31 + sin(a) * 14 - 2, 4, 4, INK); } for (let i = 0; i < 46; i++) { const a = a0 + o + i / 46 * 2.35; P(72 + cos(a) * 14 - 1, 31 + sin(a) * 14 - 1, 2, 2, L.acc); } const a = a0 + o + 2.45, X = 72 + cos(a) * 14, Y = 31 + sin(a) * 14, dx = -sin(a), dy = cos(a); for (const [g, col] of [[7, INK], [5, L.acc]]) for (let i = 0; i <= g; i++) { const w = g - i; stroke([[X + dx * (i - 1) + cos(a) * w * .8, Y + dy * (i - 1) + sin(a) * w * .8], [X + dx * (i - 1) - cos(a) * w * .8, Y + dy * (i - 1) - sin(a) * w * .8]], 1, col); } } } })],
+  ["sleep", "Done for the day", "Feet up, lights out.", 5, t => ({ x: 34, night: true, sit: true, r: [6, 10], rb: -1, l: [-3, 10], lb: 1, hx: -3, hy: 1 + (sin(t / 5 * TAU) > 0 ? 1 : 0), nod: 1, mouth: "flat", back({ P, art, box, disc }) { box(14, 13, 22, 20, 1, "#23294a", "#4b5170"); disc(29, 20, 3, "#ece3bd"); disc(31, 19, 3, "#23294a"); for (const [a, b] of [[18, 17], [21, 26], [31, 28]]) P(a, b, 1, 1, "#aeb6d6"); P(25, 14, 1, 18, "#4b5170"); P(62, 51, 32, 1, "#0f1119"); P(62, 52, 32, 2, "#5b4b3e"); P(62, 54, 32, 8, "#2b2a33"); box(76, 36, 16, 12, 1, "#11131a", "#0f1119"); P(83, 48, 3, 3, "#0f1119"); P(89, 45, 1, 1, t % 2.5 < 1.25 ? "#5fd08a" : "#2c5a40"); for (let i = 0; i < 3; i++) { const u = (t / 5 * 2 + i / 3) % 1; if (u < .85) art(ZED, 47 + u * 14 + sin(u * 7) * 2, 25 - u * 17, { a: u > .6 ? "#6f7698" : "#c3c9e0" }, false, 1); } } })],
+];
+
+/** Draws one action. Springs carry him smoothly from one pose to the next. */
+function scene(c, r, L, act, t) {
+  const B = brush(c), { P, box, slab, stroke } = B, p = act[4](t % act[3]), A = L.acc, fit = L.fit, wall = p.night ? "#1b1e2e" : "#e4e3de", floorC = p.night ? "#141622" : "#cfcdc5";
+  P(0, 0, W, H, wall); P(0, F - 3, W, H, floorC); P(0, F - 3, W, 1, mix(floorC, INK, .22)); p.back?.(B, L);
+  const x = round(r.s("x", p.x)), dy = round(r.s("dy", p.dy || 0, 500, 40)), sit = r.s("sit", p.sit ? 1 : 0), br = sin(t * 1.9) > .3 ? 1 : 0, y = 36 + dy + round(sit * 6), ln = INK, hx = x + round(r.s("hx", p.hx || 0)), hy = y - 7 + round(r.s("hy", p.hy || 0, 400, 34)) - (p.sit ? 0 : br ? 0 : 1) + 1, pants = p.night ? "#56607e" : "#3d4454", shoe = "#eceae4";
+  if (!p.sit) { P(x - 13, F, 27, 2, mix(floorC, INK, .2)); const mv = abs(r.m.x.v) > 3 || p.step && abs(r.m.x.v) > 1, k = floor(t * 7) % 2; for (const s of [0, 1]) { const up = mv && k === s ? 1 : 0, q = x - 9 + s * 10; P(q, y + 14, 9, F - 4 - y - 14 - up, ln); P(q + 1, y + 14, 7, F - 4 - y - 14 - up, pants); P(q + 5, y + 14, 3, F - 4 - y - 14 - up, mix(pants, INK, .3)); box(q - 1, F - 5 - up + (dy < 0 ? dy : 0), 11, 5, 1, "#30343f"); P(q, F - 2 - up + (dy < 0 ? dy : 0), 9, 1, shoe); } }
+  else { P(x - 14, 38, 4, 18, "#0f1119"); P(x - 13, 39, 2, 16, "#40465c"); P(x - 13, 57, 24, 3, "#0f1119"); P(x - 2, 59, 3, 3, "#0f1119"); for (const o of [2, 0]) { stroke([[x + 4, 55 - o], [x + 20, 50 - o], [x + 33, 48 - o]], 7, ln); stroke([[x + 4, 55 - o], [x + 20, 50 - o], [x + 33, 48 - o]], 5, pants); box(x + 32, 40 - o, 5, 11, 1, "#30343f"); P(x + 36, 41 - o, 1, 9, shoe); } }
+  const top = p.night ? mix(fit.top, "#1b1e2e", .15) : fit.top; box(x - 10, y, 21, 18, 4, top, ln); slab(x + 6, y + 3, 4, 13, 1, mix(top, INK, .25)); fit.chest(B, x, y, A);
+  const LL = { ...L, fit }; head(B, hx, hy, LL, p, t); const hand = s => { const h = p[s]; return [x + r.s(s + "x", h[0]), y + r.s(s + "y", h[1])]; }, l = hand("l"), R = hand("r"), sleeve = mix(top, "#ffffff", .08);
+  limb(B, [x - 9, y + 5], l, r.s("lb", p.lb), sleeve, ln); limb(B, [x + 9, y + 5], R, r.s("rb", p.rb), sleeve, ln); p.front?.(B, L, x, y);
+  for (const [a, b] of [l, R]) { const q = round(a), z = round(b); box(q - 3, z - 3, 6, 6, 2, L.fur, mix(L.fur, INK, .74)); }
+}
+
+const look = { fit: FITS[0], fur: FURS[0], acc: ACCS[0] }, $ = id => document.getElementById(id), el = n => document.createElement(n), cvs = [];
+const canvas = (cv, act, sq) => { cv.width = (sq ? 52 : W) * S; cv.height = (sq ? 52 : H) * S; const k = { cv, c: cv.getContext("2d"), rig: new Rig(), act, sq, t: 0 }; cvs.push(k); return k; };
+const IDLE = ["idle", "", "", 4, () => ({ x: 26, r: [10, 14], rb: -1, l: [-10, 14], lb: 1 })];
+const hero = canvas($("hero"), ACTS[0]); let pinned = false;
+const press = (box, i) => [...box.children].forEach((b, j) => b.setAttribute("aria-pressed", i === j));
+FITS.forEach((f, i) => { const b = el("button"), cv = el("canvas"), n = el("span"); cv.setAttribute("aria-hidden", true); n.textContent = f.name; b.append(cv, n); b.onclick = () => { look.fit = f; press($("fits"), i); }; $("fits").append(b); canvas(cv, IDLE, true).fit = f; });
+for (const [id, list, key, label] of [["furs", FURS, "fur", "His colour"], ["accs", ACCS, "acc", "Accent"]]) list.forEach((h, i) => { const b = el("button"); b.style.background = h; b.setAttribute("aria-label", label + " " + (i + 1)); b.onclick = () => { look[key] = h; press($(id), i); }; $(id).append(b); });
+const show = i => { hero.act = ACTS[i]; hero.t = 0; const s = el("span"); s.textContent = ACTS[i][2]; $("now").replaceChildren(ACTS[i][1], s); press($("acts"), i); };
+ACTS.forEach((a, i) => { const b = el("button"), cv = el("canvas"), n = el("b"), s = el("small"); cv.setAttribute("aria-hidden", true); n.textContent = a[1]; s.textContent = a[2]; b.append(cv, n, s); b.onclick = () => { pinned = true; show(i); }; $("acts").append(b); canvas(cv, a); });
+press($("fits"), 0); press($("furs"), 0); press($("accs"), 0); show(0);
+function step(dt) { if (!pinned && hero.t + dt >= hero.act[3]) show((ACTS.indexOf(hero.act) + 1) % ACTS.length); for (const k of cvs) { k.t += dt; k.rig.dt = dt; k.c.setTransform(S, 0, 0, S, 0, k.sq ? -12 * S : 0); scene(k.c, k.rig, k.fit ? { ...look, fit: k.fit } : look, k.act, k.t); } }
+window.demo = { cvs, hero, show, look, FITS, FURS, ACCS, ACTS, step, run: s => { for (let i = 0; i < s * 60; i++) step(1 / 60); } };
+let prev = 0; const frame = now => { step(min(.034, (now - prev) / 1000 || .016)); prev = now; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+</script>
+</body>
+</html>

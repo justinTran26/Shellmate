@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: character directions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #f4f3f0; color: #1a1a1f; font: 15px/1.45 ui-sans-serif, system-ui, sans-serif; padding: 24px clamp(16px, 3vw, 40px) 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 24px; letter-spacing: -.02em; line-height: 1.15; }
+  header p { color: #5c5b63; margin-top: 4px; }
+  .moods { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: 600 14px/1 inherit; font-family: inherit; padding: 11px 15px; border: 1px solid #cfccc5; border-radius: 9px; background: #fff; color: inherit; cursor: pointer; }
+  button:hover { border-color: #1a1a1f; }
+  button[aria-pressed="true"] { background: #1a1a1f; border-color: #1a1a1f; color: #fff; }
+  button:focus-visible { outline: 3px solid #5b7cff; outline-offset: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 22px 18px; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; }
+  h2 { font-size: 17px; margin-top: 11px; letter-spacing: -.01em; }
+  h2 span { color: #8b8992; font-weight: 500; margin-right: 6px; font-variant-numeric: tabular-nums; }
+  figure p { color: #4d4c54; margin-top: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Six directions for the guy</h1><p>Everyone acts out the same moment. Switch it, and compare how they move.</p></div>
+  <div class="moods" id="moods"></div>
+</header>
+<main class="grid" id="grid"></main>
+<script>
+"use strict";
+const W = 320, H = 240, G = 204, TAU = Math.PI * 2;
+const { sin, cos, PI, abs, min, max, floor, hypot } = Math;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); }, out = x => 1 - (1 - clamp(x)) ** 3;
+const rnd = n => { const x = sin(n * 127.1 + 11.7) * 43758.5453; return x - floor(x); };
+const MOODS = [["think", "Thinking"], ["code", "Coding"], ["pass", "Tests passed"], ["fail", "Tests failed"]];
+
+/** Springs: every joint chases its target, so poses flow into each other and overshoot a little. */
+class Rig {
+  constructor() { this.m = {}; this.dt = 1 / 60; }
+  s(key, to, k = 110, d = 14) {
+    const a = this.m[key] ??= { x: to, v: 0 };
+    for (let i = 0; i < 4; i++) { const h = this.dt / 4; a.v += ((to - a.x) * k - a.v * d) * h; a.x += a.v * h; }
+    return a.x;
+  }
+  p(key, [x, y], k, d) { return [this.s(key + "x", x, k, d), this.s(key + "y", y, k, d)]; }
+}
+const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+const fill = (c, col) => { c.fillStyle = col; c.fill(); };
+const dot = (c, x, y, r, col) => { c.beginPath(); c.arc(x, y, max(0, r), 0, TAU); fill(c, col); };
+const oval = (c, x, y, a, b, col, rot = 0) => { c.beginPath(); c.ellipse(x, y, max(0, a), max(0, b), rot, 0, TAU); fill(c, col); };
+const path = (c, pts, w, col) => { c.beginPath(); c.moveTo(...pts[0]); if (pts.length === 3) c.quadraticCurveTo(...pts[1], ...pts[2]); else pts.slice(1).forEach(p => c.lineTo(...p)); c.lineWidth = w; c.lineCap = c.lineJoin = "round"; c.strokeStyle = col; c.stroke(); };
+const glow = (c, col, r, f) => { c.save(); c.shadowColor = col; c.shadowBlur = r * c.k; f(); c.restore(); };
+const grad = (c, a, b, y0 = 0, y1 = H) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+const bg = (c, a, b) => { c.fillStyle = grad(c, a, b); c.fillRect(0, 0, W, H); };
+const at = (c, x, y, rot, sx, sy, f) => { c.save(); c.translate(x, y); c.rotate(rot); c.scale(sx, sy); f(); c.restore(); };
+const blink = (t, o = 0) => { const k = (t + o) % 3.7; return k < .14 ? abs(k - .07) / .07 : 1; };
+
+/* 1. HOOD: a quiet kid in a big hoodie; the face is just two lights. */
+function hood(c, r, m, t, mt) {
+  bg(c, "#241a3a", "#3c2350");
+  dot(c, 160, 108, 84, "#ff5f7e");
+  c.fillStyle = "#1a1229"; c.fillRect(0, G - 4, W, H);
+  const E = "#e6ff5a", loop = mt % 2.6, up = m === "pass" ? out(loop / .28) * (1 - ease((loop - 1.9) / .5)) : 0;
+  const type = m === "code", tap = i => type ? max(0, sin(t * 17 + i * 2.2)) * 7 : 0;
+  const y = r.s("y", m === "fail" ? 13 : m === "pass" ? -up * 9 : 0) + sin(t * 1.8) * 1.6, lean = r.s("lean", { think: .05, code: 0, pass: -.05 * up, fail: .1 }[m]);
+  const nod = type ? abs(sin(t * 5.2)) * 3 : 0, drop = r.s("drop", m === "fail" ? 1 : 0, 70, 12);
+  const flip = (mt % 1.5) / 1.5, air = m === "think" ? sin(clamp(flip / .72) * PI) : 0;
+  const L = r.p("L", { think: [128, 176], code: [134, 160 - tap(0)], pass: [130, 174], fail: [124, 100] }[m], 240, 22);
+  const R = r.p("R", { think: [206, 146 + (flip < .08 ? 5 : 0)], code: [186, 160 - tap(1)], pass: [212, 172 - up * 112], fail: [196, 100] }[m], 240, 20);
+  const BONE = "#f1ece2", SH = "#cfc6bb", DK = "#161020";
+  oval(c, 160, G + 3, 58, 7, "#0008");
+  // sneakers
+  for (const s of [-1, 1]) { rr(c, 160 + s * 20 - 17, G - 13, 34, 15, [9, 9, 4, 4]); fill(c, "#ff5f7e"); c.fillStyle = "#fff"; c.fillRect(160 + s * 20 - 17, G - 2, 34, 4); }
+  at(c, 160, 190, lean * .6, 1, 1, () => {
+    c.translate(-160, -190 + y);
+    c.beginPath(); c.moveTo(118, 142); c.quadraticCurveTo(160, 116, 202, 142); c.quadraticCurveTo(213, 168, 206, 192); c.quadraticCurveTo(160, 201, 114, 192); c.quadraticCurveTo(107, 168, 118, 142); fill(c, BONE);
+    c.save(); c.clip(); c.fillStyle = SH; c.beginPath(); c.moveTo(186, 120); c.quadraticCurveTo(196, 170, 182, 204); c.lineTo(226, 204); c.lineTo(226, 120); c.fill(); c.restore();
+    c.beginPath(); c.moveTo(136, 188); c.lineTo(143, 167); c.lineTo(177, 167); c.lineTo(184, 188); c.closePath(); fill(c, "#e0d8cc");
+    at(c, 160, 136, lean * 1.6, 1, 1, () => {
+      c.translate(-160, -136 + nod);
+      const d = drop * 15;
+      c.beginPath(); c.moveTo(158, 34 + d * .5); c.bezierCurveTo(206, 34 + d * .5, 218, 74, 212, 108); c.bezierCurveTo(207, 139, 184, 149, 160, 149); c.bezierCurveTo(136, 149, 113, 139, 108, 108); c.bezierCurveTo(102, 74, 114, 34 + d * .5, 158, 34 + d * .5); fill(c, BONE);
+      c.save(); c.clip(); c.beginPath(); c.moveTo(178, 30); c.bezierCurveTo(212, 70, 208, 120, 176, 152); c.lineTo(230, 152); c.lineTo(230, 30); fill(c, SH); c.restore();
+      const top = 57 + d * 2.3, ex = r.s("ex", { think: 4 + sin(t * .9) * 4, code: sin(t * 3.4) * 7, pass: 0, fail: -4 }[m]), ey = r.s("ey", { think: 104 - air * 14, code: 107, pass: 101, fail: 119 }[m], 200, 22);
+      c.beginPath(); c.moveTo(160, top); c.bezierCurveTo(194, top, 199, 90 + d, 194, 111); c.bezierCurveTo(189, 134, 174, 138, 160, 138); c.bezierCurveTo(146, 138, 131, 134, 126, 111); c.bezierCurveTo(121, 90 + d, 126, top, 160, top); fill(c, DK);
+      c.save(); c.clip();
+      if (type) for (let i = 0; i < 7; i++) { const q = (i * 13 + t * 34) % 92; c.globalAlpha = .34; c.fillStyle = "#6ff0ff"; c.fillRect(133 + rnd(i) * 10, 144 - q, 14 + rnd(i + 9) * 28, 3); } c.globalAlpha = 1;
+      glow(c, E, 9, () => { for (const s of [-1, 1]) {
+        const x = 160 + s * 15 + ex;
+        if (m === "pass") path(c, [[x - 7, ey + 4], [x, ey - 8], [x + 7, ey + 4]], 5, E);
+        else { const h = ({ think: 9, code: 5, fail: 2.4 }[m]) * blink(t); oval(c, x, ey, 5.5, r.s("eh" + s, h, 500, 40), E, m === "fail" ? s * .25 : 0); }
+      } });
+      c.restore();
+    });
+    for (const s of [-1, 1]) path(c, [[160 + s * 11, 146], [160 + s * (13 + sin(t * 2 + s)), 156], [160 + s * 12 + sin(t * 2.2) * 2, 167]], 2.6, DK);
+  });
+  // the key panel floats in front of him
+  const pan = r.s("pan", type ? 1 : 0, 160, 20);
+  if (pan > .02) { c.globalAlpha = clamp(pan); glow(c, "#6ff0ff", 12, () => { c.beginPath(); c.moveTo(108, 164); c.lineTo(212, 164); c.lineTo(224, 184); c.lineTo(96, 184); c.closePath(); fill(c, "#6ff0ff38"); path(c, [[108, 164], [212, 164], [224, 184], [96, 184], [108, 164]], 1.5, "#9af5ff"); });
+    for (let i = 0; i < 22; i++) { const row = i % 2, x = 114 + floor(i / 2) * 9 + row * 0, on = rnd(i + floor(t * 13)) > .82; c.fillStyle = on ? "#fff" : "#9af5ff70"; c.fillRect(x - (row ? 2 : 0), 168 + row * 7, 7, 4); } c.globalAlpha = 1; }
+  const arm = (sx, h, s) => { const el = [lerp(sx, h[0], .4) + s * 17, max(lerp(152, h[1], .5) + 7, 100)]; path(c, [[sx, 153 + y], el, h], 25, SH); path(c, [[sx, 151 + y], [el[0] - 1, el[1] - 2], [h[0], h[1] - 1]], 21, BONE); dot(c, h[0], h[1], 11.5, "#e0d8cc"); dot(c, h[0], h[1] + (h[1] < 150 ? -7 : 5), 8, DK); };
+  arm(122, L, -1); arm(198, R, 1);
+  if (m === "think") glow(c, E, 14, () => at(c, R[0], 128 - air * 74, 0, max(.12, abs(cos(flip * 22))), 1, () => { dot(c, 0, 0, 7.5, E); dot(c, 0, 0, 4, "#fff"); }));
+  if (up > .02) { const q = clamp(loop / .8); c.globalAlpha = 1 - q; for (let i = 0; i < 10; i++) { const a = i / 10 * TAU, d = 16 + out(q) * 34; path(c, [[R[0] + cos(a) * d, 58 + sin(a) * d], [R[0] + cos(a) * (d + 11), 58 + sin(a) * (d + 11)]], 4, E); } c.globalAlpha = 1; }
+}
+
+/* 2. INK: one drop of ink that becomes whatever it is doing. */
+function ink(c, r, m, t, mt) {
+  bg(c, "#efeae0", "#e6dfd1");
+  const w = Object.fromEntries(MOODS.map(([k]) => [k, max(0, r.s("w" + k, m === k ? 1 : 0, 130, 15))])), sum = Object.values(w).reduce((a, b) => a + b, 0) || 1;
+  const loop = mt % 2.4, jump = m === "pass" ? sin(clamp((loop - .25) / 1.15) * PI) : 0, crouch = m === "pass" ? sin(clamp(loop / .25) * PI) + sin(clamp((loop - 1.4) / .35) * PI) : 0;
+  const line = (mt * .55) % 1, key = abs(sin(t * 15)), lineNo = floor(mt * .55);
+  const cx = r.s("cx", m === "code" ? 78 + line * 170 : 160, 260, 26), J = r.s("J", jump * 74, 400, 34);
+  const shapes = {
+    think: a => { const q = 47 + sin(a * 3 + t * 1.7) * 3 + sin(a * 2 - t * 1.2) * 4, up = max(0, -sin(a)) ** 5 * (16 + sin(t * 1.6) * 9); return [cos(a) * q + sin(t * 1.1) * max(0, -sin(a)) * 13, sin(a) * q - up - 45]; },
+    code: a => { const n = 5, x = Math.sign(cos(a)) * abs(cos(a)) ** (2 / n), y = Math.sign(sin(a)) * abs(sin(a)) ** (2 / n); return [x * (19 + key * 2.5), y * (42 - key * 5) - 43 + key * 5]; },
+    pass: a => { const q = 40 + cos(5 * (a - PI / 2 + PI - loop * 5.2 * (jump > 0 ? 1 : 0))) * 17 * jump + sin(a * 2) * 2; return [cos(a) * q * (1 + crouch * .35), sin(a) * q * (1 - crouch * .32) - 42 + crouch * 13]; },
+    fail: a => [cos(a) * (88 + sin(a * 5 + t) * 4), sin(a) * (sin(a) < 0 ? 21 + sin(t * 1.4) * 2 : 5) - 4],
+  };
+  const pts = []; for (let i = 0; i < 90; i++) { const a = i / 90 * TAU; let x = 0, y = 0; for (const k in shapes) { const p = shapes[k](a); x += p[0] * w[k]; y += p[1] * w[k]; } pts.push([cx + x / sum, min(G, G + y / sum) - J]); }
+  oval(c, cx, G + 4, 50 - J * .35, 5, "#00000018");
+  const INK = "#131216";
+  // the text it has typed
+  if (w.code > .1) { c.globalAlpha = clamp(w.code); for (let row = 0; row < 3; row++) { const n = lineNo - row; if (n < 0) continue; const end = row ? 250 : cx - 26; let x = 58; for (let i = 0; x < end; i++) { const len = 9 + rnd(n * 9 + i) * 27; if (rnd(n * 5 + i + 3) > .16) { rr(c, x, 150 - row * 27 + (row ? -12 : 30), min(len, end - x), 9, 4); fill(c, i % 4 === 1 ? "#ff4d3d" : INK); } x += len + 7; } } c.globalAlpha = 1; }
+  c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); fill(c, INK);
+  if (m === "think") for (let i = 0; i < 4; i++) { const q = (t * .42 + i / 4) % 1; dot(c, cx + 34 + sin(q * 5 + i) * 12 + q * 16, 130 - q * 92, 9 * sin(q * PI), INK); }
+  if (m === "pass" && loop > 1.38) { const q = (loop - 1.38) / .75; if (q < 1) for (let i = 0; i < 12; i++) { const a = -PI * (i + .5) / 12, d = 46 + out(q) * 74; dot(c, 160 + cos(a) * d * 1.15, G - 8 + sin(a) * d * .8 + q * q * 48, (3 + rnd(i) * 6) * (1 - q), i % 3 ? INK : "#ff4d3d"); } }
+  if (m === "fail") for (let i = 0; i < 3; i++) { const q = (t * .5 + i / 3) % 1; dot(c, 96 + i * 62, G - 16 - sin(q * PI) * 12, 5 * sin(q * PI), INK); }
+  const ey = r.s("ey", { think: 142, code: 146, pass: 158 + crouch * 10, fail: 196 }[m], 260, 24) - J, look = r.s("lk", { think: sin(t * .8) * 11, code: 5, pass: 0, fail: 0 }[m], 90, 14), gap = r.s("gap", { think: 14, code: 7.5, pass: 13, fail: 22 }[m]);
+  for (const s of [-1, 1]) { const x = cx + s * gap + look;
+    if (m === "pass" && jump > .1) path(c, [[x - 6, ey + 4], [x, ey - 7], [x + 6, ey + 4]], 4.6, "#fff");
+    else oval(c, x, ey, r.s("ew", m === "code" ? 4.5 : 6.5), r.s("eh", ({ think: 11, code: 9, pass: 10, fail: 3 }[m]) * blink(t), 600, 44), "#fff"); }
+  if (m !== "fail") path(c, [[cx - 25 * (m === "code" ? .5 : 1), G - 64 - J], [cx - 22 * (m === "code" ? .5 : 1), G - 72 - J], [cx - 15 * (m === "code" ? .5 : 1), G - 78 - J]], 4, "#ffffff2e");
+}
+
+/* 3. UNIT: a hovering machine whose face is a screen. */
+function unit(c, r, m, t, mt) {
+  bg(c, "#0b1d2c", "#123a47");
+  for (let i = 0; i < 7; i++) { c.strokeStyle = "#5fe6e01c"; c.lineWidth = 1; c.beginPath(); const y = 190 + i * i * 1.5; c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  for (let i = -7; i <= 7; i++) path(c, [[160 + i * 24, 190], [160 + i * 58, 244]], 1, "#5fe6e01c");
+  const bad = m === "fail", COL = bad ? "#ff4a57" : m === "pass" ? "#6bffb0" : "#5ff2ff", loop = mt % 3, spin = m === "pass" ? ease(loop / .75) : 0, hop = m === "pass" ? sin(clamp(loop / .75) * PI) * 26 : 0;
+  const cut = bad ? (rnd(floor(t * 11)) > .8 ? .35 : 1) : 1, y = r.s("y", { think: 0, code: 6, pass: 0, fail: 36 }[m], 70, 9) + sin(t * 2.1) * (bad ? 1 : 4) - hop, tilt = r.s("tilt", { think: -.1, code: 0, pass: 0, fail: .24 }[m], 80, 9) + (m === "think" ? sin(t * .9) * .05 : 0), fx = cos(spin * TAU);
+  oval(c, 160, 212, 50 + sin(t * 2.1) * 4, 8, "#0006"); if (!bad) glow(c, COL, 16, () => oval(c, 160, 211, 24, 3.4, COL + "aa"));
+  const hand = (p, a, s) => { at(c, p[0], p[1], a, s, 1, () => { rr(c, -12, -11, 24, 23, 10); fill(c, "#eef3f7"); rr(c, -12, 3, 24, 9, [0, 0, 10, 10]); fill(c, "#b6c5d1"); rr(c, -15, -5, 9, 13, 5); fill(c, "#eef3f7"); }); };
+  const orb = t * 2.4, jab = i => max(0, sin(t * 10 + i * PI));
+  const L = r.p("L", { think: [92, 162 + sin(t * 2) * 3], code: [104, 152 + jab(0) * 13], pass: loop < .75 ? [120, 150] : [80, 92 + sin(t * 9) * 4], fail: [98, 203] }[m], 220, 20);
+  const R = r.p("R", { think: [248 + cos(orb) * 5, 150 + sin(orb) * 5], code: [216, 152 + jab(1) * 13], pass: loop < .75 ? [200, 150] : [240, 92 - sin(t * 9) * 4], fail: [226, 205] }[m], 220, 20);
+  // body pod
+  at(c, 160, 158 + y * .95, tilt * .4, 1, 1, () => { c.beginPath(); c.moveTo(-26, -14); c.quadraticCurveTo(0, -22, 26, -14); c.quadraticCurveTo(25, 14, 0, 30); c.quadraticCurveTo(-25, 14, -26, -14); fill(c, "#dbe5ec"); c.beginPath(); c.moveTo(6, -18); c.quadraticCurveTo(26, -17, 26, -14); c.quadraticCurveTo(25, 14, 0, 30); c.quadraticCurveTo(16, 8, 6, -18); fill(c, "#a9bac7"); glow(c, COL, 10, () => dot(c, 0, 0, 5, COL)); });
+  at(c, 160, 96 + y, tilt, 1, 1, () => {
+    for (const s of [-1, 1]) { rr(c, s * 62 - 7, -18, 14, 36, 7); fill(c, "#8fa4b4"); glow(c, COL, 8, () => { c.fillStyle = COL; c.fillRect(s * 62 - 1.5, -8, 3, 16); }); }
+    rr(c, -63, -48, 126, 94, 41); fill(c, grad(c, "#ffffff", "#c3d1dc", -48, 46));
+    rr(c, -50, -33, 100, 64, 27); fill(c, "#07121b");
+    c.save(); c.clip();
+    // face: a 21 x 13 matrix of lights
+    const lit = (i, j) => { const x = i - 10, yy = j - 6;
+      if (m === "think") { const a = Math.atan2(yy * 1.5, x), d = hypot(x, yy * 1.5); if (d > 5.2 && d < 8) return ((a + PI) / TAU - t * .75 % 1 + 2) % 1; return 0; }
+      if (m === "code") { const row = j + floor(t * 7), q = row % 2 ? 0 : 1, ind = floor(rnd(floor(row / 2)) * 4) + 1, len = 6 + rnd(floor(row / 2) + 40) * 12; return q && i > ind && i < ind + len ? (rnd(row * 3 + floor(i / 4)) > .25 ? .95 : .4) : 0; }
+      if (m === "pass") { if (loop < .75) return 0; if (loop < 1.75) { const k = (loop - .75) / .35, d1 = abs(yy - x - 5) < 1.1 && x >= -6 && x <= -2, d2 = abs(yy + x + 0) < 1.3 && x > -3 && x <= 6; const pos = (x + 6) / 12; return (d1 || (abs(yy + x - 1) < 1.2 && x > -3 && x <= 6)) && pos < k ? 1 : 0; } const ax = abs(abs(x) - 5); return abs(yy - (ax - 2)) < .8 && ax < 3.4 ? 1 : 0; }
+      const g = rnd(floor(t * 9) + j) > .82 ? 2 : 0, ax = abs(x + g) - 5; return abs(abs(ax) - abs(yy)) < .7 && abs(ax) < 3.2 ? cut : 0; };
+    for (let j = 0; j < 13; j++) for (let i = 0; i < 21; i++) { const v = lit(i, j), px = ((i - 10) * 4.5) * (spin > 0 && spin < 1 ? fx : 1), py = (j - 6) * 4.5 - 1; c.globalAlpha = .07 + clamp(v) * .93; c.fillStyle = COL; c.fillRect(px - 1.6, py - 1.6, 3.3, 3.3); }
+    c.globalAlpha = 1; c.beginPath(); c.moveTo(14, -40); c.lineTo(34, -40); c.lineTo(8, 40); c.lineTo(-12, 40); fill(c, "#ffffff0d"); c.restore();
+  });
+  if (m === "code") for (const [x, s, o] of [[60, 1, 0], [260, -1, 5]]) glow(c, COL, 8, () => { at(c, x, 118 + sin(t * 1.7 + o) * 3, 0, 1, 1, () => { c.transform(1, s * .14, 0, 1, 0, 0); rr(c, -33, -32, 66, 60, 6); fill(c, "#5ff2ff1f"); c.strokeStyle = COL; c.lineWidth = 1.3; c.stroke(); for (let i = 0; i < 6; i++) { const n = i + floor(t * 5 + o); c.fillStyle = rnd(n) > .7 ? "#ffffff" : COL + "aa"; c.fillRect(-25 + rnd(n + 5) * 9, -24 + i * 8.4, 10 + rnd(n + 2) * 28, 3); } }); });
+  if (m === "think") { c.globalAlpha = .9; for (let i = 0; i < 9; i++) { const a = orb - i * .22; dot(c, 248 + cos(a) * 17, 118 + sin(a) * 9, 3.6 - i * .32, COL); } c.globalAlpha = 1; }
+  hand(L, { think: .1, code: -.2, pass: -.4, fail: -1.3 }[m], 1); hand(R, { think: -.3, code: .2, pass: .4, fail: 1.4 }[m], -1);
+  if (bad) for (let i = 0; i < 4; i++) { const q = (t * 1.5 + i / 4) % 1; if (rnd(floor(t * 1.5 + i / 4) + i) > .4) { const x = 204 + i * 6 * q * 2, yy = 92 + y - q * 14 + q * q * 60; path(c, [[x, yy], [x + 4, yy - 5]], 2, "#ffd65c"); } }
+  if (m === "pass" && loop > .7) { const q = clamp((loop - .7) / .7); c.globalAlpha = 1 - q; c.strokeStyle = COL; c.lineWidth = 4 * (1 - q) + .5; c.beginPath(); c.ellipse(160, 206, 40 + out(q) * 120, 7 + out(q) * 20, 0, 0, TAU); c.stroke(); c.globalAlpha = 1; }
+}
+
+/* 4. RONIN: still pixels, but with a real body, a blade and a scarf. */
+const low = document.createElement("canvas"); low.width = 128; low.height = 96;
+function ronin(c, r, m, t, mt) {
+  const p = low.getContext("2d"), R1 = (x, y, w, h, col) => { p.fillStyle = col; p.fillRect(Math.round(x), Math.round(y), w, h); };
+  const disc = (x, y, q, col) => { x = Math.round(x); y = Math.round(y); for (let j = -q; j <= q; j++) { const h = floor(Math.sqrt((q + .4) ** 2 - j * j)); R1(x - h, y + j, h * 2 + 1, 1, col); } };
+  const seg = (a, b, q, col) => { const n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1])) || 1; for (let i = 0; i <= n; i++) { const x = lerp(a[0], b[0], i / n), y = lerp(a[1], b[1], i / n); q ? disc(x, y, q, col) : R1(x, y, 1, 1, col); } };
+  const fail = m === "fail", F = 82; ["#1a1636", "#231b48", "#33225a", "#4b2a69", "#6d3473"].forEach((k, i) => R1(0, i * 17, 128, 18, k));
+  disc(78, 34, 25, fail ? "#8b7ba6" : "#ffe6c2"); if (!fail) { disc(70, 28, 4, "#f7d3aa"); disc(88, 42, 3, "#f7d3aa"); }
+  for (let i = 0; i < 9; i++) { const h = 10 + floor(rnd(i) * 17); R1(i * 15, F - h, 15, h, i % 2 ? "#251a42" : "#2a1d49"); if (rnd(i + 5) > .4) R1(i * 15 + 4, F - h + 4, 2, 2, "#ffb35c"); }
+  R1(0, F, 128, 14, "#0e0b1c"); R1(0, F, 128, 1, "#5b3a7c");
+  const D = "#0e0b1c", LT = "#3d3264", RED = "#ff3b4e", RD = "#b51f3d";
+  const beat = .52, n = floor(mt / beat), q = (mt % beat) / beat, s = n % 2 ? 1 : -1, loop = mt % 3.4;
+  let P;
+  if (m === "think") { const b = sin(t * 1.6) * .8; P = { hip: [50, F - 6], chest: [50, F - 17 + b], head: [51, F - 27 + b], hl: [42, F - 6], hr: [59, F - 8 + b * .5], fl: [39, F - 2], fr: [62, F - 2], tip: [77, F - 26 + b * .5] }; }
+  else if (m === "code") { const k = out(q * 2.4), a = s > 0 ? lerp(-2.2, .75, k) : lerp(.95, -2.1, k), hx = 55 + s * 3; P = { hip: [48 + s, F - 14], chest: [51 + s * 2, F - 24], head: [53 + s * 2, F - 34], hl: [hx - 13, F - 21], hr: [hx + cos(a) * 11, F - 25 + sin(a) * 11], fl: [37, F - 1], fr: [62, F - 1], tip: [hx + cos(a) * 33, F - 25 + sin(a) * 33], a }; }
+  else if (m === "pass") { const go = ease(loop / .22), x = lerp(22, 88, go); P = loop < 1.15 ? { hip: [x, F - 10], chest: [x + 5, F - 18], head: [x + 10, F - 27], hl: [x - 5, F - 14], hr: [x + 14, F - 14], fl: [x - 15, F - 1], fr: [x + 13, F - 1], tip: [x + 36, F - 11] } : { hip: [88, F - 15], chest: [88, F - 27], head: [88, F - 37], hl: [81, F - 17], hr: [93, F - 18], fl: [83, F - 1], fr: [94, F - 1], tip: [73, F - 9] }; }
+  else P = { hip: [48, F - 8], chest: [52, F - 17], head: [57, F - 25], hl: [62, F - 17], hr: [64, F - 18], fl: [38, F - 1], fr: [55, F - 1], tip: [66, F + 1] };
+  const stiff = m === "code" ? 900 : m === "pass" ? 1100 : 160, J = {}; for (const k of ["hip", "chest", "head", "hl", "hr", "fl", "fr", "tip"]) J[k] = r.p(k, P[k], stiff, m === "code" || m === "pass" ? 58 : 20);
+  // scarf: each link trails the one before it
+  r.sc ??= Array.from({ length: 17 }, () => [40, 50]); const wind = r.s("wind", { think: 1, code: 1.5, pass: loop > 1.15 && loop < 2 ? 2.4 : 1.2, fail: .06 }[m], 40, 10); r.sc[0] = [J.head[0] - 3, J.head[1] + 6];
+  for (let i = 1; i < 17; i++) { const a = r.sc[i - 1], b = r.sc[i]; b[0] += (-wind * 95 + sin(t * 7 - i * .7) * 8) * r.dt; b[1] += ((1.15 - wind) * 62 + cos(t * 5.5 - i * .62) * 46 * wind - wind * 6) * r.dt; let dx = b[0] - a[0], dy = b[1] - a[1]; const d = hypot(dx, dy) || 1; b[0] = a[0] + dx / d * 2.5; b[1] = min(F - 1, a[1] + dy / d * 2.5); }
+  // the lines of code he is cutting
+  if (m === "code") for (let i = 0; i < 4; i++) { const id = n - i + 40, age = (q + i) * beat, cutAt = 0, y = 34 + (id % 4) * 11, w = 15 + floor(rnd(id) * 12), x = 84 + floor(rnd(id + 3) * 8), k = i === 0 ? (q > .3 ? 1 : 0) : 1, gone = clamp((age - .7) / .9); if (gone >= 1) continue; const col = k ? "#58f0a0" : RED; R1(x, y - k * 1 - gone * 5, floor(w / 2), 3, col); R1(x + floor(w / 2) + k * 2, y + k * 1 + gone * 5, floor(w / 2 * (1 - gone)), 3, col); }
+  if (m === "think") for (let i = 0; i < 5; i++) { const z = (t * .22 + i / 5) % 1; R1(90 - z * 95 + sin(t + i) * 4, 28 + i * 9 + z * 16, 2, 1, "#ff9eb0"); }
+  for (let i = 16; i > 0; i--) { seg(r.sc[i - 1], r.sc[i], i < 6 ? 2 : 1, RED); if (i > 2) seg([r.sc[i - 1][0], r.sc[i - 1][1] + 2], [r.sc[i][0], r.sc[i][1] + 2], 0, RD); };
+  // blade behind the body, unless he is swinging it
+  const blade = () => { const h = J.hr, e = J.tip; seg(h, e, 0, "#fff"); seg([h[0], h[1] + 1], [lerp(h[0], e[0], .93), lerp(h[1], e[1], .93) + 1], 0, "#9fb4d8"); disc(h[0], h[1], 1, "#ffb35c"); };
+  const sheathed = m === "pass" && loop >= 1.15; if (m === "think") blade();
+  const mid = (a, b, k) => [(a[0] + b[0]) / 2 + k, (a[1] + b[1]) / 2 - abs(k) * .5];
+  for (const [f, k] of [[J.fl, -3], [J.fr, 4]]) { const kn = mid(J.hip, f, k); seg(J.hip, kn, 3, D); seg(kn, f, 2, D); R1(f[0] - 2, f[1] - 1, 6, 2, D); }
+  const el = mid(J.chest, J.hl, -3); seg(J.chest, el, 2, D); seg(el, J.hl, 2, D);
+  seg(J.hip, J.chest, 5, D); seg([J.hip[0] + 5, J.hip[1]], [J.chest[0] + 5, J.chest[1]], 0, LT); R1(J.hip[0] - 5, J.hip[1] - 3, 11, 2, RED);
+  if (sheathed) seg([J.hr[0] + 1, J.hr[1]], [J.hr[0] - 25, J.hr[1] + 9], 1, D);
+  const h = J.head; disc(h[0], h[1], 8, D); seg([h[0] + 5, h[1] - 6], [h[0] + 8, h[1] - 1], 0, LT); R1(h[0] - 8, h[1] - 4, 17, 2, RED); R1(h[0] - 5, h[1] + 6, 12, 3, RED);
+  const shut = fail || sheathed || (m === "think" && t % 5 < 2.6); R1(h[0], h[1] + 1, 7, shut ? 1 : 2, shut ? "#8d7fb5" : "#fff"); if (!shut) R1(h[0] + 3, h[1] + 1, 1, 2, D);
+  if (m !== "think" && !sheathed) blade();
+  const er = mid(J.chest, J.hr, 3); seg(J.chest, er, 2, D); seg(er, J.hr, 2, D); disc(J.hr[0], J.hr[1], 1, "#f0c9a0");
+  if (m === "code" && q < .45) { const a0 = s > 0 ? -2.2 : .95, a1 = P.a, cx = 55 + s * 3; for (let i = 0; i < 60; i++) { const k = i / 60, a = lerp(a0, a1, k); for (let w = 0; w < 4 * k * (1 - q * 2); w++) R1(cx + cos(a) * (36 - w), F - 25 + sin(a) * (36 - w), 2, 1, w ? "#ffd3da" : "#fff"); } }
+  if (m === "pass") { if (loop < .5) for (let i = 0; i < 6; i++) R1(14 + i * 6, 52 + i * 4, floor(58 * (1 - loop * 2)), 1, i % 2 ? "#fff" : RED);
+    const b = loop - 1.35; if (b > 0) { if (b < .09) R1(0, 0, 128, 96, "#fff"); const k = clamp(b / 1.4); if (b < .3) for (let i = 0; i < 3; i++) seg([12, 36 + i * 13], [74, 60 - i * 13], 0, "#fff"); for (let i = 0; i < 30; i++) { const a = rnd(i) * TAU, d = out(k) * (12 + rnd(i + 7) * 42); if (rnd(i + 2) > k * .9) R1(44 + cos(a) * d, 48 + sin(a) * d * .8 + k * k * 15, 2, 2, ["#58f0a0", "#fff", "#ffb35c"][i % 3]); } } }
+  if (fail) for (let i = 0; i < 34; i++) { const y = (rnd(i) * 96 + t * 150) % 96; seg([rnd(i + 3) * 140 - y * .15, y], [rnd(i + 3) * 140 - y * .15 - 1, y + 4], 0, "#a79fd077"); }
+  c.imageSmoothingEnabled = false; c.drawImage(low, 0, 0, W, H);
+}
+
+/* 5. SHELL: a hermit crab that moved into an old terminal. */
+function shell(c, r, m, t, mt) {
+  bg(c, "#ffd25e", "#ffbd3d"); c.fillStyle = "#f2a52c"; c.fillRect(0, G - 2, W, H);
+  const K = "#201a33", B = "#5a63f0", BL = "#8790ff", BD = "#3d43bd", fail = m === "fail", loop = mt % 1.1, hop = m === "pass" ? max(0, sin(loop / 1.1 * TAU)) * 24 : 0, sq = m === "pass" ? max(0, -sin(loop / 1.1 * TAU)) * .1 : 0;
+  const hide = r.s("hide", fail ? 1 : 0, 150, 15), y = -hop + (m === "code" ? abs(sin(t * 9)) * 2 : sin(t * 2) * 1.5), tilt = r.s("tilt", { think: -.09, code: .02, pass: 0, fail: .04 }[m], 90, 9) + (m === "pass" ? sin(loop / 1.1 * TAU * .5) * .05 : 0) + (fail ? sin(t * 38) * .012 * (mt % 2.2 < .5 ? 1 : 0) : 0);
+  const o = (f, col, w = 5) => { c.lineJoin = c.lineCap = "round"; c.strokeStyle = K; c.lineWidth = w; f(); c.stroke(); fill(c, col); };
+  oval(c, 166, G + 6, 92 - hop, 8, "#c9801a66");
+  const walk = i => m === "code" ? 0 : m === "think" ? max(0, sin(t * 3 + i * 1.7)) * 2 : 0;
+  if (hide < .85) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const x = 162 + s * (30 + i * 17), f = [162 + s * (52 + i * 21) * (1 - hide * .5), G - walk(i * s) - hop * (.4 + i * .1)]; for (const [w, col] of [[13, K], [7, i === 1 ? BD : B]]) path(c, [[x, 172 + y], [x + s * 21, 160 + y - i * 2], f], w, col); }
+  at(c, 170, 160 + hide * 26, tilt, 1 + sq, 1 - sq, () => { c.translate(-170, -160 + y);
+    rr(c, 101, 42, 138, 116, 20); c.strokeStyle = K; c.lineWidth = 7; c.stroke(); fill(c, "#f6ecd6"); c.save(); c.clip(); c.fillStyle = "#dccdae"; c.fillRect(222, 40, 24, 120); c.fillRect(100, 142, 140, 20); c.restore();
+    o(() => rr(c, 115, 56, 110, 76, 14), fail ? "#4a1023" : "#10291f", 5); c.save(); c.clip();
+    const T = fail ? "#ff6b6b" : "#6cffa0"; c.font = "700 15px ui-monospace, Menlo, monospace"; c.textAlign = "center"; c.textBaseline = "middle";
+    glow(c, T, 7, () => { c.fillStyle = T;
+      if (m === "think") { for (let i = 0; i < 3; i++) dot(c, 150 + i * 20, 94 - max(0, sin(t * 5 - i * .8)) * 13, 6, T); }
+      else if (m === "code") for (let i = 0; i < 8; i++) { const n = i + floor(t * 6), yy = 64 + (i - (t * 6) % 1) * 10; c.globalAlpha = .95; c.fillRect(124, yy, 4, 4); c.fillStyle = rnd(n) > .72 ? "#ffd25e" : T; c.fillRect(133 + floor(rnd(n + 8) * 3) * 8, yy, 14 + rnd(n + 4) * 48, 4); c.fillStyle = T; }
+      else if (m === "pass") { const k = 1 + sin(loop / 1.1 * TAU) * .08; at(c, 170, 95, 0, k, k, () => path(c, [[-23, 1], [-7, 17], [24, -16]].slice(0, 3).flatMap((p, i, a) => i ? [a[i - 1], p] : [p]), 10, T)); }
+      else { if (sin(t * 8) > -.5) c.fillText("1 FAILED", 170, 84); c.fillRect(134, 101, 72, 3); c.fillRect(134, 109, 40, 3); } });
+    c.fillStyle = "#0000002a"; for (let i = 0; i < 20; i++) c.fillRect(110, 56 + i * 4, 120, 1.4); c.beginPath(); c.moveTo(118, 58); c.lineTo(158, 58); c.lineTo(126, 104); c.lineTo(112, 104); fill(c, "#ffffff16"); c.restore();
+    dot(c, 211, 146, 4.5, K); dot(c, 197, 146, 4.5, fail ? "#ff4d4d" : "#46d07f"); for (let i = 0; i < 4; i++) { c.fillStyle = K; c.fillRect(119 + i * 8, 142, 3, 8); }
+  });
+  // crab: face and eyes in front, low in the shell's mouth
+  const fy = 176 + y + hide * 16; if (hide < .95) { o(() => { c.beginPath(); c.ellipse(162, fy, 45 * (1 - hide * .4), 23 * (1 - hide * .35), 0, 0, TAU); }, B, 7); c.save(); c.clip(); oval(c, 154, fy - 9, 34, 10, BL); c.restore(); }
+  const lk = r.p("lk", { think: [sin(t * .9) * 4, -4], code: [sin(t * 5) * 3, 2], pass: [0, -1], fail: [sin(t * 2.2) * 4, 0] }[m], 200, 20);
+  for (const s of [-1, 1]) { const ex = 162 + s * r.s("eg", fail ? 15 : 19), ey = r.s("ey" + s, { think: 142 - (s > 0 ? 9 : 0), code: 149, pass: 141, fail: 187 }[m], 170, 13) + y; if (hide < .7) for (const [w, col] of [[13, K], [7, B]]) path(c, [[162 + s * 13, fy - 12], [ex, ey]], w, col);
+    o(() => { c.beginPath(); c.arc(ex, ey, 12.5, 0, TAU); }, "#fff", 6); if (m === "pass") path(c, [[ex - 6, ey + 3], [ex, ey - 5], [ex + 6, ey + 3]], 4, K); else { const b = blink(t); oval(c, ex + lk[0], ey + lk[1], 5.5, 6.5 * b, K); if (b > .6) dot(c, ex + lk[0] + 2, ey + lk[1] - 2.5, 1.8, "#fff"); }
+    if (m === "code") { c.save(); c.beginPath(); c.arc(ex, ey, 12.5, 0, TAU); c.clip(); c.fillStyle = B; c.fillRect(ex - 14, ey - 14, 28, 9); c.fillStyle = K; c.fillRect(ex - 14, ey - 6, 28, 2.5); c.restore(); } }
+  if (m === "pass") path(c, [[153, fy + 4], [162, fy + 13], [171, fy + 4]], 4, K); else if (!fail) path(c, [[156, fy + 7], [168, fy + (m === "think" ? 5 : 7)]], 3.5, K);
+  const kb = r.s("kb", m === "code" ? 1 : 0, 170, 18); if (kb > .02) at(c, 162, lerp(260, 209, kb), 0, 1, 1, () => { o(() => rr(c, -76, -11, 152, 24, 7), "#f6ecd6", 6); for (let i = 0; i < 24; i++) { c.fillStyle = rnd(i + floor(t * 12)) > .87 ? "#ff6b4a" : "#c8b78f"; c.fillRect(-67 + (i % 12) * 11.4, -5 + floor(i / 12) * 8, 8.5, 5.5); } });
+  const ht = i => m === "code" ? max(0, sin(t * 18 + i * PI)) * 16 : 0;
+  const claw = (p, s, a, op) => { for (const [w, col] of [[15, K], [9, B]]) path(c, [[162 + s * 38, fy - 2], [162 + s * 62, (fy + p[1]) / 2 + 13], p], w, col); at(c, p[0], p[1], a, s, 1, () => { at(c, 0, 0, -op, 1, 1, () => o(() => { c.beginPath(); c.moveTo(-10, 6); c.bezierCurveTo(-24, -14, -12, -36, 10, -36); c.bezierCurveTo(2, -26, 2, -14, 8, -2); c.closePath(); }, B, 6)); at(c, 0, 0, op, 1, 1, () => o(() => { c.beginPath(); c.moveTo(0, 6); c.bezierCurveTo(4, -8, 12, -18, 23, -23); c.bezierCurveTo(27, -6, 18, 10, 4, 11); c.closePath(); }, BL, 6)); dot(c, 0, 2, 9, B); }); };
+  const cl = r.p("cl", { think: [92, 172], code: [112, 196 - ht(0)], pass: [80, 104 + y], fail: [128, 194] }[m], 260, 19), cr = r.p("cr", { think: [216, 152 + sin(t * 3) * 3], code: [212, 196 - ht(1)], pass: [248, 104 + y], fail: [196, 194] }[m], 260, 19);
+  if (hide < .8) { claw(cl, -1, r.s("al", { think: -.2, code: 2.4, pass: -.1, fail: -1 }[m]), m === "pass" ? max(0, sin(t * 16)) * .3 : .05); claw(cr, 1, r.s("ar", { think: -.5, code: -2.4, pass: .1, fail: 1 }[m]), m === "pass" ? max(0, sin(t * 16)) * .3 : m === "think" ? max(0, sin(t * 6)) * .28 : .05); }
+}
+
+/* 6. NYX: a shadow cat lit from inside. */
+function nyx(c, r, m, t, mt) {
+  bg(c, "#150b2e", "#5b1f6b"); const hot = m === "pass", fail = m === "fail", loop = mt % 3;
+  const A = fail ? "#6f7bb0" : hot ? "#ffd84a" : "#3dffe0", pw = r.s("pw", { think: .55, code: .8, pass: 1.5, fail: .12 }[m], 60, 12);
+  const g = c.createRadialGradient(160, 120, 10, 160, 120, 150); g.addColorStop(0, hot ? "#ff8a3d99" : "#c03bff55"); g.addColorStop(1, "#0000"); c.fillStyle = g; c.fillRect(0, 0, W, H); c.fillStyle = "#0b0618"; c.fillRect(0, G, W, H);
+  const lowr = r.s("low", { think: 0, code: 34, pass: -5, fail: 47 }[m], 130, 14), wig = m === "code" ? sin(t * 13) * 2.5 * (sin(t * 1.3) > .2 ? 1 : .2) : 0, br = sin(t * 2) * 1.5, BK = "#07040f";
+  // aura
+  const au = r.s("au", hot ? 1 : 0, 60, 12); if (au > .03) for (let L = 0; L < 3; L++) { c.beginPath(); c.moveTo(74, G); const n = 15; for (let i = 0; i <= n; i++) { const k = i / n, x = 74 + k * 172, h = sin(k * PI) ** .7 * (150 - L * 27) * au, f = i % 2 ? 1 : .73 + .1 * sin(t * 9 + i * 2 + L); c.lineTo(x + sin(t * 6 + i) * 4, G - h * f - sin(t * 11 + i * 3) * 6 * au); } c.lineTo(246, G); fill(c, ["#ff5a2b66", "#ff9a2e88", "#ffd84a88"][L]); }
+  // tail does the talking
+  const TP = { think: [[196, 192], [246, 196], [250, 150], [226, 118], [240, 82], [268, 92], [262, 116]], code: [[212, 186], [246, 178], [262, 150], [256 + sin(t * 7) * 16, 122], [264 + sin(t * 7 - .5) * 24, 100], [262 + sin(t * 7 - 1) * 30, 80], [258 + sin(t * 7 - 1.5) * 34, 64]], pass: [[196, 190], [238, 188], [258, 152], [250, 112], [262 + sin(t * 4) * 6, 76], [252 + sin(t * 4 - .6) * 10, 50], [262 + sin(t * 4 - 1.2) * 14, 28]], fail: [[214, 196], [240, 200], [232, 202], [204, 203], [176, 203], [150, 203], [126, 202]] }[m];
+  const T = TP.map((p, i) => r.p("t" + i, [p[0] + sin(t * 1.7 - i * .6) * (fail ? 0 : i * .8), p[1]], 150 - i * 14, 13)); const curve = () => { c.beginPath(); c.moveTo(...T[0]); for (let i = 1; i < T.length - 1; i++) c.quadraticCurveTo(...T[i], (T[i][0] + T[i + 1][0]) / 2, (T[i][1] + T[i + 1][1]) / 2); c.lineTo(...T.at(-1)); };
+  c.lineCap = c.lineJoin = "round"; curve(); c.lineWidth = 17; c.strokeStyle = BK; c.stroke(); glow(c, A, 14 * pw, () => { dot(c, ...T.at(-1), 5.5, A); if (m === "think") dot(c, 244, 143 + sin(t * 3) * 2, 0, A); });
+  const hy = 92 + lowr * 1.25 + br * .6, hx = 160 + r.s("hx", { think: -3 + sin(t * .7) * 5, code: sin(t * 3.1) * 7, pass: 0, fail: -14 }[m], 90, 13), wd = r.s("wd", { think: 0, code: 17, pass: 2, fail: 26 }[m]);
+  c.beginPath(); c.moveTo(142, 112 + lowr); c.bezierCurveTo(116 - wd, 138 + lowr * .7, 106 - wd + wig, 180, 112 - wd + wig, G + 1); c.lineTo(208 + wd + wig, G + 1); c.bezierCurveTo(214 + wd + wig, 180, 204 + wd, 138 + lowr * .7, 178, 112 + lowr); c.closePath(); fill(c, BK);
+  const mark = (pts, w) => glow(c, A, 12 * pw, () => { c.globalAlpha = clamp(.25 + pw * .75); path(c, pts, w, A); c.globalAlpha = 1; });
+  if (lowr < 26) { mark([[160, 142 + lowr], [152, 154 + lowr], [160, 168 + lowr]], 3); mark([[160, 142 + lowr], [168, 154 + lowr], [160, 168 + lowr]], 3); } for (const s of [-1, 1]) for (let i = 0; i < 2; i++) mark([[160 + s * (43 + wd * .9) + wig, 176 + i * 11], [160 + s * (33 + wd * .8) + wig, 173 + i * 11], [160 + s * (25 + wd * .8) + wig, 177 + i * 11]], 3);
+  // paws
+  const bat = i => m === "code" ? max(0, sin(t * 9 + i * PI)) : 0; for (const s of [-1, 1]) { const b = bat(s > 0 ? 1 : 0); oval(c, 160 + s * (17 + (m === "code" ? 22 : 0)), G - 5 - b * 17, 15, 9.5, BK); c.strokeStyle = "#3a2360"; c.lineWidth = 1.5; c.beginPath(); c.ellipse(160 + s * (17 + (m === "code" ? 22 : 0)), G - 5 - b * 17, 15, 9.5, 0, PI * 1.1, PI * 1.9); c.stroke(); }
+  if (m === "code") for (let i = 0; i < 15; i++) { const x = 66 + i * 13.4, near = min(abs(x - 121) + 60 * bat(0), abs(x - 199) + 60 * bat(1)), on = clamp(1 - near / 26); glow(c, A, 10 * on, () => { rr(c, x - 5, G + 7 - on * 2, 10, 8, 2.5); fill(c, on > .2 ? A : "#3dffe033"); }); if (on > .5) { c.globalAlpha = on * .7; c.fillStyle = A; c.fillRect(x - 1, G - 10 - rnd(i + floor(t * 9)) * 34, 2, 9); c.globalAlpha = 1; } }
+  // head
+  const ear = r.s("ear", { think: 0, code: .1, pass: -.12, fail: 1.05 }[m], 160, 13), tw = sin(t * 1.1) > .96 ? .2 : 0;
+  at(c, hx, hy, r.s("ht", { think: -.13, code: 0, pass: 0, fail: .1 }[m], 80, 11), 1, 1, () => { for (const s of [-1, 1]) at(c, s * 27, -21, s * (ear + (s > 0 ? tw : 0)), s, 1, () => { c.beginPath(); c.moveTo(-17, 9); c.quadraticCurveTo(-3, -22, 13, -43); c.quadraticCurveTo(22, -14, 17, 19); c.closePath(); fill(c, BK); c.globalAlpha = clamp(.12 + pw * .4); c.beginPath(); c.moveTo(-1, 1); c.quadraticCurveTo(5, -16, 11, -28); c.quadraticCurveTo(15, -10, 12, 6); fill(c, A); c.globalAlpha = 1; });
+    c.beginPath(); c.moveTo(0, -35); c.bezierCurveTo(34, -36, 50, -14, 48, 5); c.bezierCurveTo(46, 25, 23, 35, 0, 35); c.bezierCurveTo(-23, 35, -46, 25, -48, 5); c.bezierCurveTo(-50, -14, -34, -36, 0, -35); fill(c, BK);
+    const lx = r.s("lx", { think: 5 * sin(t * .8), code: sin(t * 6) * 6, pass: 0, fail: 0 }[m], 260, 22), op = r.s("op", { think: 7, code: 11, pass: 9, fail: 2.6 }[m]) * blink(t, 1);
+    glow(c, A, 16 * clamp(pw, .4, 1.4), () => { for (const s of [-1, 1]) { c.beginPath(); const x = s * 20; c.moveTo(x - s * 13, 4); c.quadraticCurveTo(x, 5 - op * 1.5, x + s * 14, -4 + (fail ? 9 : 0)); c.quadraticCurveTo(x + s * 4, 4 + op * 1.25, x - s * 13, 4); fill(c, A); } });
+    if (op > 4) for (const s of [-1, 1]) oval(c, s * 20 + lx, 1, m === "code" ? 4 : 2, op * .72, BK); mark([[0, -27], [-5, -19], [0, -11]], 2.6); mark([[0, -27], [5, -19], [0, -11]], 2.6); });
+  if (m === "think") for (let i = 0; i < 7; i++) { const q = (t * .25 + i / 7) % 1; c.globalAlpha = sin(q * PI) * .8; dot(c, 70 + rnd(i) * 180 + sin(t + i) * 8, 196 - q * 150, 1.6, A); c.globalAlpha = 1; }
+  if (hot) for (let i = 0; i < 16; i++) { const q = (t * .8 + i / 16) % 1; c.globalAlpha = 1 - q; dot(c, 84 + rnd(i) * 152 + sin(t * 3 + i) * 6, 180 - q * 165, 3 * (1 - q) + .6, A); c.globalAlpha = 1; }
+}
+
+const CAST = [
+  ["Hood", "Quiet kid in a big hoodie. Laid back, streetwear, says little.", hood],
+  ["Ink", "One drop that turns into whatever it is doing. Minimal and fluid.", ink],
+  ["Unit", "Sleek hovering machine. The whole face is a screen.", unit],
+  ["Ronin", "Still pixel art, but with a real body, a blade and a scarf.", ronin],
+  ["Shell", "Hermit crab living in an old terminal. Funny, bold, fits the name.", shell],
+  ["Nyx", "Shadow cat lit from inside. Moody, sleek, a bit dangerous.", nyx],
+];
+let mood = "think", since = 0, t = 0, auto = true;
+const cards = CAST.map(([name, vibe, draw], i) => {
+  const f = document.createElement("figure"), cv = document.createElement("canvas"), h = document.createElement("h2"), n = document.createElement("span"), p = document.createElement("p");
+  cv.setAttribute("role", "img"); cv.setAttribute("aria-label", name + ": " + vibe); n.textContent = i + 1; h.append(n, name); p.textContent = vibe; f.append(cv, h, p); document.getElementById("grid").append(f);
+  return { cv, c: cv.getContext("2d"), rig: new Rig(), draw };
+});
+const buttons = [["auto", "Play all"], ...MOODS].map(([k, label]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { if (k === "auto") auto = !auto; else { auto = false; set(k); } sync(); }; document.getElementById("moods").append(b); return [k, b]; });
+const sync = () => buttons.forEach(([k, b]) => b.setAttribute("aria-pressed", k === "auto" ? auto : k === mood));
+const set = k => { mood = k; since = 0; sync(); };
+function size() { const d = min(2, devicePixelRatio || 1); for (const k of cards) { const w = Math.round(k.cv.clientWidth * d); if (w && k.cv.width !== w) { k.cv.width = w; k.cv.height = Math.round(w * .75); } } }
+function step(dt, paint = true) {
+  t += dt; since += dt; if (auto && since > 5.4) { const i = MOODS.findIndex(([k]) => k === mood); set(MOODS[(i + 1) % MOODS.length][0]); }
+  for (const { cv, c, rig, draw } of cards) { rig.dt = dt; const k = cv.width / W; c.k = k; c.setTransform(k, 0, 0, k, 0, 0); c.globalAlpha = 1; draw(c, rig, mood, t, since); }
+}
+window.demo = { set: k => { auto = false; set(k); }, run: s => { size(); for (let i = 0; i < s * 60; i++) step(1 / 60); } };
+let prev = 0; const frame = now => { size(); step(min(.034, (now - prev) / 1000 || .016)); prev = now; requestAnimationFrame(frame); };
+sync(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

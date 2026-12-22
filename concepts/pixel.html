@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: pixel versions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #fbf6f1; color: #3a2636; font: 15px/1.45 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; padding: 24px clamp(16px, 3vw, 40px) 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 24px; letter-spacing: -.01em; line-height: 1.15; }
+  header p { color: #7a6473; margin-top: 4px; }
+  .moods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .moods button { font: 650 14px/1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; padding: 11px 15px; border: 1.5px solid #e2d3d6; border-radius: 11px; background: #fff; color: inherit; cursor: pointer; }
+  .moods button:hover { border-color: #3a2636; }
+  .moods button[aria-pressed="true"] { background: #3a2636; border-color: #3a2636; color: #fff; }
+  button:focus-visible { outline: 3px solid #ff7fa8; outline-offset: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 24px 16px; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; image-rendering: pixelated; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-top: 11px; }
+  h2 { font-size: 17px; }
+  h2 span { color: #937b8b; font-weight: 500; margin-right: 6px; }
+  figure p { color: #6b5564; margin-top: 2px; }
+  .sw { display: flex; gap: 6px; }
+  .sw button { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 5px solid; cursor: pointer; }
+  .sw button[aria-pressed="true"] { box-shadow: 0 0 0 2px #3a2636; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>The pixel guy, eight ways</h1><p>Same little guy each time. The dots change his colours.</p></div>
+  <div class="moods" id="moods"></div>
+</header>
+<main class="grid" id="grid"></main>
+<script>
+"use strict";
+const W = 80, H = 60, CX = 40, F = 51, { sin, cos, PI, abs, min, max, floor, round, hypot, ceil } = Math, TAU = PI * 2;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), lerp = (a, b, k) => a + (b - a) * k, rnd = n => { const x = sin(n * 127.1 + 11.7) * 43758.5453; return x - floor(x); };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, k) => { a = hex(a); b = hex(b); return "#" + a.map((v, i) => round(lerp(v, b[i], k)).toString(16).padStart(2, "0")).join(""); };
+const MOODS = [["think", "Thinking"], ["work", "Working"], ["done", "All done"], ["oops", "Oops"], ["love", "For her"]];
+const INK = "#3b2238", PINK = "#ff9db4", WHITE = "#ffffff", RED = "#ff5c7e", TEAR = "#6fb7f2";
+
+/* little pictures: # outline, a main, b second, w white */
+const ART = {
+  heart: [".##.##.", "#aa#aa#", "#awaaa#", "#aaaaa#", ".#aaa#.", "..#a#..", "...#..."],
+  mini: ["a.a", "aaa", ".a."],
+  star: ["..a..", ".aaa.", "aaaaa", ".aaa.", ".a.a."],
+  berry: [".bbb.", "aabaa", "aaaaa", ".aaa.", "..a.."],
+  carrot: ["...bb", "..ab.", ".aaa.", ".aa..", "a...."],
+  leaf: ["..aa.", ".aaaa", "aabaa", "aabb.", ".b..."],
+  flower: [".a.a.", "aabaa", ".bbb.", "aabaa", ".a.a."],
+  moon: [".aaa.", "aa...", "aa...", "aa...", ".aaa."],
+  cup: ["aaaa.", "aaaaa", "aaaaa", "aaaa.", ".aa.."],
+  bow: ["##...##", "#aa#aa#", "#aabaa#", "#aa#aa#", "##...##"],
+  bigheart: ["..###...###..", ".#aaa#.#aaa#.", "#awwaa#aaaaa#", "#awaaaaaaaaa#", "#aaaaaaaaaaa#", "#aaaaaaaaaab#", ".#aaaaaaaab#.", "..#aaaaaab#..", "...#aaaab#...", "....#aab#....", ".....#b#.....", "......#......"],
+  bulb: ["..###..", ".#aaa#.", "#awaaa#", "#awaaa#", "#aaaaa#", ".#aaa#.", ".#aaa#.", "..###..", "..bbb..", "..###.."],
+  cloud: ["....####.....", "..##aaaa###..", ".#aaaaaaaaa#.", "#aaaaaaaaaaa#", "#abbabbbabbb#", ".###########."],
+  cat: [".##......", "#aa##....", "#abaa#...", "#abbaa#..", "#abbbaa#.", "#aabbaaa#", ".#aaaaaa#", ".#aaaaaa#", "..#aaaaaa"],
+  tuft: ["...#..#....", "..#a##a#.#.", "..#aaaa##a#", ".#aaaaaaa#."],
+};
+
+/** A pixel brush for one canvas. Everything snaps to the grid. */
+function brush(c) {
+  const P = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(round(x), round(y), round(w), round(h)); };
+  const art = (rows, x, y, pal, flip) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const k = pal[r[flip ? r.length - 1 - i : i]]; if (k) P(round(x) + i, round(y) + j, 1, 1, k); } });
+  const blob = (x, y, rx, ry, col, line, n = 2) => { x = round(x); y = round(y); const inn = (i, j) => (abs(i) / (rx + .45)) ** n + (abs(j) / (ry + .45)) ** n <= 1; for (let j = -ceil(ry); j <= ceil(ry); j++) for (let i = -ceil(rx); i <= ceil(rx); i++) if (inn(i, j)) { const edge = line && !(inn(i - 1, j) && inn(i + 1, j) && inn(i, j - 1) && inn(i, j + 1)); const k = edge ? line : typeof col === "function" ? col(i, j, inn) : col; if (k) P(x + i, y + j, 1, 1, k); } };
+  const limb = (a, b, col, line) => { const n = max(1, ceil(hypot(b[0] - a[0], b[1] - a[1]))); for (const [q, k] of [[2, line], [1, col]]) for (let i = 0; i <= n; i++) { const x = round(lerp(a[0], b[0], i / n)), y = round(lerp(a[1], b[1], i / n)); if (q === 2) { P(x - 2, y - 1, 5, 3, k); P(x - 1, y - 2, 3, 5, k); } else P(x - 1, y - 1, 3, 3, k); } };
+  return { P, art, blob, limb };
+}
+class Rig { constructor() { this.m = {}; this.dt = 1 / 60; } s(k, to, q = 170, d = 17) { const a = this.m[k] ??= { x: to, v: 0 }; for (let i = 0; i < 4; i++) { const h = this.dt / 4; a.v += ((to - a.x) * q - a.v * d) * h; a.x += a.v * h; } return a.x; } }
+
+/** One guy. V: the version; pal: [wall, fur, accent, second]. */
+function guy(c, r, V, m, t, mt, [bg, fur, acc, two]) {
+  const B = brush(c), { P, art, blob, limb } = B, night = V.night, line = mix(fur, INK, .72), shade = mix(fur, INK, .15), light = mix(fur, WHITE, .5), floorC = night ? mix(bg, WHITE, .1) : mix(bg, "#c98f7a", .2), icon = ART[V.icon], ip = { a: acc, b: two, "#": INK, w: WHITE };
+  P(0, 0, W, H, bg); const faint = mix(bg, night ? "#ffffff" : V.wall || acc, night ? .16 : .13);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) { const x = 3 + i * 15 + (j % 2) * 7, y = 4 + j * 12; if (night) { if (rnd(i * 7 + j) > .35) P(x + rnd(i + j) * 6, y + rnd(j * 3 + i) * 5, 1, 1, sin(t * 2 + i * 3 + j) > .3 ? "#fff6c9" : faint); } else art(ART[V.dots || "mini"], x, y, { a: faint, b: faint }); }
+  P(0, F - 3, W, H, floorC); P(0, F - 3, W, 1, mix(floorC, INK, .14));
+  // the body
+  const beat = mt % 1.15, air = m === "done" ? sin(clamp(beat / .7) * PI) * 8 : 0, sq = m === "done" && beat > .7 && beat < .9 ? 1 : m === "oops" ? 1 : 0, breathe = sin(t * 2.4) > .2 ? 1 : 0, cx = CX + round(r.s("cx", m === "work" ? 0 : m === "think" ? -3 : m === "oops" ? 0 : 0)) + (m === "love" ? round(sin(t * 2.6) * 1.3) : 0), rx = 15 + sq, ry = 14 - sq - (m !== "done" ? breathe * .5 : 0), cy = F - 3 - ry - round(air), droop = m === "oops" ? 1 : 0;
+  P(cx - 13 + air / 2, F, 27 - air, 2, mix(floorC, INK, .2));
+  const head = cy - ry, ears = V.ears;
+  if (V.back) V.back({ ...B, cx, cy, head, t, fur, line, acc, two, shade, rx });
+  if (ears === "cat") { const e = { "#": line, a: fur, b: PINK }; const tw = sin(t * 1.3) > .95 ? 1 : 0; art(ART.cat, cx - 15 - droop, head - 5 + droop * 3, e); art(ART.cat, cx + 7 + droop, head - 5 + droop * 3 + tw, e, true); }
+  if (ears === "bear") for (const s of [-1, 1]) { blob(cx + s * 11, head + 2 + droop, 5, 5, fur, line); blob(cx + s * 11, head + 2 + droop, 2, 2, PINK); }
+  if (ears === "bun") { const fl = round(sin(t * 2) * .8), top = head - 6 + droop * 4; blob(cx - 7 - droop * 3, top + 2, 4, 8, fur, line, 2.4); blob(cx - 7 - droop * 3, top + 3, 1, 5, PINK); blob(cx + 7 + droop * 3, top + 5, 4, 7, fur, line, 2.4); blob(cx + 7 + droop * 3, top + 7, 1, 4, PINK); if (!droop) { blob(cx + 11, top - 1 + fl, 6, 4, fur, line); blob(cx + 11, top + fl, 3, 1, PINK); } }
+  const kick = m === "done" && air > 2; for (const s of [-1, 1]) { const x = cx + s * 7 - 4, y = F - 3 - round(air) + (kick ? 1 : 0); P(x, y - 1, 9, 4, line); P(x + 1, y - 1, 7, 2, V.shoes === "fur" ? fur : acc); P(x + 1, y + 1, 7, 1, V.shoes === "fur" ? shade : WHITE); }
+  const hood = V.hood, coat = hood ? acc : fur, cs = mix(coat, INK, .16), cl = mix(coat, WHITE, .4), ol = hood ? mix(acc, INK, .68) : line;
+  blob(cx, cy, rx, ry, (i, j, inn) => {
+    if (V.body) { const k = V.body(i, j, { fur, acc, two, shade, light, line, ry, rx, mix, t }); if (k) return k; }
+    if (!inn(i + 2, j + 2)) return cs; if (!inn(i - 2, j - 2) && j < 0) return cl;
+    if (hood && V.seeds && (j + 60) % 5 === 1 && (i + 60 + floor((j + 60) / 5) % 2 * 3) % 6 === 0) return two;
+    if (!hood && !V.body && (i / 9) ** 2 + ((j - 8) / 7) ** 2 <= 1) return light; return coat;
+  }, ol, 2.35);
+  if (hood) blob(cx, cy + 1, 12, 9, (i, j, inn) => !inn(i + 1, j + 1) ? mix(fur, INK, .1) : fur, mix(acc, INK, .3), 2.5);
+  if (V.mid) V.mid({ ...B, cx, cy, head, t, fur, line, acc, two, shade, light, ry, rx, m });
+  // face
+  const look = m === "think" ? [2, -1] : m === "work" ? [floor(t * 2.2) % 3 - 1, 1] : [0, 0], ey = cy - 2 + (V.eyeDy || 0), blinkNow = (t + V.seed) % 3.6 < .13, wink = m === "love" && mt % 2.4 > 1.5, shades = V.shades && !(m === "love" || m === "oops");
+  const eye = s => { const x = cx + s * 7 + look[0], y = ey + look[1], K = INK;
+    if (m === "done" || (wink && s > 0)) { P(x - 2, y + 1, 1, 1, K); P(x - 1, y, 1, 1, K); P(x, y - 1, 1, 1, K); P(x + 1, y, 1, 1, K); P(x + 2, y + 1, 1, 1, K); return; }
+    if (blinkNow) { P(x - 2, y + 1, 4, 1, K); return; }
+    if (V.eyes === "sleepy" && m !== "oops") { P(x - 2, y, 5, 1, K); P(x - 1, y + 1, 3, 1, K); P(x, y + 1, 1, 1, WHITE); if (s < 0) P(x - 3, y - 1, 1, 1, K); else P(x + 3, y - 1, 1, 1, K); return; }
+    if (V.eyes === "dot") { P(x - 1, y - 1, 3, 4, K); P(x - 1, y - 1, 1, 1, WHITE); P(x + 1, y + 1, 1, 1, mix(K, WHITE, .3)); }
+    else { P(x - 1, y - 2, 3, 6, K); P(x - 2, y - 1, 5, 4, K); P(x - 1, y - 1, 2, 2, WHITE); P(x + 1, y + 2, 1, 1, WHITE); P(x - 1, y + 2, 2, 1, mix(V.iris || acc, WHITE, .15)); if (V.lash) { P(x + s * 3, y - 2, 1, 1, K); P(x + s * 3, y, 1, 1, K); } }
+    if (m === "oops") { P(x - 2 - (s < 0 ? 0 : -1), y - 4 + (s < 0 ? 1 : 0), 2, 1, line); P(x + (s < 0 ? 0 : 1), y - 4 + (s < 0 ? 0 : 1), 2, 1, line); const q = (t * .9 + (s > 0 ? .5 : 0)) % 1; P(x + s * 2, y + 4 + q * 7, 2, 2, TEAR); } };
+  if (shades) { const y = ey - 2 + (m === "done" ? round(air / 5) : 0), g = floor((t * 9) % 34) - 4; P(cx - 12, y, 25, 1, INK); for (const s of [-1, 1]) { const x = cx + (s < 0 ? -11 : 2); P(x, y, 10, 4, INK); P(x + 1, y + 4, 8, 1, INK); for (let j = 1; j < 4; j++) { const k = g - j - (s > 0 ? 13 : 0); if (k > 0 && k < 9) P(x + k, y + j, 2, 1, "#8fd3ff"); } } }
+  else { eye(-1); eye(1); if (V.shades) { P(cx - 11, head + 2, 23, 1, INK); for (const x of [-10, 2]) { P(cx + x, head + 2, 9, 3, INK); P(cx + x + 2, head + 3, 2, 1, "#8fd3ff"); } } }
+  const my = ey + 6; for (const s of [-1, 1]) P(cx + s * 11 - 1, ey + 4, 3, 2, V.blush || PINK);
+  if (m === "done") { P(cx - 2, my - 1, 5, 1, INK); P(cx - 2, my, 5, 2, "#c93a5c"); P(cx - 1, my + 2, 3, 1, "#c93a5c"); P(cx - 1, my + 1, 3, 1, "#ff8fa6"); } else if (m === "oops") { P(cx - 2, my + 1, 1, 1, INK); P(cx - 1, my, 3, 1, INK); P(cx + 2, my + 1, 1, 1, INK); } else if (V.shades && m !== "love") { P(cx - 2, my + 1, 4, 1, INK); P(cx + 2, my, 1, 1, INK); P(cx + 3, my - 1, 1, 1, INK); } else { P(cx - 3, my - 1, 1, 1, INK); P(cx - 2, my, 2, 1, INK); P(cx, my - 1, 1, 1, INK); P(cx + 1, my, 2, 1, INK); P(cx + 3, my - 1, 1, 1, INK); }
+  if (V.front) V.front({ ...B, cx, cy, head, t, fur, line, acc, two, shade, light, ry, rx, m, droop });
+  // hands and what they are doing
+  const sleeve = V.sleeve ? acc : hood ? acc : fur, sl = V.sleeve || hood ? mix(acc, INK, .68) : line, hit = i => m === "work" && sin(t * 15 + i * PI) > 0 ? 1 : 0, wave = floor(t * 7) % 2;
+  const hands = { think: [[-14, 10], [5, 9]], work: [[-13, 10 - hit(0)], [13, 10 - hit(1)]], done: [[-20, -7 + wave], [20, -7 + 1 - wave]], oops: [[-12, 7], [12, 7]], love: [[-7, 11], [7, 11]] }[m], hd = hands.map(([x, y], i) => [cx + r.s("hx" + i, x, 260, 24), cy + r.s("hy" + i, y, 260, 24)]);
+  const arm = i => { const s = i ? 1 : -1; limb([cx + s * 14, cy + 6], hd[i], sleeve, sl); const [x, y] = hd[i]; P(x - 1, y - 1, 3, 3, fur); };
+  if (m === "work") { const y = F - 15; arm(0); arm(1); P(cx - 12, y, 25, 13, INK); P(cx - 11, y + 1, 23, 11, two); P(cx - 11, y + 11, 23, 1, mix(two, INK, .2)); art(icon, cx - (icon[0].length >> 1), y + 4, { ...ip, a: V.lid || WHITE, b: mix(V.lid || WHITE, acc, .5) }); P(cx - 15, F - 2, 31, 3, INK); P(cx - 14, F - 2, 29, 1, mix(two, WHITE, .5));
+    for (let i = 0; i < 3; i++) { const q = (t * .55 + i / 3) % 1, x = cx + 19 + sin(q * 5 + i * 2) * 3 + i * 3, w = 3 + floor(rnd(i + floor(t * .55 + i / 3)) * 5); if (q < .85) P(x, 38 - q * 28, w, 2, i % 2 ? two : acc); } for (const i of [0, 1]) { const [x, y2] = hd[i]; P(x - 2, y2 - 1, 5, 3, line); P(x - 1, y2 - 1, 3, 2, fur); } }
+  else { if (m === "love") { const b = mt % 1 < .16 ? 1 : 0; arm(0); arm(1); art(ART.bigheart, cx - 6, cy + 6 - b, { a: RED, b: mix(RED, INK, .2), w: WHITE, "#": mix(RED, INK, .72) }); for (const i of [0, 1]) { const [x, y] = hd[i]; P(x - 2, y - 1, 4, 4, line); P(x - 1, y, 2, 2, fur); } for (let i = 0; i < 5; i++) { const q = (t * .38 + i / 5) % 1, x = cx + [-26, 24, -20, 28, 19][i] + sin(q * 6 + i) * 2; if (q < .9) art(q < .12 ? ["a"] : i % 2 ? ART.mini : ART.heart, x, 42 - q * 40, { a: i % 2 ? PINK : RED, w: WHITE, "#": i % 2 ? PINK : mix(RED, INK, .5) }); } } else { arm(0); arm(1); } }
+  if (m === "think") { const q = mt % 3, on = q > 1.1 && !(q > 1.2 && q < 1.3), y = 6 + round(sin(t * 2.2)); art(ART.bulb, 58, y, { a: on ? "#ffd84f" : night ? "#8d86b8" : "#ffffff", b: "#a79bb0", w: WHITE, "#": night ? "#efe9ff" : INK }); if (on) { const k = floor(t * 4) % 2, col = "#ffb52e"; for (const [x, z, w, h] of [[61, y - 4 - k, 1, 2], [53 - k, y + 3, 3, 1], [67 + k, y + 3, 3, 1], [55 - k, y - 2 - k, 1, 1], [56 - k, y - 1 - k, 1, 1], [68 + k, y - 2 - k, 1, 1], [67 + k, y - 1 - k, 1, 1]]) P(x, z, w, h, col); } else for (let i = 0; i < 3; i++) if (q > i * .3) blob([50, 53, 0][i] + (i === 2 ? 56 : 0), [21, 18, 16][i], i ? 1 : .5, i ? 1 : .5, night ? "#efe9ff" : INK); }
+  if (m === "done") for (let i = 0; i < 9; i++) { const q = (mt * .62 + rnd(i)) % 1, x = (rnd(i + 4) * 76 + sin(q * 6 + i) * 3), y = -6 + q * 58; if (abs(x - CX) > 20 || y < 12) i % 3 === 0 ? art(icon, x, y, ip) : P(x, y, 2, 2, [acc, "#ffd84f", two, PINK][i % 4]); }
+  if (m === "oops") { const x = cx - 6 + round(sin(t) * 2), y = max(0, head - 13 - (V.tall || 0)); if (!V.tall) { art(ART.cloud, x, y, { "#": night ? "#efe9ff" : INK, a: "#c9cfe0", b: "#a3abc4" }); for (let i = 0; i < 4; i++) { const q = (t * 1.5 + i * .27) % 1; P(x + 2 + i * 3, y + 6 + q * 6, 1, 2, TEAR); } } else { art(ART.cloud, cx + 17, 6 + round(sin(t)), { "#": INK, a: "#c9cfe0", b: "#a3abc4" }); for (let i = 0; i < 4; i++) { const q = (t * 1.3 + i * .27) % 1; P(cx + 19 + i * 3, 13 + q * 12, 1, 2, TEAR); } } }
+}
+
+/* ---- the versions ---- */
+const leafTop = ({ art, cx, head }, a, ol) => art([".....##.....", ".....#a#....", ".##.#a#.##..", "#aa##a##aa#.", ".#aaaaaaaa#.", "#aaaaaaaaaa#", ".#aa#aa#aa#.", "..##.##.##.."], cx - 6, head - 5, { a, "#": ol });
+const CAST = [
+  { name: "The original", vibe: "The guy you know, cleaned up. Still too cool for this.", icon: "star", ears: "cat", shades: true, pals: [["#f6eed9", "#7cc6a4", "#ff6b57", "#f4c542"], ["#e6eefb", "#7db7e8", "#ff7f50", "#ffd45e"], ["#fbe8ea", "#f0a0a8", "#7a5cd6", "#ffd45e"]],
+    front: ({ art, cx, head, fur, line, droop }) => art(ART.tuft, cx - 5, head - 3 + droop, { a: mix(fur, INK, .45), "#": line }) },
+  { name: "Sweetheart", vibe: "He took the shades off for her. Big eyes, bow, blushing.", icon: "heart", dots: "mini", ears: "cat", lash: true, pals: [["#ffe9ee", "#ffb3c6", "#f2557f", "#fff0b8"], ["#efe8ff", "#cbb5f5", "#f2659b", "#ffe3a3"], ["#e5f5ee", "#a5dcc3", "#ff7d95", "#fff0b8"]],
+    front: ({ art, cx, head, acc, droop }) => art(ART.bow, cx + 6 + droop, head - 2 + droop * 2, { a: acc, b: mix(acc, INK, .25), "#": mix(acc, INK, .7) }) },
+  { name: "Berry", vibe: "Wearing his strawberry. Will not be taking it off.", icon: "berry", dots: "flower", hood: true, seeds: true, wall: "#e2465e", pals: [["#fff0e4", "#ffe3d0", "#ee4a5f", "#ffe08a"], ["#eaf3ff", "#ffe6d6", "#5b78e0", "#ffffff"], ["#fdeefc", "#ffe6d6", "#b565c9", "#ffe08a"]],
+    front: o => leafTop(o, "#5fb760", "#245a37") },
+  { name: "Bun", vibe: "Soft, floppy ear, snug little jumper. The gentle one.", icon: "carrot", dots: "flower", ears: "bun", eyes: "dot", shoes: "fur", sleeve: true, tall: 9, pals: [["#eef0ff", "#fff6ea", "#9d8fe8", "#ffc46b"], ["#ffeef0", "#f3dcc8", "#ff8fa3", "#8ecfa8"], ["#eaf6e8", "#d9d5de", "#6fb58a", "#ffb87a"]],
+    body: (i, j, o) => j > 6 ? ((j === 9 || j === 10) && (i + j + 60) % 4 < 2 ? WHITE : i > 11 ? mix(o.acc, INK, .15) : o.acc) : j === 6 ? mix(o.acc, WHITE, .45) : null },
+  { name: "Froggy", vibe: "Frog hoodie, matcha energy. Quietly silly.", icon: "leaf", dots: "leaf", hood: true, eyes: "dot", eyeDy: 1, wall: "#7fbf5a", pals: [["#f4f6dd", "#fff0d9", "#86c65c", "#ffd98a"], ["#fff1e8", "#ffe9d8", "#ffa05c", "#a7dba0"], ["#e9f4fb", "#fff0e0", "#5fb4c9", "#ffd98a"]],
+    back: ({ blob, cx, head, acc, t }) => { for (const s of [-1, 1]) blob(cx + s * 9, head, 5, 5, acc, mix(acc, INK, .68)); },
+    front: ({ blob, P, cx, head, acc, t }) => { const b = (t % 4.4) < .15; for (const s of [-1, 1]) { blob(cx + s * 9, head, 4, 4, acc); if (b) P(cx + s * 9 - 2, head, 5, 1, INK); else { blob(cx + s * 9, head, 3, 3, WHITE); P(cx + s * 9 - 1, head - 1, 3, 3, INK); P(cx + s * 9 - 1, head - 1, 1, 1, WHITE); } } } },
+  { name: "Lamb", vibe: "A cloud with a face. The most huggable of the lot.", icon: "flower", dots: "flower", eyes: "dot", eyeDy: 2, wall: "#7fa8e0", pals: [["#e2eefc", "#ffe2d2", "#8fb3ee", "#ffd98a"], ["#ffe8ef", "#f7d6c4", "#f58fae", "#b9e0c5"], ["#e9f3df", "#8c7382", "#f2a65e", "#ffe6a8"]], fluff: true,
+    back: ({ blob, cx, cy, head, fur, line, t }) => { for (const s of [-1, 1]) blob(cx + s * 16, cy - 2 + round(sin(t * 2 + s) * .6), 5, 3, fur, line); },
+    body: (i, j, o) => (i / 11.5) ** 2 + ((j - 1) / 8) ** 2 <= 1 ? null : j > 6 ? (o.rx && (i * 3 + j * 5 + 90) % 7 === 0 ? "#e9dfe6" : "#fffaf5") : "#fffaf5",
+    front: ({ blob, cx, head, cy }) => { const ol = "#b79fae", w = "#fffaf5", T = [[-11, 5, 4], [11, 5, 4], [-7, 0, 5], [7, 0, 5], [0, -2, 6]]; for (const [x, y, q] of T) blob(cx + x, head + y, q, q, w, ol); for (const [x, y, q] of T) blob(cx + x, head + y + 1, q - 1, q - 1.6, w); for (const [x, y] of [[-6, 0], [2, -3], [7, 1], [-1, 2]]) blob(cx + x, head + y, 1, .5, "#e9dfe6"); } },
+  { name: "Moonbeam", vibe: "Stays up late with her. Half asleep, wholly devoted.", icon: "moon", night: true, ears: "cat", eyes: "sleepy", iris: "#ffd84f", pals: [["#2c2653", "#b9a5f2", "#ffd96b", "#7fc8ff"], ["#1f3350", "#8fc6f0", "#ffd0e0", "#ffe08a"], ["#43224a", "#f2a3c7", "#ffe08a", "#a9b8ff"]],
+    front: ({ P, art, blob, cx, head, acc, t, line, droop }) => { art(["...###.", "..#aa#.", ".#aa#..", ".#a#...", ".#aa#..", "..#aa#.", "...###."], cx - 3, head - 2 + droop, { a: acc, "#": line }); const a = t * 1.4; for (let i = 0; i < 3; i++) { const g = a + i * TAU / 3, x = cx + cos(g) * 21, y = head + 5 + sin(g) * 5; if (abs(cos(g)) > .8) art([".a.", "aaa", ".a."], x - 1, y, { a: acc }); } } },
+  { name: "Teddy", vibe: "Big scarf, big hugs, home early. Husband material.", icon: "cup", dots: "mini", ears: "bear", shoes: "fur", eyes: "dot", eyeDy: -1, wall: "#c98a5a", pals: [["#fdeedd", "#c99064", "#d94f4f", "#f6dcae"], ["#e9f1ec", "#e9d3b4", "#3f8f78", "#ffd98a"], ["#f3e8f5", "#8a6a62", "#e58fb0", "#ffe6c2"]],
+    mid: ({ blob, cx, cy, light, P }) => { blob(cx, cy + 3, 5, 3, light); P(cx - 1, cy + 1, 3, 1, INK); P(cx, cy + 2, 1, 1, INK); },
+    front: ({ P, cx, cy, acc, t, rx }) => { const ol = mix(acc, INK, .68), y = cy + 8, d = mix(acc, WHITE, .55), sw = round(sin(t * 2.2)); P(cx - rx + 1, y - 1, rx * 2 - 1, 5, ol); P(cx - rx + 2, y, rx * 2 - 3, 3, acc); for (let i = -11; i < 13; i += 5) P(cx + i, y, 1, 3, d); P(cx - 11 + sw, y + 3, 6, 7, ol); P(cx - 10 + sw, y + 2, 4, 7, acc); P(cx - 10 + sw, y + 6, 4, 1, d); } },
+].map((v, i) => ({ ...v, seed: i * .7 }));
+
+let mood = "love", since = 0, t = 0, auto = true;
+const cards = CAST.map((V, i) => {
+  const el = n => document.createElement(n), f = el("figure"), cv = el("canvas"), hd = el("div"), h = el("h2"), n = el("span"), p = el("p"), sw = el("div");
+  cv.width = W * 10; cv.height = H * 10; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", V.name + ": " + V.vibe); n.textContent = i + 1; h.append(n, V.name); hd.className = "head"; sw.className = "sw"; p.textContent = V.vibe; hd.append(h, sw); f.append(cv, hd, p); document.getElementById("grid").append(f);
+  const card = { cv, V, c: cv.getContext("2d"), rig: new Rig(), pal: V.pals[0] }; V.pals.forEach((q, k) => { const b = el("button"); b.style.background = V.hood || V.fluff ? q[2] : q[1]; b.style.borderColor = q[0] === "#fbf6f1" ? "#e2d3d6" : mix(q[0], INK, .08); b.setAttribute("aria-label", V.name + " colours " + (k + 1)); b.setAttribute("aria-pressed", !k); b.onclick = () => { card.pal = q; [...sw.children].forEach(z => z.setAttribute("aria-pressed", z === b)); }; sw.append(b); }); return card;
+});
+const buttons = [["auto", "Play all"], ...MOODS].map(([k, label]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { if (k === "auto") auto = !auto; else { auto = false; set(k); } sync(); }; document.getElementById("moods").append(b); return [k, b]; });
+const sync = () => buttons.forEach(([k, b]) => b.setAttribute("aria-pressed", k === "auto" ? auto : k === mood)), set = k => { mood = k; since = 0; sync(); };
+function step(dt) { t += dt; since += dt; if (auto && since > 4.6) set(MOODS[(MOODS.findIndex(([k]) => k === mood) + 1) % MOODS.length][0]); for (const { c, rig, V, pal } of cards) { rig.dt = dt; c.setTransform(10, 0, 0, 10, 0, 0); guy(c, rig, V, mood, t, since, pal); } }
+window.demo = { cards, set: k => { auto = false; set(k); }, run: s => { for (let i = 0; i < s * 60; i++) step(1 / 60); } };
+let prev = 0; const frame = now => { step(min(.034, (now - prev) / 1000 || .016)); prev = now; requestAnimationFrame(frame); }; sync(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

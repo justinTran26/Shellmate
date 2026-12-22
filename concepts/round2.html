@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: round two</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #f4f3f0; color: #1a1a1f; font: 15px/1.45 ui-sans-serif, system-ui, sans-serif; padding: 24px clamp(16px, 3vw, 40px) 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 24px; letter-spacing: -.02em; line-height: 1.15; }
+  header p { color: #5c5b63; margin-top: 4px; }
+  .moods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .moods button { font: 600 14px/1 ui-sans-serif, system-ui, sans-serif; padding: 11px 15px; border: 1px solid #cfccc5; border-radius: 9px; background: #fff; color: inherit; cursor: pointer; }
+  .moods button:hover { border-color: #1a1a1f; }
+  .moods button[aria-pressed="true"] { background: #1a1a1f; border-color: #1a1a1f; color: #fff; }
+  button:focus-visible { outline: 3px solid #5b7cff; outline-offset: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 24px 18px; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-top: 11px; }
+  h2 { font-size: 17px; letter-spacing: -.01em; }
+  h2 span { color: #77757e; font-weight: 500; margin-right: 6px; }
+  figure p { color: #4d4c54; margin-top: 3px; }
+  .sw { display: flex; gap: 6px; }
+  .sw button { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 5px solid; cursor: pointer; }
+  .sw button[aria-pressed="true"] { box-shadow: 0 0 0 2px #1a1a1f; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Round two: simpler shapes</h1><p>Same four moments for everyone. The dots recolour each one.</p></div>
+  <div class="moods" id="moods"></div>
+</header>
+<main class="grid" id="grid"></main>
+<script>
+"use strict";
+const W = 320, H = 240, X = 160, G = 204, { sin, cos, PI, abs, min, max, floor, hypot, sqrt, round, atan2, acos } = Math, TAU = PI * 2;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), lerp = (a, b, k) => a + (b - a) * k, ease = x => { x = clamp(x); return x * x * (3 - 2 * x); }, out = x => 1 - (1 - clamp(x)) ** 3;
+const rnd = n => { const x = sin(n * 127.1 + 11.7) * 43758.5453; return x - floor(x); };
+const MOODS = [["think", "Thinking"], ["code", "Coding"], ["pass", "Tests passed"], ["fail", "Tests failed"]];
+class Rig {
+  constructor() { this.m = {}; this.dt = 1 / 60; }
+  s(key, to, k = 110, d = 14) { const a = this.m[key] ??= { x: to, v: 0 }; for (let i = 0; i < 4; i++) { const h = this.dt / 4; a.v += ((to - a.x) * k - a.v * d) * h; a.x += a.v * h; } return a.x; }
+  p(key, [x, y], k, d) { return [this.s(key + "x", x, k, d), this.s(key + "y", y, k, d)]; }
+}
+const line = (c, pts, w, col) => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.lineWidth = w; c.lineCap = c.lineJoin = "round"; c.strokeStyle = col; c.stroke(); };
+const dot = (c, x, y, r, col) => { c.beginPath(); c.arc(x, y, max(0, r), 0, TAU); c.fillStyle = col; c.fill(); };
+const oval = (c, x, y, a, b, col, rot = 0) => { c.beginPath(); c.ellipse(x, y, max(0, a), max(0, b), rot, 0, TAU); c.fillStyle = col; c.fill(); };
+const rr = (c, x, y, w, h, r, col) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = col; c.fill(); };
+const at = (c, x, y, rot, f) => { c.save(); c.translate(x, y); c.rotate(rot); f(); c.restore(); };
+const blink = t => (t % 3.8) < .13 ? .12 : 1;
+const eyes = (c, x, y, g, w, h, col, kind = "open", lw = 4.5) => { for (const s of [-1, 1]) { const q = x + s * g; if (kind === "happy") line(c, [[q - w, y + 3], [q, y - 5], [q + w, y + 3]], lw, col); else if (kind === "x") { line(c, [[q - w, y - w], [q + w, y + w]], lw, col); line(c, [[q + w, y - w], [q - w, y + w]], lw, col); } else oval(c, q, y, w, h, col); } };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixc = (a, b, k) => { a = hex(a); b = hex(b); return "rgb(" + a.map((v, i) => round(lerp(v, b[i], k))) + ")"; };
+
+/* distance fields, for the two that melt */
+const box = (x, y, a, b, w, h, r) => { const qx = abs(x - a) - w + r, qy = abs(y - b) - h + r; return hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r; };
+const circ = (x, y, a, b, r) => hypot(x - a, y - b) - r;
+const ell = (x, y, a, b, rx, ry) => { const px = (x - a) / rx, py = (y - b) / ry, k = hypot(px, py), g = hypot(px / rx, py / ry); return g ? k * (k - 1) / g : -min(rx, ry); };
+const cap = (x, y, ax, ay, bx, by, r) => { const dx = bx - ax, dy = by - ay, k = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)); return hypot(x - ax - dx * k, y - ay - dy * k) - r; };
+const melt = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * .25; };
+const poly = (x, y, v) => { let d = 1e9, s = 1; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { const ex = v[j][0] - v[i][0], ey = v[j][1] - v[i][1], wx = x - v[i][0], wy = y - v[i][1], k = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey)), bx = wx - ex * k, by = wy - ey * k; d = min(d, bx * bx + by * by); const a = y >= v[i][1], b = y < v[j][1], e = ex * wy > ey * wx; if ((a && b && e) || (!a && !b && !e)) s = -s; } return s * sqrt(d); };
+const star = (x, y, r, q, a0) => Array.from({ length: 10 }, (_, i) => { const a = a0 - PI / 2 + i * PI / 5, z = i % 2 ? q : r; return [x + cos(a) * z, y + sin(a) * z]; });
+
+/* 1. PUTTY: soft matte clay, squeezed into shape */
+function putty(c, r, m, t, mt, [bg, A, B, K]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H);
+  const q = mt % 2.5, j = clamp((q - .2) / 1.1), up = m === "pass" ? sin(j * PI) : 0, cr = m === "pass" ? sin(clamp(q / .2) * PI) + sin(clamp((q - 1.3) / .4) * PI) : 0, hit = i => max(0, sin(t * 11 + i * PI)), cy = G - 48 - up * 74 + cr * 10, bob = sin(t * 2) * 2, st = clamp(up * 2.2), V = m === "pass" ? star(X, cy, 50, 25, ease(j) * TAU * .4) : null;
+  const lit = m === "think" && mt % 3.4 > 1.2 ? 1 : 0;
+  const S = {
+    think: (x, y) => melt(circ(x, y, X, G - 106 + bob, 48 + r.lit * 2), box(x, y, X, G - 38 + bob, 21, 20, 11), 34),
+    code: (x, y) => melt(melt(ell(x, y, X, G - 74 + hit(0) * 2, 52, 50), cap(x, y, X - 44, G - 62, X - 52, G - 24 - hit(0) * 20, 12), 14), cap(x, y, X + 44, G - 62, X + 52, G - 24 - hit(1) * 20, 12), 14),
+    pass: (x, y) => { const b = ell(x, y, X, cy, 48 * (1 + cr * .28), 46 * (1 - cr * .28)); return V && st > 0 ? lerp(b, poly(x, y, V) - 13, st) : b; },
+    fail: (x, y) => melt(ell(x, y, X, G - 14, 88 + sin(t * 1.4) * 2, 18), ell(x, y, X - 6, G - 28, 42, 20 + sin(t * 1.4) * 2), 20),
+  };
+  r.lit = r.s("lit", lit, 200, 14); const w = MOODS.map(([k]) => [k, r.s("w" + k, m === k ? 1 : 0, 120, 15)]).filter(z => abs(z[1]) > .004), sum = w.reduce((a, z) => a + z[1], 0);
+  oval(c, X, G + 5, r.s("sh", { think: 34, code: 66, pass: 52 - up * 22, fail: 92 }[m]), 6, mixc(bg, K, .16));
+  if (r.lit > .05) for (let i = 0; i < 7; i++) { const a = PI + i / 6 * PI, z = 63 + r.lit * 4; line(c, [[X + cos(a) * z, G - 106 + bob + sin(a) * z], [X + cos(a) * (z + 13 * r.lit), G - 106 + bob + sin(a) * (z + 13 * r.lit)]], 7, B); }
+  const n = 80, h = 60, cell = W / n, F = r.F ??= new Float32Array((n + 1) * (h + 1)); for (let y = 0, i = 0; y <= h; y++) for (let x = 0; x <= n; x++, i++) { let d = 0; for (const [k, v] of w) d += S[k](x * cell, y * cell) * v; F[i] = max(d / sum, y * cell - G - 2); }
+  const PW = 480, PH = 360, o = r.o ??= Object.assign(document.createElement("canvas"), { width: PW, height: PH }), oc = o.getContext("2d"), img = r.img ??= oc.createImageData(PW, PH), px = img.data, U = PW / W, a = hex(A), b = hex(B), kk = hex(K); px.fill(0); const s6 = PW / n;
+  for (let y = 0; y < h; y++) for (let x = 0; x < n; x++) { const i = y * (n + 1) + x, p = F[i], q1 = F[i + 1], q2 = F[i + n + 1], q3 = F[i + n + 2]; if (min(p, q1, q2, q3) > 3) continue; const sl = (vx, vy) => { const o1 = vy * (n + 1), L = max(0, vx - 1), Rr = min(n, vx + 1), Tt = max(0, vy - 1), Bb = min(h, vy + 1); return [(F[o1 + Rr] - F[o1 + L]) / (Rr - L) / cell, (F[Bb * (n + 1) + vx] - F[Tt * (n + 1) + vx]) / (Bb - Tt) / cell]; }, n0 = sl(x, y), n1 = sl(x + 1, y), n2 = sl(x, y + 1), n3 = sl(x + 1, y + 1);
+    for (let v = 0; v < s6; v++) for (let u = 0; u < s6; u++) { const l = p + (q2 - p) * v / s6, rt = q1 + (q3 - q1) * v / s6, d = l + (rt - l) * u / s6, al = clamp(.5 - d * U); if (al <= 0) continue; const iu = u / s6, iv = v / s6, fx = lerp(lerp(n0[0], n1[0], iu), lerp(n2[0], n3[0], iu), iv), fy = lerp(lerp(n0[1], n1[1], iu), lerp(n2[1], n3[1], iu), iv), e = (1 - clamp(-d / 26)) ** 1.6, lx = fx * e, ly = fy * e, sh = clamp(.5 + (lx * .55 + ly * .85) * .62), z = ((y * s6 + v) * PW + x * s6 + u) * 4, hi = clamp((-(lx * .5 + ly * .8) - .42) * 2.4) * .55; for (let k = 0; k < 3; k++) { let g = lerp(a[k], b[k], r.lit); g = sh > .5 ? lerp(g, kk[k], (sh - .5) * .5) : g; px[z + k] = lerp(g, 255, hi); } px[z + 3] = al * 255; } }
+  oc.putImageData(img, 0, 0); c.imageSmoothingQuality = "high"; c.drawImage(o, 0, 0, W, H);
+  if (m === "code") { rr(c, X - 78, G - 11, 156, 14, 7, K); for (let i = 0; i < 9; i++) dot(c, X - 64 + i * 16, G - 4, 3.6, rnd(i + floor(t * 9)) > .75 ? B : mixc(K, bg, .35)); }
+  const ex = X + r.s("ex", { think: 5 * sin(t * 1.1), code: 0, pass: 0, fail: -6 }[m]), ey = r.s("ey", { think: G - 112 + bob - (1 - lit) * 6, code: G - 78, pass: cy, fail: G - 30 }[m], 400, 34); eyes(c, ex, ey, 15, 6, ({ think: 8, code: 5, pass: 8, fail: 2 }[m]) * blink(t), K, m === "pass" && up > .1 ? "happy" : "open"); if (m === "fail") line(c, [[ex - 6, ey + 12], [ex, ey + 9], [ex + 6, ey + 12]], 3.5, K); else if (m !== "think") line(c, m === "pass" ? [[ex - 6, ey + 11], [ex, ey + 15], [ex + 6, ey + 11]] : [[ex - 4, ey + 13], [ex + 4, ey + 13]], 3.5, K);
+}
+
+/* 2. LINE: one unbroken line that redraws itself */
+const N = 220, LINE = {};
+const trace = v => { const L = [0]; for (let i = 1; i < v.length; i++) L.push(L[i - 1] + hypot(v[i][0] - v[i - 1][0], v[i][1] - v[i - 1][1])); return Array.from({ length: N }, (_, i) => { const d = i / (N - 1) * L.at(-1); let j = 1; while (j < L.length - 1 && L[j] < d) j++; const k = (d - L[j - 1]) / (L[j] - L[j - 1] || 1); return [lerp(v[j - 1][0], v[j][0], k), lerp(v[j - 1][1], v[j][1], k)]; }); };
+const arc = (x, y, r, a, b, n = 40) => Array.from({ length: n + 1 }, (_, i) => { const g = lerp(a, b, i / n); return [x + cos(g) * r, y + sin(g) * r]; });
+LINE.think = trace([[-10, G], [X - 24, G], ...arc(X - 24, G - 8, 8, PI / 2, 0, 8), [X - 16, G - 34], ...arc(X, G - 98, 48, PI * .5 + .62, PI * 2.5 - .62, 70), [X + 16, G - 34], ...arc(X + 24, G - 8, 8, PI, PI / 2, 8), [330, G]]);
+LINE.code = trace([[-10, G], [70, G], ...arc(70, G - 10, 10, PI / 2, 0, 8), ...arc(94, G - 122, 14, PI, PI * 1.5, 10), ...arc(226, G - 122, 14, -PI / 2, 0, 10), ...arc(250, G - 10, 10, PI, PI / 2, 8), [330, G]]);
+{ const s = star(X, G - 88, 62, 30, 0), v = []; for (let i = 6; i < 15; i++) v.push(s[i % 10]); LINE.pass = trace([[-10, G], [70, G], ...v.slice(0), [250, G], [330, G]]); }
+LINE.fail = trace([[-10, G], [92, G], ...Array.from({ length: 150 }, (_, i) => { const u = i / 149, e = sin(u * PI) ** .4; return [lerp(110, 210, u) + sin(u * 39) * 38 * e, G - 40 - cos(u * 31 + 1) * 34 * e + (1 - e) * 40]; }), [228, G], [330, G]]);
+function wire(c, r, m, t, mt, [bg, A, B, K]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); if (r.now !== m) { r.old = r.pts ? r.pts.map(p => [...p]) : LINE[m]; r.now = m; }
+  const T = LINE[m], q = mt % 1.3, hop = m === "pass" ? abs(sin(mt / 1.3 * PI)) * 22 : 0, lit = m === "think" && mt % 3.2 > 1.3;
+  r.pts = T.map(([x, y], i) => { const u = i / (N - 1), k = (z => z >= 1 ? 1 : 1 - Math.exp(-6 * z) * cos(z * 7))(clamp((mt - u * .3) / .7)), mid = clamp((G - y) / 60); let dx = 0, dy = 0; if (m === "think") dx = sin(t * 1.6) * 3 * mid; if (m === "pass") { dy = -hop * mid; dx = sin(mt / 1.3 * PI) * 8 * mid; } if (m === "fail") { dx = sin(t * 2 + i * .13) * 2 * mid; dy = cos(t * 1.7 + i * .1) * 2 * mid; } if (m === "code") dy = -abs(sin(t * 10)) * 2 * mid; return [lerp(r.old[i][0], x + dx, k), lerp(r.old[i][1], y + dy, k)]; });
+  c.beginPath(); r.pts.forEach((p, i) => { if (!i) return c.moveTo(...p); const z = r.pts[i - 1]; c.quadraticCurveTo(...z, (z[0] + p[0]) / 2, (z[1] + p[1]) / 2); }); c.lineWidth = 8; c.lineCap = c.lineJoin = "round"; if (lit) { c.fillStyle = B; c.save(); dot(c, X + sin(t * 1.6) * 3, G - 98, 44, B); c.restore(); c.beginPath(); r.pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); } c.strokeStyle = A; c.stroke();
+  const a = clamp((mt - .45) * 5); c.globalAlpha = a;
+  if (m === "code") { const p = (mt * .8) % 3; for (let i = 0; i < 3; i++) { const k = clamp(p - i); if (k > 0) line(c, [[98, G - 66 + i * 21], [98 + k * [104, 70, 88][i], G - 66 + i * 21]], 7, i === 1 ? B : A); } }
+  if (lit) for (let i = 0; i < 5; i++) { const g = PI * (1.12 + i * .19); line(c, [[X + cos(g) * 64, G - 98 + sin(g) * 64], [X + cos(g) * 78, G - 98 + sin(g) * 78]], 8, A); }
+  if (m === "pass") for (let i = 0; i < 6; i++) { const k = (mt / 1.3 + i * .13) % 1, g = -PI * (i + .5) / 6; dot(c, X + cos(g) * (70 + k * 40), G - 88 + sin(g) * (70 + k * 40), 6 * (1 - k), B); } c.globalAlpha = 1;
+  const e = r.p("e", { think: [X + sin(t * 1.6) * 3 + (lit ? 0 : sin(t) * 9), G - (lit ? 98 : 106)], code: [X, G - 98 - abs(sin(t * 10)) * 2], pass: [X + sin(mt / 1.3 * PI) * 8, G - 84 - hop], fail: [X, G - 44] }[m], 300, 26); if (m === "fail") { c.globalAlpha = a; oval(c, ...e, 31, 17, bg); c.globalAlpha = 1; } eyes(c, ...e, 13, m === "fail" ? 5 : 5.5, (m === "code" ? 6 : 8) * blink(t), A, m === "pass" ? "happy" : m === "fail" ? "x" : "open", 5);
+}
+
+/* 3. TILES: six flat pieces that never change, only move */
+function tiles(c, r, m, t, mt, [bg, A, B, K, D]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); const q = mt % 1.2, hop = m === "pass" ? abs(sin(mt / 1.2 * PI)) * 26 : 0, bob = sin(t * 2) * 2, hit = i => max(0, sin(t * 13 + i * PI)) * 9, tilt = sin(mt / 1.2 * PI) * .16, sp = t * .7;
+  // head, half, square, two triangles, bar: [x, y, turn]
+  const L = { think: [[X, G - 116 + bob, 0], [X, G - 40, PI], [X, G - 62 + bob, 0], [X + cos(sp * 2) * 74, G - 132 + sin(sp * 2) * 34, sp * 2], [X - cos(sp * 2) * 74, G - 132 - sin(sp * 2) * 34, sp * 2 + PI], [X, G - 8, 0]],
+    code: [[116, G - 66 + hit(0) * .2, .06], [116, G, 0], [226, G - 46, 0], [226, G - 10, -PI * .75], [160 , G - 34 - hit(0), PI * .75], [166, G - 8, 0]],
+    pass: [[X, G - 122 - hop, tilt], [X, G - 38 - hop * .8, PI], [X, G - 66 - hop, tilt], [X - 47, G - 104 - hop - 6, -PI / 2 - .5 + tilt * 3], [X + 47, G - 104 - hop - 6, PI + .5 + tilt * 3], [X, G - 8, 0]],
+    fail: [[92, G - 31, -.5], [204, G - 1, 0], [150, G - 24, .22], [246, G - 17, PI * .25], [168, G - 57, PI * 1.32], [262, G - 34, -1.05]] }[m];
+  const P = L.map(([x, y, a], i) => { const late = mt < i * .05 && r["q" + i]; const g = late ? r["q" + i] : [x, y, a]; r["q" + i] = g; const k = m === "fail" ? 90 : 150, d = m === "fail" ? 9 : 15; return [r.s("x" + i, g[0], k, d), m === "fail" ? min(r.s("y" + i, g[1], k, d), g[1] + 3) : r.s("y" + i, g[1], k, d), r.s("a" + i, g[2], k, d)]; });
+  c.fillStyle = mixc(bg, K, .1); c.fillRect(0, G, W, H);
+  const put = (i, f) => at(c, ...P[i], f); const tri = col => { c.beginPath(); c.moveTo(-17, -17); c.lineTo(21, -17); c.lineTo(-17, 21); c.closePath(); c.fillStyle = col; c.lineJoin = "round"; c.fill(); };
+  put(5, () => rr(c, -32, -8, 64, 16, 3, K)); put(1, () => { c.beginPath(); c.arc(0, 0, 32, PI, 0); c.closePath(); c.fillStyle = D; c.fill(); });
+  put(2, () => { rr(c, -23, -23, 46, 46, 3, B); if (m === "code") for (let i = 0; i < 4; i++) { const n = i + floor(t * 4); rr(c, -16 + floor(rnd(n) * 2) * 6, -15 + i * 9, 9 + rnd(n + 3) * 16, 4, 2, bg); } }); put(3, () => tri(K)); put(4, () => tri(A === K ? D : K));
+  put(0, () => { dot(c, 0, 0, 33, A); const lx = { think: sin(t) * 8, code: 11, pass: 0, fail: 6 }[m]; eyes(c, r.s("lx", lx), m === "think" ? -7 : 0, 11, m === "fail" ? 5 : 5, (m === "fail" ? 5 : 9) * blink(t), bg, m === "pass" ? "happy" : m === "fail" ? "x" : "open"); });
+}
+
+/* 4. SWARM: a few hundred dots with one mind */
+const CLOUD = {}; { const NN = 280, inside = { think: (x, y) => min(circ(x, y, X, G - 108, 50), box(x, y, X, G - 48, 21, 13, 4), box(x, y, X, G - 24, 17, 7, 3)), pass: (x, y) => poly(x, y, star(X, G - 92, 80, 38, 0)) - 3 };
+  for (const k in inside) { let best = []; for (let g = 5; g < 14; g += .05) { const v = []; for (let j = 0, y = 4; y < G; y += g * .866, j++) for (let x = j % 2 * g / 2; x < W; x += g) if (inside[k](x, y) < -1) v.push([x, y]); if (v.length <= NN) { best = v; break; } } while (best.length < NN) best.push([...best[floor(rnd(best.length) * best.length)]]); CLOUD[k] = best.sort((a, b) => a[0] - b[0] || a[1] - b[1]); }
+  CLOUD.fail = Array.from({ length: NN }, (_, i) => { const x = X + (rnd(i) + rnd(i + 500) + rnd(i + 900) - 1.5) * 96; return [x, G - 3 - rnd(i + 77) * max(3, 44 - abs(x - X) * .42)]; }).sort((a, b) => a[0] - b[0]); }
+function swarm(c, r, m, t, mt, [bg, A, B, K]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); const NN = 280, hop = m === "pass" ? abs(sin(mt * 2.4)) * 18 : 0, lit = m === "think" && mt % 3.2 > 1.4; r.d ??= CLOUD.think.map(([x, y]) => ({ x, y, u: 0, v: 0 })); const dt = r.dt, row = 7, scroll = mt * 30; let head = [X, G - 100];
+  r.d.forEach((p, i) => { let gx, gy, hot = 0, rad = 3.7;
+    if (m === "code") { const ln = i % row, col = floor(i / row), pass = floor((mt * 1.1 + (row - ln) * 0)), len = [13, 21, 16, 22, 12, 15, 9][ln], typed = clamp(mt * 1.6 - ln * .55, 0, 1) * len; if (col < min(len, typed)) { gx = 58 + col * 7.4 + (ln % 3) * 13; gy = 46 + ln * 22; hot = ln % 3 === 1; } else { const a = i * 2.4 + t * 1.6, z = 9 + (i % 23) * .95, l = min(row - 1, floor(mt * 1.6 / .55)); gx = 252 + cos(a) * z * 1.1; gy = G - 40 + sin(a) * z - abs(sin(t * 9)) * 4; } }
+    else { [gx, gy] = CLOUD[m][i]; if (m === "think") { gx += sin(t * 2 + gy * .06) * 1.6; gy += sin(t * 1.8) * 2; hot = lit && gy < G - 58; } if (m === "pass") { gy -= hop; const z = sin(t * 5 + i) * 1.2; gx += z; hot = hypot(gx - X, gy - (G - 92 - hop)) > 36 + 14 * sin(t * 4); } if (m === "fail") rad = 3.5; }
+    const wait = mt < rnd(i) * .28, k = m === "fail" ? 0 : 95 + rnd(i + 40) * 90; if (!wait) { if (m === "fail") { p.v += 760 * dt; p.u += (gx - p.x) * 14 * dt; p.u *= 1 - 4 * dt; if (p.y > gy) { p.y = gy; p.v *= -.28; if (abs(p.v) < 30) p.v = 0; } } else { const sw = max(0, .5 - mt) * 900; p.u += ((gx - p.x) * k - p.u * 15 + (gy - p.y) * sw * .02) * dt; p.v += ((gy - p.y) * k - p.v * 15 - (gx - p.x) * sw * .02) * dt; } } p.x += p.u * dt; p.y += p.v * dt; p.h = lerp(p.h || 0, hot ? 1 : 0, .12); dot(c, p.x, p.y, rad, p.h < .05 ? A : p.h > .95 ? B : mixc(A, B, p.h)); });
+  const e = r.p("e", { think: [X + sin(t * 1.3) * 8, G - 110], code: [252, G - 42 - abs(sin(t * 9)) * 4], pass: [X, G - 88 - hop], fail: [X, G - 20] }[m], 200, 20), g = m === "code" ? 9 : 14; for (const s of [-1, 1]) oval(c, e[0] + s * g, e[1], m === "code" ? 8 : 11, m === "code" ? 11 : m === "fail" ? 7 : 14, bg); eyes(c, ...e, g, m === "code" ? 4 : 5.5, (m === "code" ? 6.5 : m === "fail" ? 1.8 : 9) * blink(t), K, m === "pass" ? "happy" : "open", 5);
+}
+
+/* 5. EMBER: a small flame whose mood is its size */
+function ember(c, r, m, t, mt, [bg, A, B, K, D]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); const h = r.s("h", { think: 112 + sin(t * 1.3) * 8, code: 86 + abs(sin(t * 9)) * 7, pass: 158 + sin(t * 7) * 9, fail: 27 }[m], 90, 9), w = r.s("w", { think: 42, code: 44, pass: 64, fail: 24 }[m], 90, 10), lean = r.s("ln", { think: 0, code: 15, pass: 0, fail: 0 }[m]), sp = { think: 2.4, code: 7, pass: 9, fail: 2 }[m]; r.ph = (r.ph || 0) + r.dt * r.s("sp", sp, 30, 10); const base = G - 9, amp = r.s("am", { think: 13, code: 6, pass: 13, fail: 3 }[m]);
+  const gl = c.createRadialGradient(X, base - h * .4, 4, X, base - h * .4, h * 1.35); gl.addColorStop(0, A + "40"); gl.addColorStop(1, A + "00"); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+  const flame = (k, kh, col, o) => { const L = [], R = []; for (let i = 0; i <= 26; i++) { const v = i / 26, wd = w * k * (v < .32 ? sin((v / .32) * PI / 2) ** .55 : ((1 - v) / .68) ** 1.15 * (1 + .1 * sin(v * 9 - r.ph + o))), x = X + lean * v * v * 1.6 + sin(r.ph - v * 4.2 + o) * amp * v * v, y = base - v * h * kh; L.push([x - wd, y]); R.unshift([x + wd, y]); } c.beginPath(); [...L, ...R].forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fillStyle = col; c.fill(); };
+  if (m === "pass") for (const s of [-1, 1]) { c.save(); c.translate(X + s * 46, base); c.scale(.42, .5 + .1 * sin(t * 8 + s)); c.translate(-X, -base); flame(1, 1, A, s * 2); c.restore(); }
+  flame(1, 1, A, 0); flame(.74, .74, B, .5); const cool = r.s("cool", m === "fail" ? 1 : 0, 60, 14); if (cool < .7) flame(.5, .5, D, 1);
+  oval(c, X, G + 2, 46, 11, K); oval(c, X, G - 2, 37, 6, mixc(K, A, .35 + .1 * sin(t * 3)));
+  if (m === "think") { const q = (mt * .42) % 1; for (let i = 0; i < 3; i++) { const z = (q + i / 3) % 1; dot(c, X + sin(z * 6 + i * 2) * 13, base - h - z * 48, 7 * sin(z * PI), z > .5 ? B : A); } }
+  if (m === "code") { const p = (mt * 1.15) % 4; for (let i = 0; i < 4; i++) { const k = clamp(p - i), x = 220 + (i % 2) * 12, y = 62 + i * 25; if (k > 0) { line(c, [[x, y], [x + k * [56, 34, 50, 28][i], y]], 8, k < 1 ? B : A); if (k < 1) dot(c, x + k * [56, 34, 50, 28][i], y, 7, D); } } const i = floor(p), k = p - i, z = clamp(k * 3), sx = lerp(X + 34, 220 + (i % 2) * 12, z), sy = lerp(base - 44, 62 + i * 25, z) - sin(z * PI) * 26; if (z < 1) dot(c, sx, sy, 5, D); }
+  if (m === "pass") for (let i = 0; i < 14; i++) { const z = (t * .75 + rnd(i)) % 1; dot(c, X + (rnd(i + 9) - .5) * 190 * (.4 + z) + sin(t * 3 + i) * 6, base - 20 - z * 180, 5 * (1 - z), i % 2 ? B : A); }
+  if (m === "fail") for (let i = 0; i < 5; i++) { const z = (t * .3 + i / 5) % 1; c.globalAlpha = (1 - z) * .55 * clamp(mt * 2); dot(c, X + sin(z * 5 + t * .6) * 16 * z, base - 24 - z * 130, 5 + z * 13, mixc(bg, "#ffffff", .4)); c.globalAlpha = 1; }
+  const ey = base - r.s("ey", { think: 30, code: 28, pass: 38, fail: 11 }[m]), ex = X + r.s("ex", { think: sin(t * .9) * 7, code: 9, pass: 0, fail: 0 }[m]); eyes(c, ex, ey, r.s("eg", m === "fail" ? 8 : 12), m === "fail" ? 3.4 : 5, ({ think: 8, code: 6, pass: 8, fail: 3.4 }[m]) * blink(t), K, m === "pass" ? "happy" : "open");
+}
+
+/* 6. STRUT: a lozenge with very good legs */
+function strut(c, r, m, t, mt, [bg, A, B, K, D]) {
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); c.fillStyle = mixc(bg, K, .1); c.fillRect(0, G, W, H);
+  const limb = (a, b, l, bend, w = 7) => { const dx = b[0] - a[0], dy = b[1] - a[1], d = min(l * 2 - .5, hypot(dx, dy) || 1), g = atan2(dy, dx), k = acos(clamp(d / (2 * l), -1, 1)) * bend, e = [a[0] + cos(g + k) * l, a[1] + sin(g + k) * l]; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(e[0] + (e[0] - (a[0] + b[0]) / 2) * .35, e[1] + (e[1] - (a[1] + b[1]) / 2) * .35, ...b); c.lineWidth = w; c.lineCap = "round"; c.strokeStyle = K; c.stroke(); };
+  const shoe = (p, dir, a = 0) => at(c, p[0], p[1], a, () => { c.scale(dir, 1); c.beginPath(); c.moveTo(-9, 1); c.lineTo(-8, -10); c.quadraticCurveTo(1, -12, 6, -5); c.quadraticCurveTo(20, -5, 20, 1); c.closePath(); c.fillStyle = B; c.fill(); rr(c, -9, 0, 29, 4.5, 2, D); });
+  const ph = mt * 5.4, turn = sin(mt * .85), x0 = m === "think" ? X + sin(mt * .85) * 62 : X, dirT = m === "think" ? (cos(mt * .85) > 0 ? 1 : -1) : 1, beat = mt * 3.6 * PI / 2, side = floor(mt * 1.8) % 2 ? 1 : -1, hb = (mt * 1.8) % 1, jump = sin(hb * PI);
+  const dir = r.s("dir", dirT, 180, 18), bx = r.s("bx", { think: x0, code: 136, pass: X + side * 8, fail: X - 26 }[m], 200, 22), by = r.s("by", { think: G - 104 - abs(sin(ph)) * 5, code: G - 45 + abs(sin(t * 10)) * 1.5, pass: G - 106 - jump * 22, fail: G - 30 }[m], 260, 24), rot = r.s("rot", { think: .07 * dirT, code: .1, pass: side * .16, fail: PI / 2 + .06 }[m], 130, 15);
+  const hip = s => { const u = s * 15, v = 36; return [bx + cos(rot) * u - sin(rot) * v, by + sin(rot) * u + cos(rot) * v]; }, sho = s => { const u = s * 30, v = 2; return [bx + cos(rot) * u - sin(rot) * v, by + sin(rot) * u + cos(rot) * v]; };
+  const step = o => { const a = ph + o; return [bx + cos(a) * 24 * dirT, G - 5 - max(0, sin(a)) * 15 * 1]; }, kick = s => s === side ? [X + s * 74, G - 62 - jump * 22] : [X + s * 14, G - 5 - jump * 12];
+  const fall = clamp((mt - .25) / .5), F1 = { think: step(0), code: [222, G - 5], pass: kick(-1), fail: [X - 88 , G - 5 - max(0, sin(t * 1.8)) * 5] }[m], F2 = { think: step(PI), code: [206, G - 5], pass: kick(1), fail: [X - 104, G - 5] }[m];
+  const f1 = r.p("f1", F1, 700, 46), f2 = r.p("f2", F2, 700, 46), H1 = { think: [bx - dirT * 34, by + 26], code: [184, G - 27 - max(0, sin(t * 15)) * 8], pass: [X - 62, by - 46 + side * 8], fail: [X - 2, G - 6] }[m], H2 = { think: [bx + dirT * 22, by + 17], code: [198, G - 27 - max(0, sin(t * 15 + PI)) * 8], pass: [X + 62, by - 46 - side * 8], fail: [X + 40, G - 6] }[m], h1 = r.p("h1", H1, 500, 38), h2 = r.p("h2", H2, 500, 38);
+  oval(c, bx, G + 5, m === "fail" ? 66 : 38 - (m === "pass" ? jump * 9 : 0), 5, mixc(bg, K, .24)); const front = m === "think" ? dirT : 1;
+  limb(hip(-1), f1, 36, m === "pass" ? 1 : -front); shoe(f1, m === "pass" ? -1 : m === "fail" ? -1 : front, m === "code" ? -1.1 : m === "pass" && side < 0 ? .7 : m === "fail" ? -.0 : -max(0, sin(ph)) * .4 * front * (m === "think")); limb(sho(-1 * front), h1, 27, front); dot(c, ...h1, 6, K);
+  if (m !== "code") { limb(hip(1), f2, 36, m === "pass" ? -1 : -front); shoe(f2, m === "fail" ? -1 : front, m === "pass" && side > 0 ? -.7 : 0); }
+  at(c, bx, by, rot, () => { rr(c, -34, -42, 68, 84, 32, A); const lx = r.s("lx", { think: 9, code: 13, pass: 0, fail: 2 }[m]) * dir, k = m === "fail" ? "x" : m === "pass" ? "happy" : "open"; for (const s of k === "open" ? [-1, 1] : []) { const q = lx + s * 12; dot(c, q, -13, 10.5, D); dot(c, q + dir * (m === "code" ? 3 : 2), m === "think" ? -17 : -10, 4.6, K); c.save(); c.beginPath(); c.arc(q, -13, 11, 0, TAU); c.clip(); c.fillStyle = mixc(A, K, .12); c.fillRect(q - 12, -25, 24, r.s("lid", m === "code" ? 10 : 7) + (blink(t) < 1 ? 18 : 0)); c.restore(); } if (k !== "open") eyes(c, lx, -12, 12, 6, 6, K, k, 5); line(c, m === "pass" ? [[lx - 8, 7], [lx, 13], [lx + 8, 7]] : m === "fail" ? [[lx - 6, 11], [lx + 6, 11]] : [[lx - 5, 8], [lx + 6, 6]], 4, K); });
+  if (m === "code") { limb(hip(1), f2, 36, -1); shoe(f2, 1, -1.1); c.beginPath(); c.moveTo(168, G - 21); c.lineTo(206, G - 21); c.lineTo(224, G - 58); c.lineWidth = 7; c.lineJoin = c.lineCap = "round"; c.strokeStyle = D; c.stroke(); for (let i = 0; i < 3; i++) { const z = (t * 1.1 + i / 3) % 1; c.globalAlpha = sin(z * PI); line(c, [[226 + z * 34, G - 62 - z * 44 - i * 5], [240 + z * 34 + rnd(i + floor(t)) * 14, G - 62 - z * 44 - i * 5]], 5, B); c.globalAlpha = 1; } }
+  limb(sho(front), h2, 27, m === "pass" ? -1 : m === "think" ? front : 1); dot(c, ...h2, 6, K); if (m === "code") { limb(sho(1), h1, 27, 1); dot(c, ...h1, 6, K); }
+  if (m === "fail") for (let i = 0; i < 3; i++) { const g = t * 3 + i * TAU / 3; c.save(); c.translate(bx + 46 + cos(g) * 24, by - 44 + sin(g) * 7); c.beginPath(); star(0, 0, 7, 3, t * 2).forEach((p, k) => k ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fillStyle = B; c.globalAlpha = clamp(mt * 2 - .6); c.fill(); c.restore(); }
+  if (m === "pass") for (let i = 0; i < 6; i++) { const z = (mt * .9 + i / 6) % 1, s = i % 2 ? 1 : -1; dot(c, X + s * (66 + rnd(i) * 60), 30 + z * 150, 5 * sin(z * PI), i % 3 ? B : A); }
+}
+
+const CAST = [
+  ["Putty", "Soft clay that gets squeezed into shape. Friendly and chunky.", putty, [["#ffe1d6", "#ff7a5c", "#ffc23d", "#3a1530"], ["#d8ecff", "#4f8dff", "#ffd046", "#13214d"], ["#e4f3d8", "#59b368", "#ffcf3f", "#14382b"], ["#26222f", "#b79bff", "#ffd35c", "#15111d"]]],
+  ["Line", "One unbroken line that redraws itself. The most minimal.", wire, [["#fbfaf6", "#17161b", "#ffc93c", "#17161b"], ["#1f2fd6", "#ffffff", "#ff9166", "#ffffff"], ["#ffd7dd", "#c7163f", "#ffffff", "#c7163f"], ["#17181d", "#b8ff5a", "#3b5c18", "#b8ff5a"]]],
+  ["Tiles", "Six flat pieces that never change, only rearrange. Graphic, poster-like.", tiles, [["#f3e9d8", "#e2452f", "#f2b632", "#1d2440", "#2f6fd0"], ["#101b2d", "#ff7a59", "#54d1c1", "#f4efe2", "#7a8bff"], ["#ffd0dc", "#5a2bd6", "#ff5b4a", "#1f1140", "#ffab2e"], ["#e9ece8", "#1c1c20", "#a9b3ad", "#55605a", "#d6532d"]]],
+  ["Swarm", "Hundreds of dots with one mind. The most alive when it moves.", swarm, [["#11131c", "#7f8cff", "#ffd45e", "#ffffff"], ["#f6f3ec", "#1b1a20", "#ff4f3a", "#1b1a20"], ["#072a2a", "#36d9b4", "#fff27a", "#ffffff"], ["#ffdfe8", "#e0336e", "#6a2bd9", "#4a0f33"]]],
+  ["Ember", "A small flame. You read his mood from how he burns.", ember, [["#241a38", "#ff5a36", "#ffa02e", "#2b1020", "#ffe08a"], ["#0f1b33", "#2f7bff", "#54c8ff", "#0a1430", "#d9f6ff"], ["#12271f", "#1fae63", "#7be07a", "#0b2118", "#eaffb0"], ["#fff0dc", "#f0442c", "#ff9a2e", "#3c1424", "#ffe08a"]]],
+  ["Strut", "Plain little body, great legs. All attitude, all in the walk.", strut, [["#ffd8cc", "#6b4ce6", "#ff5a3c", "#1d1430", "#ffffff"], ["#fff0c9", "#19a58c", "#f2452f", "#1b1b24", "#ffffff"], ["#d9edcf", "#ff7f9c", "#256b4d", "#1c2a24", "#ffffff"], ["#24262f", "#f1ede2", "#ff5a4a", "#0f1015", "#ffffff"]]],
+];
+let mood = "think", since = 0, t = 0, auto = true;
+const cards = CAST.map(([name, vibe, draw, pals], i) => {
+  const f = document.createElement("figure"), cv = document.createElement("canvas"), hd = document.createElement("div"), h = document.createElement("h2"), n = document.createElement("span"), p = document.createElement("p"), sw = document.createElement("div");
+  cv.setAttribute("role", "img"); cv.setAttribute("aria-label", name + ": " + vibe); n.textContent = String.fromCharCode(65 + i); h.append(n, name); hd.className = "head"; sw.className = "sw"; p.textContent = vibe; hd.append(h, sw); f.append(cv, hd, p); document.getElementById("grid").append(f);
+  const card = { cv, c: cv.getContext("2d"), rig: new Rig(), draw, pal: pals[0] }; pals.forEach((q, k) => { const b = document.createElement("button"); b.style.background = q[1]; b.style.borderColor = q[0]; b.style.outlineOffset = "3px"; b.setAttribute("aria-label", name + " colour " + (k + 1)); b.setAttribute("aria-pressed", !k); b.onclick = () => { card.pal = q; [...sw.children].forEach(z => z.setAttribute("aria-pressed", z === b)); }; sw.append(b); }); return card;
+});
+const buttons = [["auto", "Play all"], ...MOODS].map(([k, label]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { if (k === "auto") auto = !auto; else { auto = false; set(k); } sync(); }; document.getElementById("moods").append(b); return [k, b]; });
+const sync = () => buttons.forEach(([k, b]) => b.setAttribute("aria-pressed", k === "auto" ? auto : k === mood)), set = k => { mood = k; since = 0; sync(); };
+function size() { const d = min(2, devicePixelRatio || 1); for (const k of cards) { const w = round(k.cv.clientWidth * d); if (w && k.cv.width !== w) { k.cv.width = w; k.cv.height = round(w * .75); } } }
+function step(dt) { t += dt; since += dt; if (auto && since > 5.4) set(MOODS[(MOODS.findIndex(([k]) => k === mood) + 1) % 4][0]); for (const { cv, c, rig, draw, pal } of cards) { rig.dt = dt; const k = cv.width / W; c.setTransform(k, 0, 0, k, 0, 0); c.globalAlpha = 1; draw(c, rig, mood, t, since, pal); } }
+window.demo = { cards, CAST, set: k => { auto = false; set(k); }, run: s => { size(); for (let i = 0; i < s * 60; i++) step(1 / 60); } };
+let prev = 0; const frame = now => { size(); step(min(.034, (now - prev) / 1000 || .016)); prev = now; requestAnimationFrame(frame); }; sync(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

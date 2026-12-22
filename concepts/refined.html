@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: refined</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #fff; color: #23222b; font: 600 15px/1.4 ui-sans-serif, system-ui, sans-serif; padding: clamp(14px, 2.5vw, 32px); }
+  main { max-width: 1280px; margin: auto; }
+  section + section { margin-top: 30px; }
+  h2 { font-size: 20px; margin-bottom: 10px; }
+  .row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+  canvas { display: block; width: 100%; aspect-ratio: 43 / 36; border-radius: 12px; image-rendering: pixelated; }
+  figcaption { margin-top: 7px; } figcaption span { color: #74727f; margin-right: 6px; }
+  @media (max-width: 720px) { .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<main id="grid"></main>
+<script>
+"use strict";
+const W = 43, H = 36, S = 12, { floor, round, min, max, abs, sin, cos, PI, ceil } = Math, WHITE = "#ffffff";
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, k) => { a = hex(a); b = hex(b); return "#" + a.map((v, i) => round(v + (b[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
+const shade = c => mix(c, "#33285a", .2);
+
+/** Builds one guy out of simple shapes. Each layer gets a single outline; a "soft" layer blends into what is behind it. */
+class Pen {
+  constructor(a, blink) { this.a = a; this.blink = blink; this.edge = mix(a, "#1b1930", .76); this.k = mix(a, "#14122a", .9); this.out = new Map(); this.g = null; }
+  put(x, y, c) { x = round(x); y = round(y); if (x >= -2 && x < W && y >= -2 && y < H + 2) this.g.set(y * 100 + x + 10, c); }
+  cut(fn) { const keep = this.g; this.g = new Map(); fn(); for (const k of this.g.keys()) keep.delete(k); this.g = keep; }
+  only(fn) { const keep = this.g; this.g = new Map(); fn(); for (const [k, c] of this.g) if (keep.has(k)) keep.set(k, c); this.g = keep; }
+  L(fn, soft) { this.g = new Map(); fn(); const line = new Map(); for (const k of this.g.keys()) for (const d of [-1, 1, -100, 100]) if (!this.g.has(k + d)) { const under = this.out.get(k + d); line.set(k + d, soft && under && under !== this.edge ? mix(under, "#2a2148", .3) : this.edge); } for (const m of [line, this.g]) for (const [k, c] of m) this.out.set(k, c); this.g = this.out; }
+  E(cx, cy, rx, ry, c, flat, y0 = -9, y1 = 99) { const hit = (x, y) => ((x - cx) / (rx + .35)) ** 2 + ((y - cy) / (ry + .35)) ** 2 <= 1; for (let y = floor(cy - ry - 1); y <= cy + ry + 1; y++) for (let x = floor(cx - rx - 1); x <= cx + rx + 1; x++) if (y >= y0 && y <= y1 && hit(x, y)) this.put(x, y, flat || (hit(x + 2, y + 1) && y < y1) ? c : shade(c)); }
+  R(x, y, w, h, r, c, flat) { for (let j = 0; j < h; j++) { const e = min(j, h - 1 - j), q = e < r ? round(r - Math.sqrt(max(0, r * r - (r - e - .5) ** 2))) : 0; for (let i = q; i < w - q; i++) this.put(x + i, y + j, flat || (i < w - q - 2 && j < h - 1) ? c : shade(c)); } }
+  G(pts, c) { const ys = pts.map(p => p[1]), xs = pts.map(p => p[0]); for (let y = floor(min(...ys)); y <= max(...ys); y++) for (let x = floor(min(...xs)); x <= max(...xs); x++) { let on = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y + .01) !== (yj > y + .01) && x < (xj - xi) * (y + .01 - yi) / (yj - yi) + xi + .01) on = !on; } if (on) this.put(x, y, c); } }
+  /** A smooth closed curve through the points, filled and shaded. */
+  C(pts, c, flat) { const n = pts.length, q = []; for (let i = 0; i < n; i++) { const [a, b, d, e] = [-1, 0, 1, 2].map(k => pts[(i + k + n) % n]); for (let t = 0; t < 1; t += .1) q.push([0, 1].map(k => .5 * (2 * b[k] + (d[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * d[k] - e[k]) * t * t + (3 * b[k] - a[k] - 3 * d[k] + e[k]) * t * t * t))); } const keep = this.g; this.g = new Map(); this.G(q, c); const m = this.g; this.g = keep; for (const k of m.keys()) keep.set(k, flat || m.has(k + 102) ? c : shade(c)); }
+  T(a, b, w, c) { const n = max(1, ceil(max(abs(b[0] - a[0]), abs(b[1] - a[1])))); for (let i = 0; i <= n; i++) for (let u = 0; u < w; u++) for (let v = 0; v < w; v++) this.put(a[0] + (b[0] - a[0]) * i / n + u - (w >> 1), a[1] + (b[1] - a[1]) * i / n + v - (w >> 1), c); }
+  both(fn) { const keep = this.g; this.g = new Map(); fn(x => x); const half = this.g; this.g = keep; for (const [k, c] of half) { const y = floor(k / 100), x = k % 100 - 10; this.put(x, y, c); this.put(40 - x, y, c); } }
+  mir(pts, m) { return pts.map(([x, y]) => [m(x), y]); }
+  box(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.put(x + i, y + j, c); }
+  /** Eyes sit either side of x, g pixels out. */
+  eyes(x, y, g, kind = "dot", c = this.k) { for (const s of [-1, 1]) { const q = s < 0 ? x - g - 1 : x + g; if (kind === "shut") { this.box(q - 1, y + 1, 1, 1, c); this.box(q, y + 2, 2, 1, c); this.box(q + 2, y + 1, 1, 1, c); } else if (this.blink) this.box(q - (kind === "dot" || kind === "tiny" ? 0 : 1), y + 1, kind === "dot" || kind === "tiny" ? 2 : 4, 1, c); else if (kind === "tiny") this.box(q, y, 2, 2, c); else if (kind === "big") { this.box(q - 1, y, 4, 3, c); this.box(q, y - 1, 2, 5, c); this.box(q, y, 1, 1, WHITE); } else if (kind === "white") { this.box(q - 1, y - 1, 4, 5, WHITE); this.box(q, y, 2, 3, c); } else this.box(q, y, 2, 3, c); } }
+  smile(x, y, c = this.k) { this.box(x - 1, y + 1, 3, 1, c); this.box(x - 2, y, 1, 1, c); this.box(x + 2, y, 1, 1, c); }
+  flat(x, y, w = 3, c = this.k) { this.box(x - (w >> 1), y, w, 1, c); }
+  feet(x, w = 5, c = this.a, y = 29) { this.R(x, y, w, 3, 1, c, true); this.R(41 - x - w, y, w, 3, 1, c, true); }
+}
+
+const CREAM = "#fbf0dc";
+const LOAF = (p, a) => { p.both(m => p.G([[7, 20], [7, 9], [9, 9], [16, 15]], a)); p.R(6, 14, 29, 18, 8, a); };
+const NOSE = (p, x, y, c = p.k) => { p.box(x, y, 1, 1, c); p.box(x - 2, y + 1, 2, 1, p.k); p.box(x + 1, y + 1, 2, 1, p.k); };
+
+const SETS = [
+["Robot", [
+  ["Kept: square", "#b9c0cf", p => { const a = p.a, b = "#f0a35c", c = "#3a4260", d = "#9fe3d2"; p.L(() => { p.box(20, 4, 1, 5, a); p.E(20, 3, 1.4, 1.4, b, true); p.R(6, 13, 4, 7, 1, b); p.R(31, 13, 4, 7, 1, b); }); p.L(() => { p.R(13, 23, 15, 6, 1, a); p.feet(13, 5, a, 28); }); p.L(() => p.R(9, 8, 23, 17, 4, a)); p.R(12, 11, 17, 11, 2, c, true); p.eyes(20, 14, 4, "dot", d); p.smile(20, 18, d); }, { split: 25 }],
+  ["Kept: round, hovering", "#a9c4d6", p => { const a = p.a, c = "#33405c", d = "#a8ecdc", b = "#f0a35c"; p.L(() => p.both(() => p.E(4.5, 20, 2, 4, a, true))); p.L(() => { p.E(20, 17, 12, 12, a); p.only(() => { p.box(6, 24, 30, 1, b); p.E(13, 8, 2, 1, WHITE, true); }); }); p.E(20, 16, 9, 6, c, true); p.eyes(20, 14, 4, "dot", d); p.smile(20, 18, d); }, { fly: 1 }],
+  ["Round head, on feet", "#a9c4d6", p => { const a = p.a, c = "#33405c", d = "#a8ecdc", b = "#f0a35c"; p.L(() => { p.box(20, 4, 1, 5, a); p.E(20, 3, 1.4, 1.4, b, true); p.both(() => p.R(5, 13, 5, 7, 1, b, true)); }); p.L(() => { p.R(13, 23, 15, 6, 2, a); p.feet(13, 5, a, 28); }); p.L(() => { p.E(20, 16, 12, 9, a); p.only(() => p.E(13, 9, 2, 1, WHITE, true)); }); p.E(20, 16, 9, 5.5, c, true); p.eyes(20, 14, 4, "dot", d); p.smile(20, 18, d); }, { split: 26 }],
+  ["Square head, hovering", "#b9c0cf", p => { const a = p.a, b = "#f0a35c", c = "#3a4260", d = "#9fe3d2"; p.L(() => p.both(() => p.E(5.5, 23, 2, 3, a, true))); p.L(() => { p.R(13, 22, 15, 6, 3, a); p.R(16, 27, 9, 3, 1, b, true); }); p.L(() => { p.box(20, 4, 1, 4, a); p.E(20, 3, 1.4, 1.4, b, true); }); p.L(() => { p.R(7, 7, 27, 16, 5, a); p.only(() => p.box(11, 8, 4, 1, WHITE)); }); p.R(10, 10, 21, 10, 3, c, true); p.eyes(20, 12, 5, "dot", d); p.smile(20, 16, d); }, { fly: 1 }],
+  ["Little helper", "#dde1e4", p => { const a = p.a, b = "#f0a35c", c = "#36405e", d = "#a8ecdc"; p.edge = "#474c63"; p.L(() => p.both(() => p.R(4, 9, 4, 8, 1, b, true))); p.L(() => p.both(() => p.E(10.5, 25, 2, 3, a, true))); p.L(() => { p.R(13, 21, 15, 9, 3, a); p.feet(13, 6, b, 29); p.only(() => p.box(19, 25, 3, 2, b)); }); p.L(() => { p.R(6, 4, 29, 18, 8, a); p.only(() => p.box(13, 5, 4, 1, WHITE)); }); p.R(10, 8, 21, 11, 5, c, true); p.eyes(20, 11, 5, "dot", d); p.smile(20, 15, d); }, { split: 23 }],
+]],
+["Dino", [
+  ["Kept: front on", "#7fb1cf", p => { const a = p.a, b = "#f6e6b8", c = "#e48a62"; p.L(() => p.C([[23, 26], [30, 26], [35, 22], [37, 16], [40, 20], [38, 27], [32, 31], [24, 31]], a)); p.L(() => { p.box(20, 1, 1, 2, c); p.box(19, 3, 3, 2, c); p.box(18, 5, 5, 2, c); p.both(() => { p.box(13, 3, 1, 2, c); p.box(12, 5, 3, 4, c); }); }); p.L(() => { p.E(20, 24, 8.5, 7, a); p.feet(11, 7); p.only(() => p.E(20, 28, 5, 6, b, true)); }); p.L(() => { p.E(20, 14, 12, 8, a); p.only(() => p.E(20, 19, 8, 4, mix(a, WHITE, .35), true)); }, true); p.L(() => p.both(() => p.E(12, 25, 1.4, 1.8, a, true)), true); p.eyes(20, 11, 6); p.box(18, 16, 1, 1, p.edge); p.box(22, 16, 1, 1, p.edge); p.smile(20, 18); }, { split: 27 }],
+  ["Kept: side on", "#8fbf87", p => { const a = p.a, b = "#f7ebc6", c = "#e9a05a"; p.L(() => { p.G([[18, 9], [12, 4], [13, 13]], c); p.G([[14, 13], [7, 11], [10, 19]], c); p.G([[11, 19], [4, 18], [8, 24]], c); }); p.L(() => { p.C([[37, 11], [37, 17], [31, 19], [28, 22], [28, 29], [15, 30], [9, 29], [3, 29], [1, 24], [6, 25], [11, 21], [13, 14], [18, 6], [26, 3], [33, 6]], a); p.R(12, 26, 6, 6, 1, a, true); p.R(22, 26, 6, 6, 1, a, true); p.only(() => p.E(27, 26, 4, 6, b, true)); }); p.L(() => p.T([25, 21], [29, 22], 3, a), true); p.eyes(27, 9, 2); p.box(35, 11, 1, 1, p.edge); p.flat(32, 16, 8); p.box(27, 15, 1, 1, p.k); }, { split: 27 }],
+  ["Front on, big grin", "#8fbf87", p => { const a = p.a, b = "#f7ebc6", c = "#e9a05a"; p.L(() => p.C([[23, 26], [30, 26], [35, 22], [37, 16], [40, 20], [38, 27], [32, 31], [24, 31]], a)); p.L(() => { p.box(20, 1, 1, 2, c); p.box(19, 3, 3, 4, c); p.both(() => { p.box(13, 3, 1, 2, c); p.box(12, 5, 3, 4, c); p.box(7, 8, 1, 1, c); p.box(7, 9, 3, 3, c); }); }); p.L(() => { p.E(20, 25, 9, 7, a); p.feet(11, 7); p.only(() => p.E(20, 28, 5, 6, b, true)); }); p.L(() => { p.E(20, 12, 10, 7, a); p.R(8, 11, 25, 10, 5, a); }, true); p.L(() => p.both(() => p.R(11, 23, 4, 5, 1, a, true)), true); p.eyes(20, 9, 6); p.box(18, 14, 1, 1, p.edge); p.box(22, 14, 1, 1, p.edge); p.flat(20, 18, 13); p.box(13, 17, 1, 1, p.k); p.box(27, 17, 1, 1, p.k); p.box(16, 19, 1, 1, WHITE); p.box(24, 19, 1, 1, WHITE); }, { split: 27 }],
+  ["Side on, tail up", "#7fb1cf", p => { const a = p.a, b = "#f6e6b8", c = "#e48a62"; p.L(() => { p.G([[21, 7], [15, 1], [15, 11]], c); p.G([[15, 11], [8, 8], [11, 18]], c); p.G([[12, 17], [5, 16], [9, 24]], c); }); p.L(() => { p.C([[37, 10], [38, 16], [33, 20], [28, 22], [28, 29], [15, 30], [8, 29], [3, 25], [1, 17], [4, 19], [8, 23], [12, 20], [13, 13], [17, 6], [25, 3], [33, 5]], a); p.R(12, 26, 6, 6, 1, a, true); p.R(22, 26, 6, 6, 1, a, true); p.only(() => { p.E(35, 17, 8, 4, mix(a, WHITE, .35), true); p.E(27, 27, 4, 6, b, true); }); }); p.L(() => p.T([24, 22], [28, 23], 3, a), true); if (p.blink) p.box(26, 11, 3, 1, p.k); else { p.box(26, 9, 3, 4, p.k); p.box(26, 9, 1, 1, WHITE); } p.box(35, 12, 1, 1, p.edge); p.flat(33, 16, 7); p.box(29, 15, 1, 1, p.k); }, { split: 27 }],
+  ["Sitting, looking over", "#7fbfae", p => { const a = p.a, b = "#f6e6b8", c = "#e9a05a"; p.L(() => { p.G([[25, 6], [19, 0], [17, 7]], c); p.G([[17, 7], [10, 4], [13, 14]], c); p.G([[12, 14], [5, 14], [8, 22]], c); }); p.L(() => { p.C([[15, 30], [7, 31], [2, 27], [1, 20], [4, 21], [7, 25], [12, 24]], a); p.E(18, 23, 10, 9, a); p.R(17, 28, 12, 4, 2, a, true); p.only(() => p.E(25, 26, 4, 5, b, true)); }); p.L(() => p.E(15, 27, 5, 4.5, a), true); p.L(() => { p.E(25, 13, 12, 8, a); p.only(() => p.E(27, 18, 8, 4, mix(a, WHITE, .35), true)); }, true); p.eyes(26, 10, 5); p.box(25, 15, 1, 1, p.edge); p.box(29, 15, 1, 1, p.edge); p.smile(27, 17); }, { split: 25 }],
+]],
+["Loaf cat", [
+  ["Kept: loaf", "#e89a55", p => { const a = p.a, d = shade(shade(a)); p.L(() => { LOAF(p, a); p.only(() => { p.E(20, 30, 8, 7, "#fff3e0", true); p.box(18, 14, 1, 4, d); p.box(20, 14, 1, 5, d); p.box(22, 14, 1, 4, d); }); }); p.eyes(20, 19, 5, "shut"); NOSE(p, 20, 23); p.box(9, 23, 3, 1, p.edge); p.box(29, 23, 3, 1, p.edge); }, { split: 27 }],
+  ["Kept: side loaf, now orange", "#e89a55", p => { const a = p.a, d = shade(shade(a)); p.L(() => p.C([[9, 24], [4, 20], [2, 13], [3, 7], [6, 7], [6, 13], [8, 18], [13, 20]], a)); p.L(() => { p.R(4, 17, 29, 15, 7, a); p.only(() => { for (const x of [9, 13, 17]) p.box(x, 17, 1, 5, d); p.R(18, 29, 15, 4, 1, "#fff3e0", true); }); }, true); p.L(() => { p.G([[20, 14], [21, 5], [22, 5], [28, 11]], a); p.G([[36, 14], [35, 5], [34, 5], [28, 11]], a); p.E(28, 16, 9, 7, a); p.only(() => p.E(28, 20, 5, 3, "#fff3e0", true)); }, true); p.eyes(28, 14, 4, "shut"); NOSE(p, 28, 18); }, { split: 26 }],
+  ["Awake, paws out", "#e89a55", p => { const a = p.a, d = shade(shade(a)), w = "#fff3e0"; p.L(() => p.C([[30, 31], [36, 31], [39, 26], [38, 20], [35, 18], [34, 21], [35, 25], [32, 28]], a)); p.L(() => { LOAF(p, a); p.only(() => { p.E(20, 24, 6, 3.5, w, true); p.both(() => { p.G([[9, 15], [9, 11], [13, 16]], "#f3b9a0"); p.box(6, 21, 4, 1, d); p.box(6, 24, 3, 1, d); }); p.box(18, 14, 1, 3, d); p.box(20, 14, 1, 4, d); p.box(22, 14, 1, 3, d); }); }); p.L(() => p.both(() => p.R(12, 28, 6, 4, 2, w, true)), true); p.eyes(20, 18, 5); NOSE(p, 20, 23, "#c4707c"); }, { split: 27 }],
+  ["Side loaf, tail tucked", "#e89a55", p => { const a = p.a, d = shade(shade(a)), w = "#fff3e0"; p.L(() => { p.E(15, 23, 13, 9, a, false, 0, 27); p.R(2, 23, 31, 9, 4, a); p.only(() => { for (const x of [7, 11, 15]) p.box(x, 13, 1, 7, d); }); }); p.L(() => { p.C([[3, 26], [8, 28], [17, 27], [23, 28], [24, 30], [21, 32], [8, 32], [3, 30]], a, true); p.only(() => p.box(20, 26, 6, 7, w)); }, true); p.L(() => { p.G([[20, 15], [21, 6], [22, 6], [28, 12]], a); p.G([[36, 15], [35, 6], [34, 6], [28, 12]], a); p.E(28, 18, 9, 7.5, a); p.only(() => { p.E(28, 22, 5, 3, w, true); p.box(27, 11, 1, 2, d); p.box(29, 11, 1, 2, d); }); }, true); p.eyes(28, 16, 4); NOSE(p, 28, 20, "#c4707c"); }, { split: 23 }],
+  ["Curled up", "#e89a55", p => { const a = p.a, d = shade(shade(a)), w = "#fff3e0"; p.L(() => { p.E(22, 22, 15, 10, a); p.only(() => { for (const x of [21, 25, 29]) p.box(x, 11, 1, 6, d); }); }); p.L(() => { p.C([[33, 23], [37, 22], [38, 27], [33, 32], [24, 32], [20, 31], [21, 28], [25, 27], [30, 27]], a, true); p.only(() => p.box(18, 26, 7, 8, w)); }, true); p.L(() => { p.G([[4, 21], [5, 12], [6, 12], [12, 17]], a); p.G([[20, 21], [19, 12], [18, 12], [12, 17]], a); p.E(12, 23, 9, 7, a); p.only(() => { p.E(12, 27, 5, 3, w, true); p.box(11, 16, 1, 2, d); p.box(13, 16, 1, 2, d); }); }, true); p.eyes(12, 20, 4, "shut"); NOSE(p, 12, 25, "#c4707c"); }, { split: 26 }],
+]],
+["Wisp", [
+  ["Kept: curl", "#9fb4e6", p => { const a = p.a, b = "#d6e0fa"; p.L(() => { p.C([[14, 8], [20, 6], [25, 3], [30, 3], [28, 6], [29, 11], [31, 16], [29, 22], [24, 26], [23, 29], [27, 31], [21, 32], [16, 28], [11, 23], [9, 16]], a); p.only(() => p.E(19, 24, 6, 3.5, b, true)); }); p.eyes(20, 14, 3, "big"); p.smile(20, 19); }, { fly: 1 }],
+  ["Kept: glow orb", "#8fcdb9", p => { const a = p.a, b = "#d8f3e6", y = "#f4d27a"; p.L(() => { for (const [x, z] of [[5, 9], [36, 12], [7, 27]]) { p.box(x, z - 1, 1, 3, y); p.box(x - 1, z, 3, 1, y); } }); p.L(() => { p.C([[18, 9], [18, 6], [22, 3], [22, 6], [24, 9]], a, true); p.E(20, 17, 11, 11, a); p.only(() => p.E(20, 18, 8, 8, b, true)); }); p.eyes(20, 16, 3); p.smile(20, 20); }, { fly: 1 }],
+  ["Curl with a glow", "#8fa9e8", p => { const a = p.a, b = "#dfe8fd", y = "#f4d27a"; p.L(() => { for (const [x, z] of [[5, 10], [36, 22], [7, 27]]) { p.box(x, z - 1, 1, 3, y); p.box(x - 1, z, 3, 1, y); } }); p.L(() => { p.C([[14, 8], [20, 6], [25, 3], [30, 3], [28, 6], [29, 11], [31, 16], [29, 22], [24, 26], [23, 29], [27, 31], [21, 32], [16, 28], [11, 23], [9, 16]], a); p.only(() => p.E(19, 17, 7.5, 7, b, true)); }); p.eyes(19, 15, 3, "big"); p.smile(19, 20); }, { fly: 1 }],
+  ["Orb with a tail", "#8fcdb9", p => { const a = p.a, b = "#dcf5ea"; p.L(() => { p.C([[18, 8], [19, 5], [24, 2], [28, 3], [25, 5], [25, 9]], a, true); p.E(20, 16, 11, 10, a); p.C([[12, 22], [27, 23], [25, 28], [20, 29], [17, 32], [11, 32], [14, 29], [13, 26]], a, true); p.only(() => { p.E(20, 17, 8, 7, b, true); p.E(14, 9, 2, 1, WHITE, true); }); }); p.eyes(20, 15, 3, "big"); p.smile(20, 20); }, { fly: 1 }],
+  ["Two curls, little lights", "#b3a4e2", p => { const a = p.a, b = "#ece6fb", y = "#f4d27a"; p.L(() => { p.E(4.5, 14, 1.4, 1.4, y, true); p.E(36.5, 11, 1.4, 1.4, y, true); p.E(34.5, 28, 1.4, 1.4, y, true); }); p.L(() => { p.C([[21, 10], [23, 5], [29, 3], [33, 5], [29, 7], [28, 12]], a, true); p.C([[20, 10], [17, 5], [11, 4], [8, 7], [12, 8], [13, 12]], a, true); p.E(20, 19, 11, 10.5, a); p.only(() => p.E(20, 20, 8, 7.5, b, true)); }); p.eyes(20, 18, 3, "big"); p.smile(20, 23); }, { fly: 1 }],
+]],
+];
+
+function paint(k, t) {
+  const { c, guy: [, a, draw, o = {}], i } = k, u = t + i * .43, p = new Pen(a, u % 4.1 < .13), out = u % 2.2 > 1.3 ? 1 : 0, bob = o.fly ? round(sin(u * 2)) : 0, split = o.split || 26;
+  draw(p); c.fillStyle = mix(a, WHITE, .76); c.fillRect(0, 0, W, H); c.fillStyle = mix(a, WHITE, .56); c.fillRect(o.fly ? 14 : 9, 33, o.fly ? 15 : 25, 1); if (!o.fly) c.fillRect(12, 34, 19, 1);
+  for (const [key, col] of p.out) { let x = key % 100 - 9, y = floor(key / 100); if (o.fly) y += bob; else if (out) { if (y === split) continue; if (y < split) y++; } c.fillStyle = col; c.fillRect(x, y, 1, 1); }
+}
+const el = n => document.createElement(n), cards = [];
+for (const [kind, list] of SETS) { const sec = el("section"), h = el("h2"), row = el("div"); h.textContent = kind; row.className = "row"; sec.append(h, row); document.getElementById("grid").append(sec); list.forEach((guy, n) => { const f = el("figure"), cv = el("canvas"), cap = el("figcaption"), num = el("span"); cv.width = W * S; cv.height = H * S; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", kind + " " + (n + 1) + ": " + guy[0]); num.textContent = n + 1; cap.append(num, guy[0]); f.append(cv, cap); row.append(f); const c = cv.getContext("2d"); c.setTransform(S, 0, 0, S, 0, 0); cards.push({ cv, c, guy, i: cards.length }); }); }
+window.demo = { cards, paint };
+let last = -1; const frame = now => { const s = floor(now / 80); if (s !== last) { last = s; cards.forEach(k => paint(k, now / 1000)); } requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+</script>
+</body>
+</html>

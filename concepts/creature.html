@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shellmate: little guy</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #fff; color: #17181c; font: 16px/1.4 ui-sans-serif, system-ui, sans-serif; padding: clamp(16px, 3vw, 36px); max-width: 1240px; margin: auto; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; image-rendering: pixelated; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px 32px; align-items: start; }
+  #now { font-size: 18px; font-weight: 650; margin-top: 10px; }
+  .row { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .row b { font-size: 15px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .opts button { padding: 7px 12px; font-size: 15px; border: 1px solid #cfcfcb; border-radius: 8px; background: #fff; }
+  .opts button:hover { border-color: #17181c; }
+  .opts [aria-pressed="true"] { background: #17181c; border-color: #17181c; color: #fff; }
+  .opts .c { width: 34px; height: 34px; padding: 0; background: var(--c) !important; border-color: #0003 !important; }
+  .opts .c[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #17181c; }
+  #mix { width: 100%; padding: 12px; font-weight: 650; border: 1px solid #17181c; border-radius: 8px; background: #fff; margin-top: 4px; }
+  #mix:hover { background: #17181c; color: #fff; }
+  .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 32px; }
+  .acts button { padding: 0; border: 0; background: none; text-align: left; font-weight: 650; }
+  .acts canvas { margin-bottom: 8px; }
+  .acts [aria-pressed="true"] canvas { outline: 3px solid #17181c; }
+  @media (max-width: 760px) { .top { grid-template-columns: minmax(0, 1fr); } .acts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <div><canvas id="hero"></canvas><p id="now"></p></div>
+  <div><div id="build"></div><button id="mix">Surprise me</button></div>
+</div>
+<main class="acts" id="acts"></main>
+<script>
+"use strict";
+const W = 48, H = 36, S = 16, FLOOR = 31, BG = "#ecebe6", INK = "#17181c", { floor, round, sin, cos, PI, min, max, abs, ceil } = Math;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, k) => { a = hex(a); b = hex(b); return "#" + a.map((v, i) => round(v + (b[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
+
+/** A set of pixels that gets one clean outline around the whole of it. */
+class Layer {
+  constructor() { this.g = new Map(); }
+  px(x, y, col) { this.g.set((round(y) + 20) * 200 + round(x) + 50, col); return this; }
+  box(x, y, w, h, col) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(round(x) + i, round(y) + j, col); return this; }
+  art(rows, x, y, pal, flip) { rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = pal[r[flip ? r.length - 1 - i : i]]; if (c) this.px(x + i, y + j, c); } }); return this; }
+  line(a, b, w, col) { const n = max(1, ceil(max(abs(b[0] - a[0]), abs(b[1] - a[1])))); for (let i = 0; i <= n; i++) this.box(round(a[0] + (b[0] - a[0]) * i / n) - (w >> 1), round(a[1] + (b[1] - a[1]) * i / n) - (w >> 1), w, w, col); return this; }
+  flush(c, edge) { const put = (k, col) => { c.fillStyle = col; c.fillRect(k % 200 - 50, floor(k / 200) - 20, 1, 1); }; if (edge) for (const k of this.g.keys()) for (const d of [-1, 1, -200, 200]) if (!this.g.has(k + d)) put(k + d, edge); for (const [k, col] of this.g) put(k, col); }
+}
+
+/* ---- parts. a = his colour, b = second colour ---- */
+const SHAPES = { // half width of each row, top to bottom; eye = the row his eyes sit on
+  Egg: { w: [4, 6, 7, 7, 8, 8, 8, 9, 9, 9, 9, 9, 9, 8, 7, 5], eye: 5 },
+  Ball: { w: [4, 6, 7, 8, 9, 9, 10, 10, 10, 10, 9, 9, 8, 7, 5], eye: 5 },
+  Block: { w: [7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7], eye: 4 },
+  Drop: { w: [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 10, 10, 9, 8, 6], eye: 7 },
+  Tank: { w: [6, 8, 9, 10, 11, 11, 11, 11, 11, 11, 10, 8], eye: 3 },
+};
+const EARS = { // drawn for the left side, then mirrored
+  Pointy: { art: ["a...", "aa..", "aa..", "aaa.", "aaa.", "aaaa"], up: 4, in: 0 },
+  Horns: { art: ["b...", "b...", "bb..", "bbb.", ".bbb", "..bb"], up: 4, in: 0 },
+  Swept: { art: ["aa......", "aaaa....", ".aaaaa..", "..aaaaaa", "...aaaaa"], up: 2, in: -5 },
+  Crest: { mid: ["....bb.", "..bbbb.", ".bbbbbb", "bbbbbb."], up: 3 },
+  None: null,
+};
+const TAILS = { // right edge tucks behind the body
+  Spike: ["bb.....", "abb....", ".aaaa..", "..aaaaa", "...aaaa"],
+  Fox: [".bbb....", "bbbbb...", "bbaaaa..", "aaaaaaa.", ".aaaaaaa", "...aaaaa"],
+  Club: ["bbb.....", "bbbb....", "bbbb....", ".baaa...", "...aaaaa", ".....aaa"],
+  Curl: [".aaa....", "aa.aa...", "a...a...", "aa......", ".aaaaaaa", "..aaaaaa"],
+  None: null,
+};
+const EYES = ["Shades", "Visor", "Goggles", "Bare"], MARKS = ["Belly", "Stripes", "Mask", "Plain"];
+const COLS = ["#5fb291", "#5a90d2", "#db6a49", "#e3a83b", "#8a92a8", "#565b6e"], SECOND = ["#f1e7cf", "#2d303c", "#ee8b4a", "#4fb6b0", "#f0c64a", "#c8495a"];
+
+/** Draws him. o = the build; p = the pose. x is his middle, feet on the floor unless lifted. */
+function guy(c, o, x, p = {}) {
+  const A = COLS[o.colour], B2 = SECOND[o.second], edge = mix(A, INK, .8), pal = { a: A, b: B2 }, sh = SHAPES[o.shape], lift = round(p.lift || 0), sq = p.squash || 0;
+  const w = sq ? sh.w.filter((_, i) => !(i > sh.eye + 3 && i <= sh.eye + 3 + sq)) : sh.w, h = w.length, bottom = FLOOR - 2 - lift + (p.sit ? 2 : 0), top = bottom - h, lean = r => round((p.lean || 0) * (h - r) / h), hw = r => w[min(h - 1, max(0, r))];
+  if (TAILS[o.tail]) { const t = TAILS[o.tail]; new Layer().art(t, x - hw(h - 4) - t[0].length + 3, bottom - t.length - 1 + (p.wag ? -1 : 0) + (p.sad ? 2 : 0), pal).flush(c, edge); }
+  const L = new Layer(), e = EARS[o.ears], droop = p.sad ? 1 : 0;
+  if (e?.art) for (const s of [0, 1]) { const n = e.art[0].length, r = e.art.length - 1 - e.up, q = hw(max(1, r)) - e.in, ex = s ? x + q - n + 1 : x - q; L.art(e.art, ex + lean(0) + (s ? 1 : -1) * droop, top - e.up + droop, pal, !!s); }
+  if (e?.mid) L.art(e.mid, x - 3 + lean(0), top - e.up + droop, pal);
+  for (let r = 0; r < h; r++) L.box(x - w[r] + lean(r), top + r, w[r] * 2 + 1, 1, A);
+  const eye = sh.eye, at = r => [x + lean(r), top + r];
+  if (o.mark === "Belly") for (let r = eye + 4; r < h - 1; r++) { const q = min(hw(r) - 3, round((hw(r) - 2) * sin((r - eye - 3) / (h - eye - 2) * PI) ** .75)); if (q > 0) L.box(x - q + lean(r), top + r, q * 2 + 1, 1, B2); }
+  if (o.mark === "Stripes") for (const r of [eye + 5, eye + 8]) if (r < h - 1) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) L.px(x + s * (hw(r) - i) + lean(r), top + r + (i > 2 ? 1 : 0), B2);
+  if (o.mark === "Mask") for (let r = eye - 1; r < eye + 5; r++) { const q = hw(r) - (r === eye + 4 ? 3 : r === eye - 1 ? 2 : 1); if (q > 0) L.box(x - q + lean(r), top + r, q * 2 + 1, 1, B2); }
+  if (!p.sit) for (const s of [-1, 1]) { const f = x + s * 5 - 2 + (s > 0 ? 0 : 0); L.box(f, bottom, 5, 2 - (p.step === s ? 1 : 0), A); }
+  L.flush(c, edge);
+  // face
+  const [ex, ey] = at(eye), look = p.look || 0, y = ey + (p.nod || 0), half = min(8, hw(eye + (p.nod || 0))), P = (a, b, q, z, col) => { c.fillStyle = col; c.fillRect(round(a), round(b), q, z); };
+  const dark = o.mark === "Mask" && o.second === 1 || o.colour === 5 && o.mark !== "Mask";
+  if (o.eyes === "Bare" || p.slip) for (const s of [-1, 1]) { const q = ex + s * 4 - 1 + (s > 0 ? 0 : 0) + look; P(q, y, 3, 3, "#ffffff"); P(q + (look > 0 ? 1 : look < 0 ? 0 : s > 0 ? 0 : 1), y + (p.up ? 0 : 1), 2, 2, INK); if (!p.up) { P(q, y, 3, 1, edge); if (!p.sad) P(q + (s > 0 ? 0 : 2), y + 1, 1, 1, edge); } if (p.shut) P(q, y, 3, 3, A); if (p.shut) P(q, y + 2, 3, 1, edge); }
+  const gy = y + (p.slip ? 3 : 0);
+  if (o.eyes === "Shades") { P(ex - half, gy, half * 2 + 1, 1, INK); for (const s of [0, 1]) { const q = ex - 6 + s * 7 + look; P(q, gy + 1, 6, 2, INK); P(q + 1, gy + 3, 4, 1, INK); P(q + 1, gy + 1, 2, 1, "#ffffff"); } }
+  if (o.eyes === "Visor") { P(ex - half, gy, half * 2 + 1, 4, INK); P(ex - half + 1, gy + 1, half * 2 - 1, 2, "#ff6a4d"); P(ex - 3 + look * 2, gy + 1, 4, 1, "#ffe0cf"); }
+  if (o.eyes === "Goggles") { P(ex - half, gy + 1, half * 2 + 1, 2, INK); for (const s of [0, 1]) { const q = ex - 6 + s * 7; P(q, gy, 6, 4, INK); P(q + 1, gy - 1, 4, 6, INK); P(q + 1, gy, 4, 4, "#9fd8e6"); P(q + 2 + look, gy + 1, 2, 2, INK); } }
+  const my = gy + 6 - (p.slip ? 1 : 0), mc = dark ? "#ffffff" : INK, mx = ex + look;
+  if (p.mouth === "grin") { P(mx - 2, my - 1, 6, 1, mc); P(mx - 1, my, 4, 1, mc); } else if (p.mouth === "sad") { P(mx - 1, my, 3, 1, mc); P(mx - 2, my + 1, 1, 1, mc); P(mx + 2, my + 1, 1, 1, mc); } else if (p.mouth === "open") P(mx, my - 1, 3, 3, INK); else { P(mx - 1, my, 3, 1, mc); P(mx + 2, my - 1, 1, 1, mc); }
+  // arms: from the shoulder to wherever the hand needs to be
+  const sr = min(h - 5, eye + 6); return { edge, A, hand: (s, to) => { const sx = x + s * (hw(sr) - 1) + lean(sr), sy = top + sr; new Layer().line([sx, sy], to || [sx + s * 2, sy + 2], 3, A).flush(c, edge); if (!to || to.body) return; }, top, bottom, hw: hw(sr), sy: top + sr, ex, ey, h };
+}
+
+const BULB = [".yyyyy.", "ywyyyyy", "ywyyyyy", "yyyyyyy", "yyyyyyy", ".yyyyy.", "..yyy..", "..ggg..", "..ggg.."], TICK = ["........gg", ".......ggg", "......ggg.", "gg...ggg..", "ggg.ggg...", ".ggggg....", "..ggg.....", "...g......"], CROSS = ["rr....rr", "rrr..rrr", ".rrrrrr.", "..rrrr..", "..rrrr..", ".rrrrrr.", "rrr..rrr", "rr....rr"], ASK = [".qqqqq.", "qqq.qqq", "qq...qq", "....qqq", "...qqq.", "...qq..", ".......", "...qq..", "...qq.."];
+const breathe = t => t % 1.8 > 1.1 ? 1 : 0;
+
+const ACTS = [
+  ["Thinking", 4, (c, o, t) => { const on = t > 1.7, g = guy(c, o, 18, { look: 1, up: 1, nod: on ? -1 : 0, squash: on ? 0 : breathe(t), wag: on && t < 2.2 }); g.hand(-1); g.hand(1, [g.ex + 5, g.ey + 8]); const b = on && t < 1.85 ? 1 : 0; new Layer().art(BULB, 34, 6 - b, { y: on ? "#f7c437" : "#d3d3ce", w: "#ffffff", g: "#8b8d96" }).flush(c, INK); if (on) { c.fillStyle = "#e8962a"; for (const [x, y, w, h] of [[37, 1 - b, 1, 2], [30, 9, 2, 1], [43, 9, 2, 1]]) c.fillRect(x, y, w, h); } }],
+  ["Reading", 4, (c, o, t) => { const u = t % 2, k = min(3, floor(u / .4)), turn = u > 1.72 ? min(3, floor((u - 1.72) / .07)) : -1, X = 23, sh = SHAPES[o.shape], g = guy(c, o, X, { look: [-1, 0, 0, 1][k], nod: 1, lift: max(0, 14 - sh.w.length + sh.eye) }), y = 21; const L = new Layer().box(X - 11, y + 1, 23, 9, "#c8495a"); L.flush(c, INK); const P = (a, b, w, h, col) => { c.fillStyle = col; c.fillRect(a, b, w, h); }; P(X - 10, y, 21, 9, "#ffffff"); P(X - 10, y - 1, 21, 1, INK); P(X, y, 1, 9, INK); for (const j of [2, 4, 6]) { P(X - 8, y + j, 6, 1, "#b5b6b8"); P(X + 3, y + j, j === 6 ? 4 : 6, 1, "#b5b6b8"); } if (turn >= 0) { const w = [8, 3, -3, -8][turn]; P(w > 0 ? X + 1 : X + w, y - 2, abs(w), 10, "#dddcd6"); P(X + w, y - 2, 1, 10, INK); } for (const s of [-1, 1]) new Layer().box(X + s * 12 - 1, y + 3, 3, 3, g.A).flush(c, g.edge); }],
+  ["Working", 4, (c, o, t) => { const n = t * 2.2, tap = floor(t * 8) % 2, on = n < 7, g = guy(c, o, 17, { look: 1, squash: on ? 0 : breathe(t) }); const L = new Layer().box(32, 11, 14, 13, "#262934").box(38, 24, 3, 3, "#8b8d96").box(35, 27, 9, 2, "#8b8d96"); L.flush(c, INK); c.fillStyle = "#5fd08a"; [8, 6, 9, 7].forEach((w, i) => { const q = min(w, floor((n - i * 1.7) * 7)); if (q > 0) c.fillRect(34 + (i % 2) * 2, 13 + i * 3, q, 1); }); new Layer().box(26, 28, 7, 1, "#d8d8d4").flush(c, INK); g.hand(1, [29, 25 + (on && tap ? 1 : 0)]); g.hand(-1); }],
+  ["Needs you", 3.2, (c, o, t) => { const w = t < 1.2 ? floor(t * 6) % 2 : 0, g = guy(c, o, 18, { squash: t > 1.2 ? breathe(t) : 0, mouth: t < 1.2 && w ? "open" : "", wag: w }); g.hand(-1); g.hand(1, [g.ex + g.hw + 3 + w, g.ey - 2]); new Layer().art(ASK, 36, 8 - (t < .15 ? 1 : 0), { q: "#ee8b4a" }).flush(c, INK); }],
+  ["Tests passed", 3, (c, o, t) => { const u = t - .5, air = u > 0 && u < .55 ? sin(u / .55 * PI) * 6 : 0, crouch = u > -.2 && u <= 0 || u >= .55 && u < .68 ? 2 : 0, yes = u > 0, g = guy(c, o, 18, { lift: air, squash: crouch || (u > 1 ? breathe(t) : 0), mouth: yes ? "grin" : "", wag: yes && floor(t * 5) % 2 }); for (const s of [-1, 1]) yes ? g.hand(s, [g.ex + s * (g.hw + 3), g.ey - 2]) : g.hand(s); if (yes) new Layer().art(TICK, 34, 10 - (u < .15 ? 1 : 0), { g: "#3fae6a" }).flush(c, INK); }],
+  ["Tests failed", 3.6, (c, o, t) => { const bad = t > .5, shake = t > .5 && t < .8 ? (floor(t * 20) % 2 ? 1 : -1) : 0, g = guy(c, o, 18, bad ? { squash: 2, sad: 1, nod: 1, look: t > 1.6 && t < 2.4 ? -1 : 0, mouth: "sad" } : {}); if (bad) for (const s of [-1, 1]) g.hand(s, [g.ex + s * (g.hw + 1), g.sy + 4]); else { g.hand(-1); g.hand(1); } if (bad) new Layer().art(CROSS, 35 + shake, 10, { r: "#d84a44" }).flush(c, INK); }],
+];
+
+/* ---- the page ---- */
+const me = { shape: "Egg", ears: "Pointy", tail: "Spike", eyes: "Shades", mark: "Belly", colour: 0, second: 0 };
+const ROWS = [["Shape", "shape", Object.keys(SHAPES)], ["Ears", "ears", Object.keys(EARS)], ["Tail", "tail", Object.keys(TAILS)], ["Eyes", "eyes", EYES], ["Markings", "mark", MARKS], ["Colour", "colour", COLS], ["Second", "second", SECOND]];
+const $ = id => document.getElementById(id), el = n => document.createElement(n), syncs = [], sync = () => syncs.forEach(f => f());
+for (const [label, key, opts] of ROWS) { const r = el("div"), b = el("b"), box = el("div"), col = typeof me[key] === "number"; r.className = "row"; box.className = "opts"; b.textContent = label; opts.forEach((v, i) => { const q = el("button"), val = col ? i : v; if (col) { q.className = "c"; q.style.setProperty("--c", v); q.setAttribute("aria-label", label + " " + (i + 1)); } else q.textContent = v; q.onclick = () => { me[key] = val; sync(); }; syncs.push(() => q.setAttribute("aria-pressed", me[key] === val)); box.append(q); }); r.append(b, box); $("build").append(r); }
+$("mix").onclick = () => { for (const [, key, opts] of ROWS) { const i = floor(Math.random() * opts.length); me[key] = typeof me[key] === "number" ? i : opts[i]; } sync(); };
+const setup = cv => { cv.width = W * S; cv.height = H * S; const c = cv.getContext("2d"); c.setTransform(S, 0, 0, S, 0, 0); return { cv, c }; };
+const draw = (k, i, t, o = me) => { k.c.fillStyle = BG; k.c.fillRect(0, 0, W, H); ACTS[i][2](k.c, o, t % ACTS[i][1]); };
+const hero = setup($("hero")); let cur = 0, start = 0, pinned = false, clock = 0;
+const show = i => { cur = i; start = clock; $("now").textContent = ACTS[i][0]; [...$("acts").children].forEach((b, j) => b.setAttribute("aria-pressed", i === j)); };
+const tiles = ACTS.map(([name], i) => { const b = el("button"), cv = el("canvas"); cv.setAttribute("aria-hidden", true); b.append(cv, name); b.onclick = () => { pinned = true; show(i); }; $("acts").append(b); return setup(cv); });
+sync(); show(0);
+window.demo = { draw, me, sync, setup, tiles, ACTS, ROWS, SHAPES, EARS, TAILS, EYES, MARKS };
+let t0; const frame = now => { t0 ??= now; clock = (now - t0) / 1000; if (!pinned && clock - start > ACTS[cur][1]) show((cur + 1) % ACTS.length); draw(hero, cur, clock - start); tiles.forEach((k, i) => draw(k, i, clock)); requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+</script>
+</body>
+</html>
