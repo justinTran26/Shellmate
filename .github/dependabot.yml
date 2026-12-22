@@ -1,0 +1,18 @@
+# Once a month, open a pull request when the lint tools or the CI actions have a newer version.
+# The app itself has no dependencies to update.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      lint-tools:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
