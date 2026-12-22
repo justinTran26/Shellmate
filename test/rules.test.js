@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ASK_TOOLS, LOOP_REPEATS, LOOP_WINDOW, LoopDetector, TALK_MAX_MS, TALK_MIN_MS, TEST_COMMAND_PATTERNS,
+  commandKind, commandSteps, fileKind, isTestCommand, isTestRun, talkMs, testsFailed, toolFamily,
+} from "../src/rules.js";
+
+test("isTestCommand recognises common test runners", () => {
+  for (const cmd of ["npm test", "npm run test -- --watch", "pnpm test", "yarn test", "bun test", "npx vitest run",
+    "jest src/", "pytest -q", "go test ./...", "cargo test", "mvn -q test", "./gradlew test", "cd app && npm test",
+    "node --test", "node --test test/parser.test.js", "node --experimental-vm-modules --test", "npm t", "npm run test:unit", "yarn jest --ci",
+    "uv run pytest -x", "poetry run pytest", "python -m pytest tests/", "python3 -m unittest discover", "CI=1 npm test", "FORCE_COLOR=0 NODE_ENV=test npx jest",
+    "./node_modules/.bin/vitest run", "npm test 2>&1 | tail -20", "npm run build && npm test", "time make test", "make -j4 check", "bundle exec rspec",
+    "deno test", "dotnet test", "cargo nextest run", "npx playwright test", "if npm test; then echo ok; fi", "(cd api && go test ./...)", "timeout 120 pytest",
+    "npm run lint\nnpm test", "result=$(npm test)"]) {
+    assert.equal(isTestCommand(cmd), true, cmd);
+  }
+});
+
+test("a test runner that is only mentioned is not a test run", () => {
+  for (const cmd of [
+    "grep -rn \"npm test\" docs/", "echo 'run pytest to check'", "git commit -m \"make jest happy\"", "cat jest.config.js", "npm install --save-dev jest",
+    "pip install pytest", "rg vitest package.json", "ls node_modules/.bin | grep jest", "# npm test\nls",
+    "cat > package.json <<'EOF'\n{ \"scripts\": { \"test\": \"node --test\" } }\nEOF",
+    "cat <<EOF > NOTES.md\nRun the checks:\nnpm test\npytest -q\nEOF\nls",
+    "python3 - <<'PY'\nimport subprocess\nprint('go test ./...')\nPY",
+    "cat > notes.txt <<EOF\nnpm test\n",
+    "node script.js", "npm run testing-library-setup", "npm run typecheck", "pytest-watch-config --init", "cargo check",
+  ]) assert.equal(isTestCommand(cmd), false, cmd);
+});
+
+test("commandSteps lists what a command actually runs", () => {
+  assert.deepEqual(commandSteps("cd app && FOO=1 npx jest --ci | tail -5; echo \"done: npm test\""), ["cd app", "jest --ci", "tail -5", "echo ''"]);
+  assert.deepEqual(commandSteps("cat > a.txt <<'EOF'\nnpm test\nEOF\ngit status"), ["cat > a.txt", "git status"]);
+  assert.deepEqual(commandSteps("ls \\\n  -la # list\nsudo ./bin/tool run"), ["ls -la", "tool run"]);
+  assert.deepEqual(commandSteps("echo it\\'s fine && pwd"), ["echo it's fine", "pwd"]);
+  for (const nothing of ["", undefined, null, "   ", "# just a comment"]) assert.deepEqual(commandSteps(nothing), []);
+});
+
+test("the test patterns are tried from the first word of a step", () => {
+  for (const re of TEST_COMMAND_PATTERNS) assert.ok(re.source.startsWith("^"), re.source);
+  assert.equal(isTestRun("Bash", "npm test"), true);
+  assert.equal(isTestRun("Read", "npm test"), false, "only a shell command runs the tests");
+  assert.equal(isTestRun("KillShell", "npm test"), false);
+});
+
+test("the event's own verdict on a command beats a guess from its first 200 characters", () => {
+  assert.equal(isTestRun("Bash", "cat > notes.md <<'EOF' ...", "test"), true);
+  assert.equal(isTestRun("Bash", "npm test", "run"), false);
+  assert.equal(isTestRun("Read", "a.js", "test"), false);
+});
+
+test("a test run's output says whether tests failed", () => {
+  for (const output of [
+    "Tests: 2 failed, 30 passed, 32 total", "  1 failing", "==== 3 failed, 10 passed in 0.42s ====", "# tests 9\n# pass 8\n# fail 1", "\u2139 pass 8\n\u2139 fail 1",
+    "not ok 3 - adds numbers", "\u2716 adds numbers (1.2ms)", " FAIL  src/cart.test.js > total", "FAILED tests/test_cart.py::test_total - assert 1 == 2",
+    "--- FAIL: TestTotal (0.00s)", "test result: FAILED. 1 passed; 1 failed", "AssertionError [ERR_ASSERTION]: 1 !== 2", "FAILED (failures=1)", "12 examples, 2 failures",
+  ]) assert.equal(testsFailed(output), true, output);
+  for (const output of [
+    "Tests: 32 passed, 32 total", "# pass 9\n# fail 0", "\u2139 pass 9\n\u2139 fail 0", "ok 3 - adds numbers", "\u2714 adds numbers", "test result: ok. 2 passed; 0 failed",
+    "12 examples, 0 failures", "==== 10 passed in 0.42s ====", "PASS src/cart.test.js", "ok  \texample.com/cart\t0.01s", "", undefined, "\u2714 reports a failed login",
+  ]) assert.equal(testsFailed(output), false, String(output));
+  assert.equal(testsFailed("1 failed\n" + "x".repeat(30000)), false, "only the end of a long output is read");
+});
+
+test("talking lasts 1.2 to 4 seconds, by how much was said", () => {
+  assert.deepEqual([0, undefined, 10, 1e6].map(talkMs), [TALK_MIN_MS, TALK_MIN_MS, TALK_MIN_MS + 30, TALK_MAX_MS]);
+});
+
+test("isTestCommand ignores other commands", () => {
+  for (const cmd of ["npm run lint", "npm install", "ls test", "echo testing", "git status", "", undefined]) {
+    assert.equal(isTestCommand(cmd), false, String(cmd));
+  }
+});
+
+test("the same call repeated is a loop", () => {
+  const loops = new LoopDetector();
+  const results = Array.from({ length: LOOP_REPEATS }, () => loops.record("Bash", "npm test"));
+  assert.deepEqual(results, [false, false, true]);
+});
+
+test("a different call ends the loop", () => {
+  const loops = new LoopDetector();
+  for (let i = 0; i < LOOP_REPEATS; i++) loops.record("Bash", "npm test");
+  assert.equal(loops.record("Grep", "foo"), false);
+});
+
+test("repeats that have left the window do not count", () => {
+  const loops = new LoopDetector();
+  loops.record("Bash", "ls"); loops.record("Bash", "ls");
+  for (let i = 0; i < LOOP_WINDOW; i++) loops.record("Grep", "pattern-" + i);
+  assert.equal(loops.record("Bash", "ls"), false);
+});
+
+test("reading the same file three times with nothing changed is a loop", () => {
+  const loops = new LoopDetector();
+  loops.record("Read", "a.js"); loops.record("Grep", "x"); loops.record("Read", "a.js");
+  assert.equal(loops.record("Read", "a.js"), true);
+});
+
+test("reading different parts of one file is not a loop", () => {
+  const loops = new LoopDetector();
+  assert.deepEqual([1, 2, 3, 4].map(part => loops.record("Read", "big.js", "part-" + part)), [false, false, false, false]);
+  assert.deepEqual([1, 2, 3].map(() => loops.record("Read", "big.js", "part-9")), [false, false, true]);
+});
+
+test("an edit is progress: what came before it no longer counts", () => {
+  const loops = new LoopDetector();
+  const round = () => [loops.record("Bash", "npm test"), loops.record("Edit", "a.js", "fix-" + loops.recent.length)];
+  assert.deepEqual([round(), round(), round(), round()].flat().includes(true), false, "test, fix, test, fix is not a loop");
+  for (const tool of ["Write", "NotebookEdit", "MultiEdit"]) {
+    loops.reset();
+    loops.record("Read", "a.js"); loops.record("Read", "a.js"); loops.record(tool, "a.js");
+    assert.equal(loops.record("Read", "a.js"), false, tool);
+  }
+});
+
+test("editing the same file over and over is work, but the very same edit three times is a loop", () => {
+  const loops = new LoopDetector();
+  assert.deepEqual([1, 2, 3, 4].map(n => loops.record("Edit", "a.js", "change-" + n)), [false, false, false, false]);
+  assert.deepEqual([1, 2, 3].map(() => loops.record("Edit", "a.js", "same-change")), [false, false, true]);
+});
+
+test("a repeated call is only a loop while its answer stays the same", () => {
+  const loops = new LoopDetector();
+  const round = answer => { const looping = loops.record("Bash", "cat log", "k"); loops.answer("Bash", "cat log", "k", answer); return looping; };
+  assert.deepEqual(["10%", "50%", "90%", "100%"].map(round), [false, false, false, false], "polling something that moves");
+  loops.reset();
+  assert.deepEqual(["same", "same", "same", "same"].map(round), [false, false, true, true]);
+  assert.equal(loops.answer("Bash", "cat log", "k", "same"), false, "nothing open to answer");
+  loops.reset();
+  loops.record("Bash", "cat log", "k"); loops.answer("Bash", "cat log", "k", "a");
+  loops.record("Bash", "cat log", "k");
+  assert.equal(loops.answer("Bash", "cat log", "k", "b"), true, "a changed answer is reported");
+  assert.equal(loops.record("Bash", "cat log", "k"), false, "and the count starts again from it: this is only the second");
+  loops.answer("Bash", "cat log", "k", "b");
+  assert.equal(loops.record("Bash", "cat log", "k"), true, "the third call after two answers the same");
+  loops.reset();
+  assert.deepEqual([1, 2, 3].map(() => { const looping = loops.record("Read", "a.js"); loops.answer("Read", "a.js", undefined, undefined); return looping; }), [false, false, true],
+    "a source that does not report answers is judged on the calls alone");
+});
+
+test("calls with nothing to tell them apart are never a loop", () => {
+  const loops = new LoopDetector();
+  assert.deepEqual([1, 2, 3, 4].map(() => loops.record("TodoWrite", "")), [false, false, false, false]);
+  loops.record("Bash", "ls"); loops.record("Bash", "ls");
+  for (let i = 0; i < LOOP_WINDOW; i++) loops.record("mcp__x__y", "");
+  assert.equal(loops.record("Bash", "ls"), false, "but they do push older calls out of the window");
+});
+
+test("toolFamily groups tools that act alike", () => {
+  assert.equal(toolFamily("Read"), "Read");
+  assert.equal(toolFamily("NotebookEdit"), "Edit");
+  assert.equal(toolFamily("Task"), "Agent");
+  assert.equal(toolFamily("TodoWrite"), "Todo");
+  assert.equal(toolFamily("ToolSearch"), "Grep");
+  assert.equal(toolFamily("mcp__github__create_issue"), "Mcp");
+  assert.equal(toolFamily("SomethingNew"), "SomethingNew");
+  for (const [tool, family] of [["MultiEdit", "Edit"], ["NotebookRead", "Read"], ["LS", "Glob"], ["SendMessage", "Agent"], ["TaskOutput", "Bash"], ["TaskList", "Todo"], ["ReadMcpResourceTool", "Mcp"]]) {
+    assert.equal(toolFamily(tool), family, tool);
+  }
+  for (const name of ["constructor", "toString", "__proto__"]) assert.equal(toolFamily(name), name, "names that are also object properties");
+  assert.equal(toolFamily(undefined), "");
+  assert.ok(ASK_TOOLS.includes("AskUserQuestion"));
+});
+
+test("an edit clears the count for other calls", () => {
+  const loops = new LoopDetector();
+  loops.record("Read", "a.js"); loops.record("Read", "a.js");
+  loops.record("Edit", "a.js");
+  assert.equal(loops.record("Read", "a.js"), false);
+});
+
+test("targets that look like object keys are handled", () => {
+  const loops = new LoopDetector();
+  assert.equal(loops.record("Read", "constructor"), false);
+  assert.equal(loops.record("Read", "__proto__"), false);
+});
+
+test("commandKind sorts shell commands", () => {
+  assert.equal(commandKind("pytest -q"), "test");
+  assert.equal(commandKind("git push origin main"), "git");
+  assert.equal(commandKind("cd app && git status"), "git");
+  assert.equal(commandKind("gh pr view 12 --json state"), "git");
+  for (const cmd of ["cat .gitignore", "ls .git/hooks", "echo \"git push later\"", "grep -rn git docs/"]) assert.equal(commandKind(cmd), "run", cmd);
+  assert.equal(commandKind("git add -A && npm test"), "test", "running the tests is the headline");
+  for (const cmd of ["uv sync", "poetry add httpx", "python -m pip install -r requirements.txt", "bundle install", "go mod tidy"]) assert.equal(commandKind(cmd), "install", cmd);
+  for (const cmd of ["npm init -y", "echo npm install", "cat <<EOF\nnpm install\nEOF"]) assert.equal(commandKind(cmd), "run", cmd);
+  for (const cmd of ["npm install", "npm ci", "pnpm add zod", "pip install requests", "brew install jq", "cargo build"]) assert.equal(commandKind(cmd), "install", cmd);
+  for (const cmd of ["ls", "node server.js", "npm run lint", "", undefined, "legit --flag"]) assert.equal(commandKind(cmd), "run", String(cmd));
+});
+
+test("fileKind goes by extension", () => {
+  assert.equal(fileKind("docs/README.md"), "docs");
+  assert.equal(fileKind("notes.TXT"), "docs");
+  assert.equal(fileKind("package.json"), "data");
+  assert.equal(fileKind("config/app.yaml"), "data");
+  for (const path of ["src/main.js", "Makefile", "", undefined, "a.b/c", "index.html", "styles.css", "query.sql"]) assert.equal(fileKind(path), "code", String(path));
+  for (const path of ["shot.png", "photo.JPEG", "paper.pdf"]) assert.equal(fileKind(path), "docs", path + ": looked at, not read as code");
+  for (const path of [".env", ".gitignore", "server.log", "app.conf", "rows.tsv"]) assert.equal(fileKind(path), "data", path);
+});

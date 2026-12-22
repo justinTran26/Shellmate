@@ -1,0 +1,292 @@
+/** All user-facing wording for states and events, in one place. No DOM. */
+import { TOOL_VARIANTS, VARIANTS } from "./direct.js";
+import { ASK_TOOLS, commandKind, isTestRun, toolFamily } from "./rules.js";
+
+/**
+ * What the pet is doing, per tool family (see toolFamily in rules.js). This is
+ * the caption; a log line adds what it is doing it to ("Reading src/cart.js").
+ */
+export const VERBS = Object.freeze({
+  Read: "Reading", Edit: "Editing", Write: "Writing", Bash: "Running",
+  Grep: "Searching for", Glob: "Looking for files", WebSearch: "Searching the web", WebFetch: "Fetching",
+  Agent: "Calling a helper", Todo: "Updating its to-do list", Mcp: "Using a connector",
+});
+
+/** Shell commands are named for what they are for (see commandKind in rules.js). */
+const COMMAND_VERBS = Object.freeze({ run: VERBS.Bash, test: "Running the tests", git: "Using git", install: "Installing packages" });
+
+/** Tools with no pose of their own that still deserve plain words. Anything else is "Using <its name>". */
+const OTHER_VERBS = Object.freeze({
+  Skill: "Using a skill", SubagentHandback: "Handing its report back", SendUserFile: "Sending you a file",
+  EnterPlanMode: "Starting a plan", EnterWorktree: "Setting up a workspace", ExitWorktree: "Leaving its workspace",
+});
+
+/** Phrases that read on into what they act on ("Reading a.js"); the rest take a colon ("Using git: git status"). */
+const RUNS_ON = Object.freeze(["Reading", "Editing", "Writing", "Running", "Searching for", "Fetching"]);
+
+/** What the pet wants when it stops to ask. */
+const ASKS = Object.freeze({ AskUserQuestion: "Asked you a question", ExitPlanMode: "Has a plan for you to approve" });
+
+/** What a permission request is for, per tool family: "Wants your OK to ...". */
+const PERMISSIONS = Object.freeze({
+  Bash: "run a command", Edit: "edit a file", Write: "write a file", Read: "read a file", Grep: "search your files", Glob: "look through your files",
+  WebFetch: "fetch a web page", WebSearch: "search the web", Agent: "call a helper", Mcp: "use a connector",
+});
+
+/**
+ * A tool's name as a person would say it. Connector tools are stored as
+ * "mcp__server__do_a_thing"; that becomes "server: do a thing", or just
+ * "do a thing" when the server part is a generated id.
+ */
+export function toolName(tool) {
+  const name = String(tool || "tool");
+  if (!name.startsWith("mcp__")) return name;
+  const [, server = "", ...rest] = name.split("__");
+  const action = rest.join(" ").replace(/_/g, " ").trim();
+  const from = /^[0-9a-f-]{16,}$/i.test(server) ? "" : server.replace(/[_-]+/g, " ").trim();
+  return [from, action].filter(Boolean).join(": ") || "connector";
+}
+
+export const STATE_LABELS = Object.freeze({
+  egg: "Waiting to hatch", party: "Party!", sick: "Feeling sick", dizzy: "Dizzy", sad: "Oops",
+  waiting: "Waiting for you", working: "Working", talking: "Talking", idle: "Thinking", asleep: "Asleep",
+});
+
+export const STATE_DETAILS = Object.freeze({
+  sick: "An API error ended the turn", dizzy: "Going in circles: same call, same answer", sad: "That one failed",
+  waiting: "Needs your go-ahead", party: "Something went right", asleep: "Finished its turn",
+});
+
+/** What a particular version of a state means, in words. Falls back to STATE_DETAILS. */
+export const VARIANT_DETAILS = Object.freeze({
+  calm: "Working out the next step", pondering: "Taking in your prompt", restless: "Thinking hard about this one",
+  aside: "A quick word on what it is doing", explain: "Explaining what it found", report: "Reporting back to you",
+  wave: "Still waiting for you", impatient: "Really needs you now",
+  wince: "That one failed", crushed: "The tests failed", raincloud: "Several failures in a row",
+  spinning: "Still going in circles",
+  fever: "Another API error",
+  cheer: "The tests passed", encore: "The tests passed again", victory: "Session finished cleanly",
+  deep: "Fast asleep", night: "Session over",
+});
+
+const PREVIEW_NAMES = Object.freeze({
+  egg: "Egg", idle: "Thinking", talking: "Talking", waiting: "Waiting", sad: "Oops",
+  dizzy: "Dizzy", sick: "Sick", party: "Party", asleep: "Asleep",
+});
+
+const PREVIEW_TOOLS = Object.freeze({ Todo: "To-do list", Mcp: "Connector" });
+
+/**
+ * Poses offered by the Preview menu: [value, label]. A value is
+ * "state:tool:variant", with an empty tool for everything but working.
+ */
+export const PREVIEWS = Object.freeze([
+  ...["egg", "idle", "talking"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
+  ...Object.entries(TOOL_VARIANTS).flatMap(([tool, variants]) => variants.map(v => [`working:${tool}:${v}`, `${PREVIEW_TOOLS[tool] || tool}: ${v}`])),
+  ["working:Other:busy", "Other tool: busy"],
+  ...["waiting", "sad", "dizzy", "sick", "party", "asleep"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
+]);
+
+/** The longest "what it is working on" text, in characters: it has one line under the pet. */
+export const DETAIL_MAX = 56;
+
+const clip = (text, max = DETAIL_MAX) => text.length > max ? text.slice(0, max - 1).trimEnd() + "\u2026" : text;
+const oneLine = text => String(text || "").replace(/\s+/g, " ").trim();
+
+/** A file path cut down to its last two parts: enough to recognise it, and no home folder on show. */
+function shortPath(path) {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  const tail = parts.length > 2 ? "\u2026/" + parts.slice(-2).join("/") : path;
+  return tail.length > DETAIL_MAX ? "\u2026" + tail.slice(1 - DETAIL_MAX) : tail;
+}
+
+/** The first line of a shell command, without a leading "cd somewhere &&". More lines or a long line end in "...". */
+function shortCommand(command) {
+  const lines = String(command || "").split("\n").map(oneLine).filter(Boolean);
+  const first = (lines[0] || "").replace(/^cd\s+\S+\s*(?:&&|;)\s*(?=\S)/, "");
+  return lines.length > 1 ? clip(first, DETAIL_MAX - 2) + " \u2026" : clip(first);
+}
+
+/** A web address as site and page, without the query string (which can carry things not meant for the screen). */
+function shortUrl(url) {
+  const match = /^[a-z]+:\/\/([^/?#]+)([^?#]*)/i.exec(url);
+  return clip(match ? match[1].replace(/^www\./, "") + (match[2] === "/" ? "" : match[2]) : url);
+}
+
+/**
+ * What a tool call acts on, short enough for one line: a file's last two path
+ * parts, a command's first line, a search in quotes. With `full`, the whole of
+ * it on one line instead (for a tooltip).
+ */
+export function shortTarget(tool, target, full = false) {
+  const text = oneLine(target), family = toolFamily(tool);
+  if (!text || family === "Todo" || family === "Mcp") return "";
+  if (family === "Grep" || family === "WebSearch") return "\u201c" + (full ? text : clip(text, DETAIL_MAX - 2)) + "\u201d";
+  if (full) return text;
+  if (family === "Bash") return shortCommand(target);
+  if (family === "Read" || family === "Edit" || family === "Write") return shortPath(text);
+  if (family === "WebFetch") return shortUrl(text);
+  return clip(text);
+}
+
+/** A tool's own name as words: "EnterPlanMode" -> "enter plan mode". One-word names are left alone. */
+function spoken(tool) {
+  const words = String(tool).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().split(/\s+/);
+  return words.length > 1 ? words.join(" ").toLowerCase() : words[0];
+}
+
+/** What the pet is doing with a tool: the phrase, and what it is doing it to. */
+function doing(tool, target, full = false, kind = "") {
+  const family = toolFamily(tool);
+  if (!tool) return { label: STATE_LABELS.working, detail: "" };
+  if (family === "Mcp") return { label: VERBS.Mcp, detail: String(tool).startsWith("mcp__") ? toolName(tool) : "" };
+  const label = family === "Bash" ? COMMAND_VERBS[tool !== "Bash" ? "run" : COMMAND_VERBS[kind] ? kind : commandKind(target)]
+    : VERBS[family] || OTHER_VERBS[tool] || "Using " + spoken(tool);
+  return { label, detail: shortTarget(tool, target, full) };
+}
+
+/** The same as one line, for the log: "Reading src/cart.js", "Using git: git status", "Using github: create issue". */
+function doingLine(tool, target, full = false, kind = "") {
+  const { label, detail } = doing(tool, target, full, kind);
+  if (!detail) return label;
+  if (toolFamily(tool) === "Mcp") return "Using " + detail;
+  return label + (RUNS_ON.includes(label) ? " " : ": ") + detail;
+}
+
+const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1);
+const permission = tool => "your OK to " + (PERMISSIONS[toolFamily(tool)] || "use a tool");
+
+/**
+ * Two lines for under the screen: what the pet is doing (`label`), and to what
+ * (`detail`, kept short enough for one line). `full` is the detail before it
+ * was shortened, for a tooltip; it is empty when nothing was cut.
+ */
+export function caption(view) {
+  if (view.state === "working") {
+    // The pose on screen says what kind of command it is (so a previewed pose is named for itself); failing that, the call's own kind.
+    const kind = view.act && COMMAND_VERBS[view.act.variant] ? view.act.variant : view.kind;
+    const { label, detail } = doing(view.tool, view.target, false, kind);
+    const whole = shortTarget(view.tool, view.target, true);
+    // Calls made at once: the newest is shown, and the rest are counted.
+    const more = view.others > 0 ? "+" + view.others + " more at once" : "";
+    const withMore = text => text && more ? text + " (" + more + ")" : text || more;
+    return { label, detail: withMore(detail), full: whole === detail ? "" : withMore(whole) };
+  }
+  const variant = view.act && view.act.variant;
+  const facts = view.facts || {};
+  if (view.state === "waiting" && variant === "notice") {
+    if (ASKS[view.tool]) return { label: STATE_LABELS.waiting, detail: ASKS[view.tool], full: "" };
+    if (view.asking && view.asking.tool) {
+      const what = shortTarget(view.asking.tool, view.asking.target, true);
+      return { label: STATE_LABELS.waiting, detail: "Wants " + permission(view.asking.tool), full: what ? "Wants " + permission(view.asking.tool) + ": " + what : "" };
+    }
+  }
+  // Live only: the turn is over and it has not dozed off yet.
+  if (view.state === "idle" && facts.resting) return { label: "Your turn", detail: STATE_DETAILS.asleep, full: "" };
+  if (view.state === "sick" && facts.sickCause === "rate_limit") {
+    return { label: STATE_LABELS.sick, detail: variant === "fever" ? "Hit the rate limit again" : "Hit a rate limit, so the turn stopped", full: "" };
+  }
+  return { label: STATE_LABELS[view.state] || "", detail: VARIANT_DETAILS[variant] || STATE_DETAILS[view.state] || "", full: "" };
+}
+
+/** The caption in one short line, for a small screen. There, a pet who waits for you has a flag that says so. */
+export function shortCaption(view) {
+  const { label, detail } = caption(view);
+  return view.state === "waiting" && detail ? detail : detail ? label + " · " + detail : label;
+}
+
+/**
+ * One log line for an event, or null for events not worth a line: things said
+ * mid-turn, and calls that simply worked (their start already has a line).
+ * Paths and commands are shortened to fit; `{ full: true }` gives the whole
+ * line instead (for a tooltip).
+ */
+export function describeEvent(e, { full = false } = {}) {
+  switch (e.type) {
+    case "session_start": return "Session started";
+    case "assistant_text": return e.final ? "Reported back to you" : null;
+    case "prompt":
+      if (e.from === "agent") return "Another agent sent instructions";
+      return e.command ? "You ran a slash command" : e.queued ? "You sent a message mid-turn" : "You sent a prompt";
+    case "tool_start": return ASKS[e.tool] || doingLine(e.tool || "a tool", e.target, full, e.kind);
+    case "tool_end": {
+      if (ASK_TOOLS.includes(e.tool)) return "You answered";
+      if (e.rejected) return "You said no to that";
+      const tests = isTestRun(e.tool, e.target, e.kind);
+      if (e.cancelled) return "Cut short: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind));
+      if (e.ok === false) return tests ? "The tests failed" : "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind));
+      return tests ? "The tests passed" : null;
+    }
+    case "waiting": return e.done ? null : e.tool ? "Asked " + permission(e.tool) : "Asked for your go-ahead";
+    case "compact": return "Context compacted to make room";
+    case "turn_end": return e.interrupted ? "You stopped it" : "Finished its turn";
+    case "error": return e.reason === "rate_limit" ? "Hit a rate limit" : "An API error stopped the turn";
+    case "session_end": return "Session ended";
+    default: return null;
+  }
+}
+
+/* ---- live mode ---- */
+
+/** What the session panel says while a running session is being followed. */
+export const LIVE = Object.freeze({
+  connecting: "Connecting to Shellmate's server\u2026",
+  noServer: "Live mode needs Shellmate's own server. Run npm start in the project folder and open the address it prints. Trying again\u2026",
+  needsLink: "Live mode needs the full link that npm start printed, the one with #key= in it. It is new each time the server starts: open the latest one.",
+  lost: "Lost the connection to Shellmate's server. Trying again\u2026",
+  notInstalled: "Listening, but Claude Code has not been told to post to Shellmate yet. In the project folder, run: npm run live:install",
+  demo: "A demo with made-up sessions. Click a pet to open him. The buttons work, but nothing leaves this page.",
+  noWindow: "This browser would not open a window for the pets. Allow pop-ups for this page and try again.",
+  quiet: "Listening. Nothing yet: send a prompt in Claude Code and your pet wakes up.",
+  following: (count, all) => "Following " + (count > 1 ? count + " Claude Code sessions as they run." : "a Claude Code session as it runs.") + (all ? " Click a pet to open him." : ""),
+});
+
+/** The button that leads back to the dashboard, with how many of the others are waiting for you. */
+export const dashboardLabel = waiting => "Dashboard" + (waiting ? " · " + waiting + (waiting > 1 ? " need you" : " needs you") : "");
+
+/** The buttons under a question the pet is passing on. */
+export const ASK_BUTTONS = Object.freeze({ allow: "Allow once", deny: "Deny", send: "Send answer", pass: "Answer in Claude Code" });
+
+/** What a pending request is, in a line: "Wants your OK to run a command", "Asked you a question"; and in which project, if given. */
+export function askTitle(ask, project = "") {
+  return (ask.kind === "question" ? ASKS.AskUserQuestion : "Wants " + permission(ask.tool)) + (project ? " in " + project : "");
+}
+
+/** The small print under the buttons: what cannot be judged from here, and when Claude Code takes the question back. */
+export function askNote(ask, secondsLeft) {
+  const parts = [];
+  if (ask.kind === "permission" && !ask.complete) parts.push("This is too long to show in full, so it can only be allowed in Claude Code.");
+  parts.push(secondsLeft > 0 ? "Claude Code asks you itself in " + secondsLeft + " s." : "Claude Code is asking you itself now.");
+  return parts.join(" ");
+}
+
+/** What the "answer here" switch does, for the hint under it. `seconds` is how long a question is held; 0 when the server has it turned off. */
+export function answerHint(seconds) {
+  if (!(seconds > 0)) return "Turned off on this server (SHELLMATE_ANSWER_SECONDS=0). The pet shows that Claude Code is waiting; you answer there.";
+  return "Off, the pet only shows that Claude Code is waiting for you. On, a prompt is held for up to " + seconds +
+    " seconds for your click; after that, or if this page is closed, Claude Code asks as it always does. Nothing is ever approved for you.";
+}
+
+/* ---- the plugin ---- */
+
+/** What the plugin says (hooks/register.tsx). The answers are buttons under the question. */
+export const PLUGIN = Object.freeze({
+  command: "Bring your pet into this session, or say when to ask",
+  question: "Want a Shellmate for this session?",
+  answers: Object.freeze({ yes: "Yes, this time", always: "Always", no: "Not this time", never: "Never ask" }),
+  nobody: "No pet here yet.",
+  here: (name, always) => name + " is here." + (always ? " He will come along to every session." : ""),
+  left: "Your Shellmate has left this session. /shellmate brings him back.",
+  willAsk: "Shellmate will ask at the start of each session.",
+  willNotAsk: "Shellmate will not ask again. /shellmate still brings him in.",
+  noRoom: "There is no room for the pet here yet. He is waiting to be opened.",
+  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate hide, new look, always, ask or never.`,
+  fullness: "Context window used", newLook: "New look", hide: "Hide",
+});
+
+/** 83000 -> "1:23"; 3725000 -> "1:02:05" */
+export function formatClock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), two = n => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? h + ":" + two(m) + ":" + two(s % 60) : m + ":" + two(s % 60);
+}

@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EVENT_TYPES } from "../src/events.js";
+import { DETAIL_MAX, PREVIEWS, STATE_LABELS, caption, describeEvent, formatClock, shortTarget, toolName } from "../src/labels.js";
+import { STATES } from "../src/pet.js";
+
+test("every state has a label, and every preview is a real state", () => {
+  for (const state of STATES) assert.ok(STATE_LABELS[state], state);
+  for (const [value, name] of PREVIEWS) {
+    assert.ok(STATES.includes(value.split(":")[0]), value);
+    assert.ok(name);
+  }
+  assert.deepEqual([...new Set(PREVIEWS.map(p => p[0].split(":")[0]))].sort(), [...STATES].sort(), "every state can be previewed");
+});
+
+const cap = view => { const { label, detail } = caption(view); return { label, detail }; };
+
+test("caption says what the pet is doing", () => {
+  assert.deepEqual(cap({ state: "working", tool: "Bash", target: "ls -la" }), { label: "Running", detail: "ls -la" });
+  assert.deepEqual(cap({ state: "working", tool: "Bash", target: "npm test" }), { label: "Running the tests", detail: "npm test" });
+  assert.deepEqual(cap({ state: "working", tool: "Bash", target: "git status" }), { label: "Using git", detail: "git status" });
+  assert.deepEqual(cap({ state: "working", tool: "Bash", target: "npm install" }), { label: "Installing packages", detail: "npm install" });
+  assert.deepEqual(cap({ state: "working", tool: "Grep", target: "applyDiscount" }), { label: "Searching for", detail: "\u201capplyDiscount\u201d" });
+  assert.deepEqual(cap({ state: "working", tool: "Agent", target: "check edge cases" }), { label: "Calling a helper", detail: "check edge cases" });
+  assert.deepEqual(cap({ state: "working", tool: "Mystery", target: "" }), { label: "Using Mystery", detail: "" });
+  assert.deepEqual(cap({ state: "working", tool: "EnterPlanMode", target: "" }), { label: "Starting a plan", detail: "" });
+  assert.deepEqual(cap({ state: "working", tool: "SomeNewTool_v2", target: "" }), { label: "Using some new tool v2", detail: "" }, "an unknown tool's name is at least put in words");
+  assert.deepEqual(cap({ state: "working", tool: "", target: "" }), { label: "Working", detail: "" });
+  assert.deepEqual(cap({ state: "working", tool: "NotebookEdit", target: "a.ipynb" }), { label: "Editing", detail: "a.ipynb" });
+  assert.deepEqual(cap({ state: "working", tool: "TodoWrite", target: "" }), { label: "Updating its to-do list", detail: "" });
+  assert.deepEqual(cap({ state: "working", tool: "mcp__github__create_issue", target: "x" }), { label: "Using a connector", detail: "github: create issue" });
+  assert.deepEqual(cap({ state: "working", tool: "Mcp", target: "" }), { label: "Using a connector", detail: "" }, "the previewed pose");
+  const asked = { state: "waiting", tool: "AskUserQuestion", act: { variant: "notice" } };
+  assert.equal(caption(asked).detail, "Asked you a question");
+  assert.equal(caption({ ...asked, act: { variant: "wave" } }).detail, "Still waiting for you");
+  assert.equal(caption({ state: "waiting", tool: "", act: { variant: "notice" } }).detail, "Needs your go-ahead");
+  assert.deepEqual(cap({ state: "idle" }), { label: "Thinking", detail: "" });
+  assert.equal(caption({ state: "dizzy" }).detail, "Going in circles: same call, same answer");
+  assert.equal(caption({ state: "asleep", act: { variant: "nap" } }).detail, "Finished its turn");
+});
+
+test("caption: what it is working on fits on one line, with the whole of it kept for a tooltip", () => {
+  const read = caption({ state: "working", tool: "Read", target: "/Users/someone/projects/shop/src/components/Cart.jsx" });
+  assert.deepEqual(read, { label: "Reading", detail: "\u2026/components/Cart.jsx", full: "/Users/someone/projects/shop/src/components/Cart.jsx" });
+  assert.equal(caption({ state: "working", tool: "Edit", target: "src/cart.js" }).full, "", "nothing was cut, so there is nothing more to show");
+  const script = caption({ state: "working", tool: "Bash", target: "cd /Users/someone/projects/shop && npm test 2>&1 | tail -5\necho done" });
+  assert.deepEqual([script.label, script.detail], ["Running the tests", "npm test 2>&1 | tail -5 \u2026"]);
+  const long = caption({ state: "working", tool: "Bash", target: "python3 scripts/convert.py --input " + "data/".repeat(30) + "in.csv" });
+  assert.ok(long.detail.length <= DETAIL_MAX && long.detail.endsWith("\u2026"), long.detail);
+  assert.ok(long.full.length > DETAIL_MAX);
+  assert.equal(caption({ state: "working", tool: "WebFetch", target: "https://www.example.com/docs/page?token=secret#top" }).detail, "example.com/docs/page");
+  assert.equal(shortTarget("Read", "a/" + "very-long-directory-name/".repeat(4) + "x".repeat(80) + ".js").length, DETAIL_MAX);
+  for (const tool of ["Read", "Bash", "Grep", "WebFetch", "Agent", "Mystery"]) assert.ok(shortTarget(tool, "word ".repeat(100)).length <= DETAIL_MAX, tool);
+  assert.equal(shortTarget("Read", ""), "");
+  assert.equal(shortTarget("Bash", undefined), "");
+});
+
+test("caption: a command is named for what the whole of it does, and a previewed pose for itself", () => {
+  const long = { state: "working", tool: "Bash", target: "cat > notes.md <<'EOF'" };
+  assert.equal(caption({ ...long, kind: "test" }).label, "Running the tests", "the call's own kind, where the target is only the command's start");
+  assert.equal(caption(long).label, "Running");
+  assert.equal(caption({ state: "working", tool: "Bash", target: "", kind: "test", act: { variant: "git" } }).label, "Using git", "a preview is not named after the call it interrupted");
+  assert.equal(caption({ state: "working", tool: "Read", target: "a.js", kind: "test", act: { variant: "code" } }).label, "Reading");
+  for (const [value] of PREVIEWS) {
+    const [state, tool, variant] = value.split(":");
+    const { label, detail } = caption({ state, tool, target: "", act: { variant, since: 0 }, kind: "", others: 0, asking: null });
+    assert.ok(label && !/undefined|null/.test(label + detail), value + ": " + label + " / " + detail);
+  }
+});
+
+test("caption: calls running at once are counted, and a permission request says what it is for", () => {
+  assert.equal(caption({ state: "working", tool: "Read", target: "a.js", others: 2 }).detail, "a.js (+2 more at once)");
+  assert.equal(caption({ state: "working", tool: "TodoWrite", target: "", others: 1 }).detail, "+1 more at once");
+  const asking = { state: "waiting", tool: "", asking: { tool: "Bash", target: "npm publish" }, act: { variant: "notice" } };
+  assert.deepEqual(caption(asking), { label: "Waiting for you", detail: "Wants your OK to run a command", full: "Wants your OK to run a command: npm publish" });
+  assert.equal(caption({ ...asking, asking: { tool: "mcp__mail__send", target: "" } }).detail, "Wants your OK to use a connector");
+  assert.equal(caption({ ...asking, asking: { tool: "Mystery", target: "" } }).detail, "Wants your OK to use a tool");
+  assert.equal(caption({ ...asking, act: { variant: "impatient" } }).detail, "Really needs you now");
+  assert.equal(caption({ state: "sick", facts: { sickCause: "rate_limit" }, act: { variant: "thermometer" } }).detail, "Hit a rate limit, so the turn stopped");
+  assert.equal(caption({ state: "sick", facts: { sickCause: "" }, act: { variant: "thermometer" } }).detail, "An API error ended the turn");
+});
+
+test("describeEvent covers every event type without throwing", () => {
+  for (const type of EVENT_TYPES) assert.doesNotThrow(() => describeEvent({ t: 0, type }));
+  assert.equal(describeEvent({ type: "tool_start", tool: "Read", target: "a.js" }), "Reading a.js");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Read", target: "/home/me/work/app/src/a.js" }), "Reading \u2026/src/a.js");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Read", target: "/home/me/work/app/src/a.js" }, { full: true }), "Reading /home/me/work/app/src/a.js");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Bash", target: "npm test" }), "Running the tests: npm test");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Bash", target: "ls" }), "Running ls");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Glob", target: "**/*.js" }), "Looking for files: **/*.js");
+  assert.equal(describeEvent({ type: "tool_start", tool: "WebSearch", target: "rounding in js" }), "Searching the web: \u201crounding in js\u201d");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Task", target: "check edge cases" }), "Calling a helper: check edge cases");
+  assert.equal(describeEvent({ type: "tool_start", tool: "SendMessage", target: "" }), "Calling a helper");
+  assert.equal(describeEvent({ type: "tool_start", tool: "Mystery" }), "Using Mystery");
+  assert.equal(describeEvent({ type: "tool_start" }), "Using a tool");
+  assert.equal(describeEvent({ type: "tool_start", tool: "mcp__0123456789abcdef0123__list_files", target: "q" }), "Using list files");
+  assert.equal(describeEvent({ type: "tool_start", tool: "TodoWrite" }), "Updating its to-do list");
+  assert.equal(describeEvent({ type: "tool_start", tool: "ExitPlanMode" }), "Has a plan for you to approve");
+  assert.equal(describeEvent({ type: "tool_end", tool: "AskUserQuestion", ok: false }), "You answered");
+  assert.equal(toolName("mcp__"), "connector");
+  assert.equal(toolName(undefined), "tool");
+  assert.equal(describeEvent({ type: "assistant_text" }), null);
+  assert.equal(describeEvent({ type: "assistant_text", final: true }), "Reported back to you");
+});
+
+test("describeEvent: a call that simply worked needs no second line; what went wrong, or was stopped, does", () => {
+  assert.equal(describeEvent({ type: "tool_end", tool: "Read", target: "a.js", ok: true }), null);
+  assert.equal(describeEvent({ type: "tool_end" }), null);
+  assert.equal(describeEvent({ type: "tool_end", tool: "Bash", target: "ls", ok: false }), "Failed: running ls");
+  assert.equal(describeEvent({ type: "tool_end", tool: "Edit", target: "/a/b/c/d.js", ok: false }), "Failed: editing \u2026/c/d.js");
+  assert.equal(describeEvent({ type: "tool_end", tool: "mcp__claude-in-chrome__navigate", target: "q", ok: false }), "Failed: using claude in chrome: navigate");
+  assert.equal(describeEvent({ type: "tool_end", ok: false }), "Failed: using a tool");
+  assert.equal(describeEvent({ type: "tool_end", tool: "Bash", target: "npm test", ok: true }), "The tests passed");
+  assert.equal(describeEvent({ type: "tool_end", tool: "Bash", target: "npm test", ok: false }), "The tests failed");
+  assert.equal(describeEvent({ type: "tool_end", tool: "Bash", target: "rm -rf x", ok: false, rejected: true }), "You said no to that");
+  assert.equal(describeEvent({ type: "tool_end", tool: "Read", target: "a.js", cancelled: true }), "Cut short: reading a.js");
+});
+
+test("describeEvent: who did what", () => {
+  assert.equal(describeEvent({ type: "prompt" }), "You sent a prompt");
+  assert.equal(describeEvent({ type: "prompt", queued: true }), "You sent a message mid-turn");
+  assert.equal(describeEvent({ type: "prompt", command: true }), "You ran a slash command");
+  assert.equal(describeEvent({ type: "prompt", from: "agent" }), "Another agent sent instructions");
+  assert.equal(describeEvent({ type: "turn_end" }), "Finished its turn");
+  assert.equal(describeEvent({ type: "turn_end", interrupted: true }), "You stopped it");
+  assert.equal(describeEvent({ type: "waiting" }), "Asked for your go-ahead");
+  assert.equal(describeEvent({ type: "waiting", tool: "Write", target: "a.js" }), "Asked your OK to write a file");
+  assert.equal(describeEvent({ type: "error" }), "An API error stopped the turn");
+  assert.equal(describeEvent({ type: "error", reason: "rate_limit" }), "Hit a rate limit");
+});
+
+test("no wording leaks a raw identifier, and every line is one line", () => {
+  const tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "WebSearch", "WebFetch", "Agent", "Task", "TodoWrite", "NotebookEdit", "ToolSearch",
+    "SubagentHandback", "SendUserFile", "Skill", "mcp__a1b2c3d4-e5f6-7890-abcd-ef0123456789__batch", "mcp__claude_in_chrome__read_page"];
+  for (const tool of tools) {
+    for (const e of [{ type: "tool_start", tool, target: "line one\nline two" }, { type: "tool_end", tool, target: "x", ok: false }, { type: "waiting", tool }]) {
+      const line = describeEvent(e);
+      assert.ok(!/mcp__|[a-z][A-Z]|_|\n|[0-9a-f]{8}-/.test(line), tool + ": " + line);
+    }
+    const { label, detail } = caption({ state: "working", tool, target: "a\nb" });
+    assert.ok(!/mcp__|[a-z][A-Z]|_|\n|[0-9a-f]{8}-/.test(label + detail), tool + ": " + label + " / " + detail);
+  }
+});
+
+test("formatClock", () => {
+  assert.equal(formatClock(0), "0:00");
+  assert.equal(formatClock(59999), "0:59");
+  assert.equal(formatClock(83000), "1:23");
+  assert.equal(formatClock(3599000), "59:59");
+  assert.equal(formatClock(3600000), "1:00:00");
+  assert.equal(formatClock(3725000), "1:02:05");
+  assert.equal(formatClock(-5), "0:00");
+});
