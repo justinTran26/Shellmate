@@ -60,6 +60,9 @@ export const STATE_DETAILS = Object.freeze({
 /** For a mate who has just come, before anything has happened. */
 export const NEWCOMER = Object.freeze({ label: "Ready", detail: "Waiting for your next prompt" });
 
+/** In the plugin, a turn that ended a while ago: what you want to know from another chat is that it is done, not that he sleeps. */
+export const DONE = "Done";
+
 /** What a particular version of a state means, in words. Falls back to STATE_DETAILS. */
 export const VARIANT_DETAILS = Object.freeze({
   calm: "Working out the next step", pondering: "Taking in your prompt", restless: "Thinking hard about this one",
@@ -274,25 +277,24 @@ export function answerHint(seconds) {
 
 /** What the plugin says (hooks/register.tsx). The answers are buttons under the question. */
 export const PLUGIN = Object.freeze({
-  command: "Design a Shellmate for this session, or say when to ask",
-  question: "Want a Shellmate for this session?",
-  pitch: "Design one, and he acts out what Claude is doing.",
-  pick: "Bring in a mate you made, or design a new one.",
+  command: "Bring your Shellmate into this chat, or design a new one",
+  question: "Want a Shellmate?",
+  pitch: "Design one, and he will act out what Claude is doing in each chat.",
+  swapping: "Who should be here?",
   bring: name => "Bring " + name, designFirst: "Design your Shellmate", designNew: "Design a new one",
-  notNow: "Not this time", neverAsk: "Never ask", keep: name => "Keep " + name,
+  notNow: "Not now", neverAsk: "Never", keep: name => "Keep " + name, more: count => "+" + count + " more",
   designing: "Design your Shellmate", editing: name => "Change " + name,
-  name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", cancel: "Cancel", hatch: "Hatch", save: "Save",
+  name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", hatch: "Hatch", save: "Save",
   preview: "What your Shellmate looks like so far", egg: "An egg, waiting",
-  menu: name => name + ": show or hide what you can do", edit: "Change his look", swap: "Someone else",
-  every: "Bring him every time", ask: "Ask me each time", hide: "Send him home", fullness: "Context window used",
-  more: count => "+" + count + " more",
-  left: "Your Shellmate has gone home. /shellmate brings him back.",
-  willAsk: "Shellmate will ask at the start of each session.",
-  willNotAsk: "Shellmate will not ask again. /shellmate still brings a mate in.",
-  willCome: "Each project's Shellmate now comes by himself. In a project without one, you are asked.",
+  menu: name => name + ": show or hide what you can do", edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
+  needsYou: "Needs you",
+  goTo: (where, label) => `${where}. ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.",
+  left: name => name + " has left this chat. /shellmate brings him back, and /shellmate off turns Shellmate off everywhere.",
+  on: "Shellmate is on: your mate comes to every chat by himself.",
+  off: "Shellmate is off in every chat. Type /shellmate whenever you want him back.",
   look: "Look above the message box.",
   desktopOnly: "Shellmates live in the Claude desktop app. This session is not open there.",
-  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, always, ask or never.`,
+  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, on or off.`,
 });
 
 /** 83000 -> "1:23"; 3725000 -> "1:02:05" */

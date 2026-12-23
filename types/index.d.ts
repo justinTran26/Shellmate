@@ -19,22 +19,25 @@ export type Pose = {
 
 export type Look = { name: string; guy: string; color: string; eyes: string; hat: string }
 
-/** A mate you designed. `home` stands for the project he was last in. */
-export type Mate = { id: string; home: string; look: Look }
+/** A mate you designed. `homes` stand for the projects he comes to by himself. */
+export type Mate = { id: string; homes: string[]; look: Look }
 
-/** This session's mate, and what he is doing: nothing until there is one. */
+/** This session's mate, and what he is doing: nothing until there is one, and while the chat rests. */
 export type Shown = { scene: Scene; look: Look } | null
 
-/** Another session's mate, as that session last described him. */
-export type Card = { id: string; mate: string; look: Look; project: string; since: number; at: number; scene: Pose }
+/** Another session's mate, as that session last described him. `title` is what the chat is called, `link` the app's id for it; either can be "". `quiet` is when it was last busy, 0 while it is. */
+export type Card = { id: string; mate: string; look: Look; project: string; title: string; link: string; since: number; quiet: number; at: number; scene: Pose }
 
 /** What is above the message box. */
 export type View =
   | { mode: 'off' }
-  /** Who shall it be? `isSwap`: there is somebody already, and you asked for another. */
-  | { mode: 'invite'; mates: Mate[]; isSwap: boolean }
+  /** Would you like one? Asked only while you have none. */
+  | { mode: 'invite' }
+  /** Who shall take over from the one who is here? `isAll`: every mate, and not just the latest few. */
+  | { mode: 'swap'; mates: Mate[]; isAll: boolean }
   /** The designer. `id` is the mate being changed, or "" for a new one; `part` is the row of choices that is open. */
-  | { mode: 'design'; id: string; look: Look; part: string; hasMate: boolean }
+  | { mode: 'design'; id: string; look: Look; part: string }
+  /** `isOpen`: his menu. */
   | { mode: 'mate'; isOpen: boolean }
 
 /** Whether you wanted a mate in this session: "" until you have said, "no", or the id of the one you chose. */
@@ -44,7 +47,7 @@ declare module 'claude-code' {
   interface PluginState {
     shellmate: {
       shown: Shaped<Shown>
-      others: Shaped<{ shown: Card[]; more: number }>
+      others: Shaped<Card[]>
       view: Shaped<View>
       choice: Shaped<Choice>
     }

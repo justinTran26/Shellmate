@@ -22,21 +22,24 @@ machine: no account, no AI calls, nothing sent off it.
 
 ## The plugin
 
-At the start of a session in the Claude desktop app, a row above the message box
-asks **Want a Shellmate for this session?** Press **Design your Shellmate** and
-the designer opens right there: pick a guy, a colour, eyes and a hat, give him a
-name, and press **Hatch**. From then on he stands above the message box and acts
-out what Claude is doing as it happens, with a line beside him in plain words,
-and turns to you when Claude needs your OK. There is no side pane, no server to
-start and no link to open.
+The first time, a row above the message box asks **Want a Shellmate?** Press
+**Design your Shellmate** and the designer opens right there: pick a guy, a
+colour, eyes and a hat, give him a name, and press **Hatch**. From then on he
+stands above the message box and acts out what Claude is doing as it happens,
+with a line beside him in plain words, and turns to you when Claude needs your
+OK. There is no side pane, no server to start and no link to open.
 
-**Every session's mate is there at once.** Next to your own stand the mates of
-the other sessions you have running, each with the project he works in and what
-he is doing. One who needs you says so in another colour, so you see it from
-whichever session you are in.
+After that there is nothing to manage:
 
-The next session offers the mates you made, or a new one. Nobody is ever made up
-for you.
+- **He comes by himself**, to every chat you open. A project keeps the mate it
+  had last.
+- **You see the other chats that matter**, each with its name and what it is
+  doing: those that need you first, then those at work, then those that finished
+  last. There are never more than four, however many chats you have. Click a
+  chat's name to go there.
+- **Quiet chats tidy themselves away.** When nothing has happened in a chat for
+  15 minutes its mate goes, there and beside the others. Use the chat again and
+  he is back.
 
 To install it in the Claude desktop app, click **+** next to the message box,
 then **Plugins**, then **Add marketplace**. Enter `justinTran26/Shellmate`, and
@@ -54,26 +57,22 @@ claude plugin install shellmate@shellmate
 ```
 
 New sessions have it from then on. Click your mate's name to change his look,
-bring in someone else, or send him home. `/shellmate` does the same, and takes a
-word after it:
+swap him for another, or send him home. If you would rather type:
 
 | Command | What it does |
 |---|---|
-| `/shellmate` | Bring a mate into this session, or open the menu of the one who is here |
+| `/shellmate` | Bring your mate back into this chat, or open his menu |
 | `/shellmate design` | Design a new one |
-| `/shellmate hide` | Send him home |
-| `/shellmate always` | Let each project's own mate come by himself; you are asked where there is none |
-| `/shellmate ask` | Ask at the start of each session (how it starts out) |
-| `/shellmate never` | Do not ask |
+| `/shellmate hide` | Send him home from this chat |
+| `/shellmate off` | Turn Shellmate off in every chat |
+| `/shellmate on` | Turn it on again |
 
 What to know:
 
 - It is for the Claude desktop app. A terminal cannot show his picture, and
   Shellmate does not offer itself there.
-- At most six other mates are shown, and the rest are counted. Whoever needs you
-  is always among the six.
-- Clicking another session's mate does not take you to that session. A plugin
-  has no way to do that yet.
+- A chat that waits for your OK does not go quiet: its mate stays until you
+  have answered.
 - A mate whose session was closed without a word is gone from the others within
   a minute.
 - The plugin and the browser page do not share pets yet: the one you built on

@@ -10,7 +10,9 @@ export const BAND = {
 } as const
 export const START = { cwd: '/work/shop', surface: 'desktop', isInteractive: true } as const
 export const LOOK = { name: 'Bo', guy: 'dino', color: 'coral', eyes: 'big', hat: 'cap' }
-export const BO = { id: 'bo', home: '', look: LOOK }
+export const BO = { id: 'bo', homes: [] as string[], look: LOOK }
+/** The app's own ids for two chats. */
+export const HERE = 'local_here', THERE = 'local_there'
 const DOING = { state: 'working', tool: 'Bash', variant: 'test', settled: false, hatching: false, babies: 0, mood: 1, energy: 1, label: 'Running the tests', needsYou: false }
 /** A mate in another session, as that session describes him. */
 export const card = (name: string, more = {}, doing = {}) =>
@@ -18,7 +20,7 @@ export const card = (name: string, more = {}, doing = {}) =>
 
 /** `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
 export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown> } = {}) {
-  const seen = { panes: 0, asked: 0 }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+  const seen = { panes: 0, asked: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
   on('store.set', (_, e) => {
@@ -35,6 +37,10 @@ export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surface
   on('session.root', () => ({ value: '/work/shop' }))
   on('session.id', () => ({ value: 'me' }))
   on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000 } } }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' } }))
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? HERE : undefined }))
+  on('process.run', (_, e) => { seen.ran.push(e.argv); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
+  on('ui.toast', (_, e) => { seen.said.push(String(e.text)); return { value: undefined } as never })
   on('ui.open', () => { seen.panes += 1; return { value: { isPlaced: true } } })
   on('tool.call', (_, e) => { if (e.tool === 'AskUserQuestion') seen.asked += 1; return { result: { stdout: 'fine', stderr: '' } } })
 

@@ -23,7 +23,7 @@ describe('the first time', () => {
     expect(await ui.find({ type: 'Text', text: /Mochi/ })).toBeDefined()
     expect(kept['mates']).toMatchObject([{ look: { name: 'Mochi', guy: 'cat', hat: 'cowboy' } }])
     expect(kept['out:me']).toMatchObject({ project: 'shop', scene: { state: 'idle' } })   // hatched, not an egg
-    expect(seen).toEqual({ panes: 0, asked: 0 })
+    expect(seen).toMatchObject({ panes: 0, asked: 0 })
     await ui.unmount()
   })
 
@@ -36,6 +36,23 @@ describe('the first time', () => {
     await ui.input({ key: 'name', text: 'Mochi', kind: 'change' })
     await ui.press({ key: 'random' })
     expect((await ui.find({ key: 'name' }))?.props).toMatchObject({ value: 'Mochi' })
+    await ui.unmount()
+  })
+
+  test('the question steps aside when you go on working, and is not taken for a no', async ($, on) => {
+    const { clock, kept } = engine(on)
+    on('classic.UserPromptSubmit', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'hello' })
+    expect(await ui.find({ key: 'design' })).toBeDefined()   // you may only just have seen it
+    await $.classic.UserPromptSubmit({ prompt: 'and another thing' })
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    expect(kept['when']).toBeUndefined()
+    await $.session.start(START)
+    await clock.settle()
+    expect(await ui.find({ key: 'design' })).toBeDefined()
     await ui.unmount()
   })
 

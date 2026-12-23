@@ -110,16 +110,18 @@ tests passed).
 ### 2.4 The plugin
 
 The direction: you connect a pet to a session, he pops up on screen while you
-work, and you can see all of them at once. Three rules came out of trying the
-first version:
+work, and you can see the others too. Four rules came out of trying the first
+versions:
 
 - **You design him.** Nobody is made up for you. The first thing the plugin
   offers is the designer.
 - **No side pane.** A plugin can ask for a pane's small form, but the app may
   seat it at full size beside the chat, and one mate is not worth that.
   Everything is in the band above the message box.
-- **All of them at once.** The band shows this session's mate and those of the
-  other sessions that are running.
+- **Nothing to manage.** With a thousand chats open you see the few that matter:
+  those that need you, then those at work, then those that finished last. Your
+  mate comes by himself, goes when a chat has been quiet for 15 minutes, and is
+  back when you use it. A new idea that needs tidying up after is not worth it.
 
 How it is built:
 
@@ -136,10 +138,9 @@ How it is built:
 
 Next, in this order:
 
-1. Going to another session by clicking its mate, if plugins get a way to.
-2. One set of pets: the page's builder and the plugin share looks.
-3. A picture in the terminal, which draws cells of colour and not SVG.
-4. Publishing, so that others can install it with one line.
+1. One set of pets: the page's builder and the plugin share looks.
+2. A picture in the terminal, which draws cells of colour and not SVG.
+3. Publishing, so that others can install it with one line.
 
 ## 3. Data sources
 

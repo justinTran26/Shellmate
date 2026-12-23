@@ -5,7 +5,7 @@
  * picture or the words do, so he is redrawn no more often than that.
  * No DOM, and nothing of Claude Code's: hooks/register.tsx feeds it.
  */
-import { NEWCOMER, caption } from "./labels.js";
+import { DONE, NEWCOMER, caption } from "./labels.js";
 import { HookMapper } from "./live.js";
 import { LivePlayer } from "./liveplayer.js";
 import { Stage } from "./stage.js";
@@ -24,6 +24,9 @@ export class PanelPet {
     this.window = 0;
     this.isNewcomer = false;   // he hatched between turns, and nothing has happened since
   }
+
+  /** A turn is going on. */
+  get isBusy() { return this.mapper.busy; }
 
   /** Back to an egg. What the session is in the middle of is still known. */
   lay() {
@@ -70,7 +73,7 @@ export class PanelPet {
       babies: view.babies, mood: stepped(view.stats.mood), energy: stepped(view.stats.energy), fullness: stepped(view.stats.fullness),
       label, detail, needsYou: snapshot.state === "waiting",
     };
-    if (!this.isNewcomer) return scene;
+    if (!this.isNewcomer) return view.state === "asleep" ? { ...scene, label: DONE } : scene;
     // No turn has ended for him: he stands there and is ready, and later on he nods off.
     return view.state === "idle" ? { ...scene, variant: "still", settled: true, ...NEWCOMER } : { ...scene, detail: NEWCOMER.detail };
   }

@@ -17,7 +17,7 @@ import type { ElementTable, EngineInterface, Register } from 'claude-code'
 import { NAME_MAX, PARTS, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
 import { PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
-import { BEAT_MS, STALE_MS, cardOf, crowd, draftFor, homeOf, isFresh, offers, readCard, readMates, withMate } from '../src/mates.js'
+import { BEAT_MS, REST_MS, ROOM, STALE_MS, cardOf, crowd, draftFor, homeOf, lineUp, linkTo, moveIn, offers, readCard, readMates } from '../src/mates.js'
 import { PanelPet } from '../src/panel.js'
 import { SCREEN } from '../src/render.js'
 import { animatedSvg, stillSvg, swatchSvg } from '../src/svg.js'
@@ -32,11 +32,12 @@ const CROWD_MS = 1000
 const SCALE = { mine: 1.5, other: 1, preview: 2 }
 /** Said to the drawing's element and not in the drawing, so that one drawing does for every size. */
 const sized = (scale: number) => ({ width: SCREEN.W * scale, height: SCREEN.H * scale })
-/** Mates offered by name. The latest seen come first. */
+/** Mates to swap with, offered by name before the rest are counted. The latest seen come first. */
 const OFFERS = 3
+/** Prompts sent past the question before it steps aside. Not an answer, so it is asked again another time. */
+const PATIENCE = 2
 
-/** Kept in the store: "ask" at the start of each session (the default), "always" bring the project's mate, or "never" ask. */
-type When = 'ask' | 'always' | 'never'
+/** Kept in the store: "never" when Shellmate is turned off, in every session at once; anything else is on. */
 const WHEN_KEY = 'when'
 const MATES_KEY = 'mates'
 /** One card for each running session, under its id. */
@@ -44,17 +45,22 @@ const CARD = 'out:'
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
 const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-2' })
-const others = atom({ plugin: 'shellmate', key: 'others' } as const, { shown: [] as Card[], more: 0 }, { shape: 'others-1' })
-const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-1' })
+const others = atom({ plugin: 'shellmate', key: 'others' } as const, [] as Card[], { shape: 'others-3' })
+const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-3' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
 
 // One session, one mate. All of this starts over when the plugin is reloaded.
 const pet = new PanelPet()
 let mate: Mate | null = null   // set once there is one in this session
 let since = 0                  // when he came
+let lastBusy = 0               // when something last happened here
+let isOff = false              // turned off, here or in another session
 let drawn = ''                 // what is on screen, to tell whether anything changed
 let told = { id: '', key: '', at: 0 }   // the card the other sessions see
 let greeted = false
+let passed = 0                 // prompts sent while the question was up
+let title = ''                 // what the app calls this chat
+let link = ''                  // the app's id for it, for the other sessions to open it by
 let isOver = false             // the session has ended: nothing more to tell the others
 let typed = ''                 // the name as it is being typed: kept out of the state, so that typing does not redraw the field
 
@@ -69,14 +75,14 @@ const project = async ($: EngineInterface) => projectName(await $.session.root()
 
 const loadMates = async ($: EngineInterface): Promise<Mate[]> => readMates(await $.store.get(MATES_KEY))
 
-/** Save a mate. Another session may be saving one at the same moment, so look again if the list has moved on. */
-async function saveMate($: EngineInterface, saved: Mate) {
+/** Change the list of mates. Another session may be doing the same at the same moment, so look again if it has moved on. */
+async function changeMates($: EngineInterface, change: (mates: Mate[]) => Mate[]) {
   for (let tries = 0; tries < 5; tries++) {
     const { value, version } = await $.store.get(MATES_KEY, { isVersioned: true })
-    const { isSet } = await $.store.set(MATES_KEY, withMate(readMates(value), saved), { ifVersion: version })
+    const { isSet } = await $.store.set(MATES_KEY, change(readMates(value)), { ifVersion: version })
     if (isSet) return
   }
-  $.ui.log('Shellmate could not save ' + saved.look.name)
+  $.ui.log('Shellmate could not save your mates')
 }
 
 /** The cards of every session, this one's too. Those left behind by a session that is long gone are cleared away. */
@@ -98,7 +104,7 @@ async function tell($: EngineInterface, scene: Scene) {
   if (!who || isOver) return
   const now = await $.clock.now(), id = await $.session.id()
   if (told.id && told.id !== id) await untell($)   // a cleared conversation goes on under another id
-  const card = cardOf({ mate: who.id, look: who.look, project: await project($), since, scene }, now)
+  const card = cardOf({ mate: who.id, look: who.look, project: await project($), title, link, since, quiet: isQuiet(scene) ? lastBusy : 0, scene }, now)
   const key = JSON.stringify({ ...card, at: 0 })
   if (told.id && now - told.at < (key === told.key ? BEAT_MS : CROWD_MS)) return
   if (mate !== who || isOver) return   // sent home, or the session ended, while this was being worked out
@@ -112,23 +118,40 @@ async function untell($: EngineInterface) {
   if (id) await $.store.delete(CARD + id)
 }
 
-/** See what the other sessions' mates are doing. */
+/** See what the other sessions' mates are doing, and whether anything was changed there that goes for all of them. */
 async function lookAround($: EngineInterface) {
+  isOff = (await $.store.get(WHEN_KEY)) === 'never'
+  if (isOff && (await read($, view)).mode === 'invite') await setView($, { mode: 'off' })
   if (!mate) return
-  const now = await $.clock.now(), next = crowd(await loadCards($, now), await $.session.id(), now)
-  const strip = (all: { shown: Card[]; more: number }) => JSON.stringify([all.more, all.shown.map(card => ({ ...card, at: 0 }))])
+  const { id } = mate, now = await $.clock.now(), saved = (await loadMates($)).find(one => one.id === id)
+  if (saved && mate?.id === id) mate = saved   // he may have been given another look
+  const next = (isOff ? [] : crowd(await loadCards($, now), await $.session.id(), now)) as Card[]
+  const strip = (all: Card[]) => JSON.stringify(all.map(card => ({ ...card, at: 0 })))
   if (strip(next) !== strip(await read($, others))) await update($, others, () => next)
 }
 
-/** Put what he is doing now on screen, if that is any different from what is there. */
+const isQuiet = (scene: Scene) => !pet.isBusy && !scene.needsYou
+
+/** Put what he is doing now on screen, if that is any different from what is there. In a chat nobody uses he goes, and he is back when it is used again. */
 async function refresh($: EngineInterface) {
   if (!mate) return
-  const now = { scene: pet.scene() as Scene, look: mate.look }, key = JSON.stringify(now)
+  const scene = pet.scene() as Scene, time = await $.clock.now()
+  if (!isQuiet(scene)) lastBusy = time
+  if (isOff || time - lastBusy >= REST_MS) {
+    if (!drawn) return
+    drawn = ''
+    await update($, shown, () => null)
+    await untell($)
+
+    return
+  }
+  if (!mate) return
+  const now = { scene, look: mate.look }, key = JSON.stringify(now)
   if (key !== drawn) {
     drawn = key
     await update($, shown, () => now)
   }
-  await tell($, now.scene)
+  await tell($, scene)
 }
 
 /** A job for the clock that never runs twice at once: the store can be slower than the clock. */
@@ -144,22 +167,41 @@ function alone(job: () => Promise<void>) {
 
 /* ---- who is here ---- */
 
-/** Bring a mate into this session, in place of whoever was here. This project is his home from now on. */
-async function bring($: EngineInterface, who: Mate) {
-  const isNew = mate?.id !== who.id
-  mate = { ...who, home: homeOf(await project($)) }
+/** A mate comes into this session, in place of whoever was here. `isNews`: he was not known in this project, or he looks different now. */
+async function bring($: EngineInterface, who: { id: string; look: Look }, isNews: boolean) {
+  const leaving = mate && mate.id !== who.id ? mate.id : '', isNew = mate?.id !== who.id, home = homeOf(await project($))
+  if (isNews) await changeMates($, mates => moveIn(mates, who, home, leaving))
+  mate = { id: who.id, look: who.look, homes: [home] }
+  lastBusy = await $.clock.now()
   if (isNew) {
-    since = await $.clock.now()
+    since = lastBusy
     pet.lay()
     pet.hatch()
+    const { context } = await $.session.usage()
+    pet.measure({ context: context.tokens, window: context.window })
   }
-  await saveMate($, mate)
-  await decide($, mate.id)
+  await decide($, who.id)
   await refresh($)
-  await setView($, { mode: 'mate', isOpen: false })
+  await showMates($)
   await lookAround($)
 }
 
+const showMates = ($: EngineInterface, isOpen = false) => setView($, { mode: 'mate', isOpen })
+
+async function turn($: EngineInterface, next: 'on' | 'off') {
+  isOff = next === 'off'
+  await $.store.set(WHEN_KEY, isOff ? 'never' : 'ask')
+  await refresh($)
+  await lookAround($)
+}
+
+/** You asked for him, so Shellmate is on, whatever it was. */
+async function summon($: EngineInterface, who: { id: string; look: Look }) {
+  if (isOff) await turn($, 'on')
+  await bring($, who, true)
+}
+
+/** Send him home from this chat, or turn the offer down. */
 async function sendHome($: EngineInterface) {
   mate = null
   drawn = ''
@@ -169,25 +211,20 @@ async function sendHome($: EngineInterface) {
   await untell($)
 }
 
-/** Who can come into this session: not the ones that are out in another. */
-async function free($: EngineInterface): Promise<Mate[]> {
-  const now = await $.clock.now(), out = (await loadCards($, now)).filter(card => isFresh(card, now)).map(card => card.mate)
-
-  return offers(await loadMates($), homeOf(await project($)), out)
-}
-
-const invite = async ($: EngineInterface) => setView($, { mode: 'invite', mates: (await free($)).slice(0, OFFERS), isSwap: mate !== null })
+/** Everybody else you have made. */
+const swap = async ($: EngineInterface) =>
+  setView($, { mode: 'swap', mates: (offers(await loadMates($), '') as Mate[]).filter(one => one.id !== mate?.id), isAll: false })
 
 /** Open the designer: for the mate who is here, or for a new one. */
 async function design($: EngineInterface, who: Mate | null) {
   typed = who ? who.look.name : ''
-  await setView($, { mode: 'design', id: who?.id ?? '', look: who?.look ?? (draftFor(await loadMates($)) as Look), part: 'guy', hasMate: mate !== null })
+  await setView($, { mode: 'design', id: who?.id ?? '', look: who?.look ?? (draftFor(await loadMates($)) as Look), part: 'guy' })
 }
 
 const redraw = ($: EngineInterface, change: { look?: Look; part?: string }) =>
   update($, view, now => (now.mode === 'design' ? { ...now, ...change } : now))
 
-const leaveDesigner = ($: EngineInterface) => (mate ? setView($, { mode: 'mate', isOpen: false }) : invite($))
+const goBack = async ($: EngineInterface) => (mate ? showMates($) : setView($, { mode: (await loadMates($)).length ? 'off' : 'invite' }))
 
 /** Done designing. A field left empty takes the name that was showing in it. */
 async function finish($: EngineInterface) {
@@ -195,32 +232,33 @@ async function finish($: EngineInterface) {
   if (now.mode !== 'design') return
   const look = normalizeAppearance({ ...now.look, name: typed.trim() || now.look.name }) as Look
   const id = now.id || (await $.clock.now()).toString(36) + Math.random().toString(36).slice(2, 8)
-  await bring($, { id, home: '', look })
+  await summon($, { id, look })
 }
 
-async function whenToAsk($: EngineInterface): Promise<When> {
-  const saved = await $.store.get(WHEN_KEY)
-
-  return saved === 'always' || saved === 'never' ? saved : 'ask'
+/** Show the chat another mate is in. The app opens it from a link of its own; what is opened is never anything else. */
+async function goTo($: EngineInterface, card: Card) {
+  const address = linkTo(card.link), { platform } = await $.session.info()
+  if (!address) return
+  try {
+    const { exitCode } = platform === 'windows' ? await $.process.run(['explorer.exe', address])
+      : platform === 'macos' ? await $.process.run(['open', address]) : await $.process.run(['xdg-open', address])
+    if (exitCode && platform !== 'windows') $.ui.toast(PLUGIN.noWay)   // Explorer says 1 when all is well
+  } catch { $.ui.toast(PLUGIN.noWay) }
 }
 
-/** The start of a session somebody is looking at: bring the mate who belongs here, ask, or leave them be. */
+/** The start of a session somebody is looking at. Your mate comes by himself: you are asked only while you have none. */
 async function greet($: EngineInterface) {
   // A terminal cannot show his picture yet, and with nothing attached there is nobody to ask.
   if (greeted || !(await $.session.surfaces()).some(surface => surface === 'desktop')) return
   greeted = true
+  passed = 0
   if ((await read($, view)).mode === 'design') return   // reloaded while you were at it: leave your work alone
-  const before = await read($, choice), when = await whenToAsk($)
-  if (before === 'no') { await setView($, { mode: 'off' }); return }
-
-  const known = (await loadMates($)).find(one => one.id === before)
-  if (known) { await bring($, known); return }
-  if (when === 'always') {
-    const home = homeOf(await project($)), regular = (await free($)).find(one => one.home === home)
-    if (regular) { await bring($, regular); return }
-  }
-  if (when === 'never') { await setView($, { mode: 'off' }); return }
-  await invite($)
+  const before = await read($, choice), mates = await loadMates($), home = homeOf(await project($))
+  isOff = (await $.store.get(WHEN_KEY)) === 'never'
+  const who = mates.find(one => one.id === before) ?? offers(mates, home)[0]
+  if (before === 'no' || isOff) await setView($, { mode: 'off' })
+  else if (who) await bring($, who, !who.homes.includes(home))
+  else await setView($, { mode: 'invite' })
 }
 
 /* ---- drawing ---- */
@@ -251,37 +289,46 @@ function moving(scene: Pose, { name, ...body }: Look) {
 const still = ({ name, ...body }: Look, options: { face?: boolean; scale?: number } = {}) =>
   remembered(JSON.stringify(['still', body, options]), () => stillSvg(body, options))
 
-function drawInvite($: EngineInterface, { Box, Button, Svg, Text }: Table, now: View & { mode: 'invite' }) {
-  const { mates, isSwap } = now
-
+function drawInvite($: EngineInterface, { Box, Button, Svg, Text }: Table) {
   return (
     <Box alignItems="center" gap="md" flexWrap="wrap">
-      <Svg source={moving(EGG, (mates[0]?.look ?? draftFor([])) as Look)} {...sized(SCALE.other)} alt={PLUGIN.egg} isInteractive />
+      <Svg source={moving(EGG, draftFor([]) as Look)} {...sized(SCALE.other)} alt={PLUGIN.egg} isInteractive />
       <Box flexDirection="column">
         <Text weight="semibold">{PLUGIN.question}</Text>
-        <Text size="caption" dimColor>{mates.length ? PLUGIN.pick : PLUGIN.pitch}</Text>
+        <Text size="caption" dimColor>{PLUGIN.pitch}</Text>
       </Box>
       <Box alignItems="center" gap="sm" flexWrap="wrap">
-        {mates.map(one => (
-          <Button key={`bring:${one.id}`} label={PLUGIN.bring(one.look.name)} onPress={() => bring($, one)}>
-            <Box alignItems="center" gap="xs">
-              <Svg source={still(one.look, { scale: 0.75 })} alt="" />
-              <Text>{one.look.name}</Text>
-            </Box>
-          </Button>
-        ))}
-        <Button key="design" variant="primary" label={mates.length ? PLUGIN.designNew : PLUGIN.designFirst} onPress={() => design($, null)} />
-        {isSwap
-          ? <Button key="keep" label={PLUGIN.keep(mate?.look.name ?? '')} onPress={() => leaveDesigner($)} />
-          : <Button key="no" label={PLUGIN.notNow} onPress={() => sendHome($)} />}
-        {!isSwap && <Button key="never" dimColor plain label={PLUGIN.neverAsk} onPress={async () => { await $.store.set(WHEN_KEY, 'never'); await sendHome($) }} />}
+        <Button key="design" variant="primary" label={PLUGIN.designFirst} onPress={() => design($, null)} />
+        <Button key="no" label={PLUGIN.notNow} onPress={() => sendHome($)} />
+        <Button key="never" dimColor plain label={PLUGIN.neverAsk} onPress={async () => { await turn($, 'off'); await setView($, { mode: 'off' }); $.ui.toast(PLUGIN.off) }} />
       </Box>
     </Box>
   )
 }
 
+function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: View & { mode: 'swap' }) {
+  const { mates, isAll } = now, offered = isAll ? mates : mates.slice(0, OFFERS), more = mates.length - offered.length
+
+  return (
+    <Box alignItems="center" gap="sm" flexWrap="wrap">
+      <Text weight="semibold">{PLUGIN.swapping}</Text>
+      {offered.map(one => (
+        <Button key={`bring:${one.id}`} label={PLUGIN.bring(one.look.name)} onPress={() => summon($, one)}>
+          <Box alignItems="center" gap="xs">
+            <Svg source={still(one.look, { scale: 0.75 })} alt="" />
+            <Text>{one.look.name}</Text>
+          </Box>
+        </Button>
+      ))}
+      {more > 0 && <Button key="more" plain dimColor label={PLUGIN.more(more)} onPress={() => setView($, { ...now, isAll: true })} />}
+      <Button key="design" label={PLUGIN.designNew} onPress={() => design($, null)} />
+      <Button key="keep" label={PLUGIN.keep(mate?.look.name ?? '')} onPress={() => goBack($)} />
+    </Box>
+  )
+}
+
 function drawDesigner($: EngineInterface, { Box, Button, Input, Svg, Text }: Table, now: View & { mode: 'design' }) {
-  const { look, part, id, hasMate } = now
+  const { look, part, id } = now
   const [, , options] = (PARTS.find(([key]: [string]) => key === part) ?? PARTS[0]) as [string, string, [string, string][]]
   /** What he would look like with this one on. */
   const picture = (option: string) => {
@@ -329,7 +376,7 @@ function drawDesigner($: EngineInterface, { Box, Button, Input, Svg, Text }: Tab
         </Box>
         <Box gap="sm" justifyContent="flex-end" flexWrap="wrap">
           <Button key="random" label={PLUGIN.surprise} onPress={() => redraw($, { look: randomAppearance(Math.random, look.name) as Look })} />
-          <Button key="cancel" label={hasMate ? PLUGIN.cancel : PLUGIN.notNow} onPress={() => (hasMate ? leaveDesigner($) : sendHome($))} />
+          <Button key="back" label={PLUGIN.back} onPress={() => goBack($)} />
           <Button key="done" variant="primary" label={id ? PLUGIN.save : PLUGIN.hatch} onPress={() => finish($)} />
         </Box>
       </Box>
@@ -337,44 +384,58 @@ function drawDesigner($: EngineInterface, { Box, Button, Input, Svg, Text }: Tab
   )
 }
 
-function drawMates($: EngineInterface, { Box, Button, Progress, Svg, Text }: Table, mine: NonNullable<Shown>, crew: { shown: Card[]; more: number }, isOpen: boolean, when: When) {
-  const { scene, look } = mine, mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
+const mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
+
+/** Another chat's mate. His words are a button that takes you to that chat. Every width is fixed, so nobody moves when somebody's words change. */
+function drawOther($: EngineInterface, { Box, Button, Svg, Text }: Table, card: Card, isCompact: boolean) {
+  const { scene, look } = card, where = card.title || card.project, doing = scene.needsYou ? PLUGIN.needsYou : scene.label   // short enough never to be cut off
+  const words = (
+    <Box flexDirection="column" width={isCompact ? ROOM.compact - 3 : ROOM.roomy - 13}>
+      <Text size="caption" weight="semibold" wrap="truncate-end">{where}</Text>
+      <Text size="caption" color={mood(scene)} dimColor={!scene.needsYou} wrap="truncate-end">{doing}</Text>
+    </Box>
+  )
+
+  return (
+    <Box key={card.id} flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
+      <Svg source={moving(scene, look)} {...sized(SCALE.other)} alt={`${look.name}, in ${where}. ${doing}`} isInteractive />
+      {card.link ? <Button key={`go:${card.id}`} plain label={PLUGIN.goTo(where, doing)} onPress={() => goTo($, card)}>{words}</Button> : words}
+    </Box>
+  )
+}
+
+/** This chat's mate, with his menu in his name. */
+function drawMine($: EngineInterface, { Box, Button, Svg, Text }: Table, { scene, look }: NonNullable<Shown>, isOpen: boolean) {
+  return (
+    <Box alignItems="center" gap="sm">
+      <Svg source={moving(scene, look)} {...sized(SCALE.mine)} alt={`${look.name}. ${scene.label}`} isInteractive />
+      <Box flexDirection="column" alignItems="flex-start" width={ROOM.mine - 18}>
+        <Button key="menu" plain label={PLUGIN.menu(look.name)} onPress={() => showMates($, !isOpen)}>
+          <Text weight="semibold">{look.name} {isOpen ? '▴' : '▾'}</Text>
+        </Button>
+        <Text color={mood(scene)} wrap="truncate-end">{scene.label}</Text>
+        <Text size="caption" dimColor wrap="truncate-end">{scene.detail || ' '}</Text>
+      </Box>
+    </Box>
+  )
+}
+
+/** `mine` is null while this chat rests: the others are still there. */
+function drawMates($: EngineInterface, table: Table, mine: Shown, others: Card[], isOpen: boolean, columns: number) {
+  const { Box, Button, Progress } = table, { isCompact, shown } = lineUp(others, columns, !mine) as { isCompact: boolean; shown: Card[] }
 
   return (
     <Box flexDirection="column" gap="sm">
-      <Box alignItems="flex-end" gap="lg" flexWrap="wrap">
-        <Box alignItems="center" gap="sm">
-          <Svg source={moving(scene, look)} {...sized(SCALE.mine)} alt={`${look.name}. ${scene.label}`} isInteractive />
-          <Box flexDirection="column" alignItems="flex-start">
-            <Button key="menu" plain label={PLUGIN.menu(look.name)} onPress={() => setView($, { mode: 'mate', isOpen: !isOpen })}>
-              <Text weight="semibold">{look.name} {isOpen ? '▴' : '▾'}</Text>
-            </Button>
-            <Text color={mood(scene)}>{scene.label}</Text>
-            <Text size="caption" dimColor wrap="truncate-end">{scene.detail || ' '}</Text>
-          </Box>
-        </Box>
-        {crew.shown.map(card => (
-          <Box key={card.id} alignItems="center" gap="sm">
-            <Svg source={moving(card.scene, card.look)} {...sized(SCALE.other)} alt={`${card.look.name}, in ${card.project}. ${card.scene.label}`} isInteractive />
-            <Box flexDirection="column">
-              <Text size="caption" weight="semibold">{card.look.name}</Text>
-              <Text size="caption" color={mood(card.scene)}>{card.scene.label}</Text>
-              <Text size="caption" dimColor wrap="truncate-end">{card.project}</Text>
-            </Box>
-          </Box>
-        ))}
-        {crew.more > 0 && <Text size="caption" dimColor>{PLUGIN.more(crew.more)}</Text>}
+      <Box alignItems="flex-end" gap="md" flexWrap="wrap">
+        {mine && drawMine($, table, mine, isOpen)}
+        {shown.map(card => drawOther($, table, card, isCompact))}
       </Box>
-      {isOpen && (
+      {mine && isOpen && (
         <Box alignItems="center" gap="sm" flexWrap="wrap">
           <Button key="edit" label={PLUGIN.edit} onPress={() => design($, mate)} />
-          <Button key="swap" label={PLUGIN.swap} onPress={() => invite($)} />
-          <Button key="when" label={when === 'always' ? PLUGIN.ask : PLUGIN.every} onPress={async () => {
-            await $.store.set(WHEN_KEY, when === 'always' ? 'ask' : 'always')
-            await setView($, { mode: 'mate', isOpen: false })
-          }} />
-          <Button key="hide" label={PLUGIN.hide} onPress={() => sendHome($)} />
-          <Progress label={PLUGIN.fullness} value={scene.fullness} />
+          <Button key="swap" label={PLUGIN.swap} onPress={() => swap($)} />
+          <Button key="hide" label={PLUGIN.hide} onPress={async () => { await sendHome($); $.ui.toast(PLUGIN.left(mine.look.name)) }} />
+          <Progress label={PLUGIN.fullness} value={mine.scene.fullness} />
         </Box>
       )}
     </Box>
@@ -386,12 +447,13 @@ export const register: Register = on => {
     await $.command.register({
       name: 'shellmate',
       description: PLUGIN.command,
-      argumentHint: '[design | hide | always | ask | never]',
+      argumentHint: '[design | hide | on | off]',
       immediate: true,
     })
     $.clock.every(LOOK_MS, alone(() => refresh($)))
     $.clock.every(CROWD_MS, alone(() => lookAround($)))
     const started = await next(e)
+    link = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''
     greeted = false
     isOver = false
     void greet($)   // not waited for: the session does not stand still for a pet
@@ -410,23 +472,31 @@ export const register: Register = on => {
   on('command.run', { command: 'shellmate' }, async ($, e) => {
     const what = e.args.trim().toLowerCase()
     if (what === 'hide') {
+      const name = mate?.look.name ?? 'Your Shellmate'
       await sendHome($)
 
-      return { text: PLUGIN.left }
+      return { text: PLUGIN.left(name) }
     }
-    if (what === 'ask' || what === 'never' || what === 'always') {
-      await $.store.set(WHEN_KEY, what)
+    if (what === 'off' || what === 'never') {   // "never", "ask" and "always" are what version 0.2 called it
+      await turn($, 'off')
 
-      return { text: what === 'ask' ? PLUGIN.willAsk : what === 'never' ? PLUGIN.willNotAsk : PLUGIN.willCome }
+      return { text: PLUGIN.off }
     }
-    if (what && what !== 'design') return { text: PLUGIN.unknown(what) }
-    if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: PLUGIN.desktopOnly }
+    const isOn = what === 'on' || what === 'ask' || what === 'always'
+    if (what && what !== 'design' && !isOn) return { text: PLUGIN.unknown(what) }
+    if (isOn) await turn($, 'on')
+    if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: isOn ? PLUGIN.on : PLUGIN.desktopOnly }
 
     greeted = true
-    if (what === 'design') await design($, null)
-    else if (mate) await setView($, { mode: 'mate', isOpen: true })
-    else if ((await free($)).length) await invite($)
-    else await design($, null)
+    const [who] = offers(await loadMates($), homeOf(await project($)))
+    if (what === 'design' || (!mate && !who)) await design($, null)
+    else if (mate) {
+      if (isOff) await turn($, 'on')
+      lastBusy = await $.clock.now()   // he may have been resting
+      await refresh($)
+      await showMates($, !isOn)
+    } else if (who) await summon($, who)
+    if (isOn) return { text: PLUGIN.on }
 
     return { text: PLUGIN.look }
   })
@@ -441,7 +511,16 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('classic.UserPromptSubmit', ($, e, next) => { pet.hear(e); return next(e) })
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    pet.hear(e)
+    title = e.session_title || title
+    // You have seen the question and gone on working. It does not stay in the way.
+    const now = await read($, view)
+    if (now.mode === 'invite' && ++passed >= PATIENCE) await setView($, { mode: 'off' })
+
+    return next(e)
+  })
+  on('classic.SessionStart', ($, e, next) => { title = e.session_title || title; return next(e) })
   on('classic.PermissionRequest', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.PostToolUse', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.PostToolUseFailure', ($, e, next) => { pet.hear(e); return next(e) })
@@ -484,10 +563,11 @@ export const register: Register = on => {
     }
 
     const table = $.ui.resolve(e) as Table
-    if (now.mode === 'invite') return drawInvite($, table, now)
+    if (now.mode === 'invite') return drawInvite($, table)
+    if (now.mode === 'swap') return drawSwap($, table, now)
     if (now.mode === 'design') return drawDesigner($, table, now)
-    if (!mine) return next(e)
+    const rest = await read($, others)
 
-    return drawMates($, table, mine, await read($, others), now.isOpen, now.isOpen ? await whenToAsk($) : 'ask')
+    return mine || rest.length ? drawMates($, table, mine, rest, now.isOpen, e.props.bodyColumns) : next(e)
   })
 }
