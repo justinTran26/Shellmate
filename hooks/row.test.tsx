@@ -135,8 +135,8 @@ describe('the row', () => {
     await clock.advance(1000)
     expect((await ui.find({ key: 'off:a' }))?.props).toMatchObject({ label: 'Send Zed home. He is back when you write there' })
     expect((await ui.find({ type: 'Text', text: /^Done$/ }))?.props).toMatchObject({ color: 'success' })
-    for (const key of ['go:a', 'to:a']) await ui.press({ key })   // the rest of him still takes you there
-    expect(seen.ran).toHaveLength(2)
+    await ui.press({ key: 'go:a' })   // the rest of him still takes you there
+    expect(seen.ran).toHaveLength(1)
     await ui.press({ key: 'off:a' })
     expect(await pictures(ui)).toHaveLength(1)
     expect(kept['home:a']).toBe(clock.now())
@@ -144,6 +144,36 @@ describe('the row', () => {
     await clock.advance(1000)
     expect(await pictures(ui)).toHaveLength(2)
     await ui.unmount()
+  })
+
+  test('says "Send home" on an egg that is done too, and means the same by it', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await clock.advance(5000)
+    kept['egg:a'] = card('', { mate: '', title: 'Fix the till', link: THERE, at: clock.now(), quiet: 4000 }, DONE)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ key: 'off:a' }))?.props).toMatchObject({ label: 'Send the egg in Fix the till home. It is back when you write there' })
+    expect(await ui.findAll({ type: 'Text', text: /^Send home$/ })).toHaveLength(1)
+    await ui.press({ key: 'off:a' })
+    expect(await pictures(ui)).toHaveLength(1)
+    expect(kept['home:a']).toBe(clock.now())
+    await ui.unmount()
+  })
+
+  test('has one button for all of a chat, done or not, and "Send home" over it and not in it', async ($, on) => {
+    const cards = { 'out:a': card('Zed', { link: THERE, quiet: 1 }, DONE), 'out:b': card('Kit', { link: THERE }) }
+    const { clock } = engine(on, { store: { ...WELCOME, ...cards } })
+    await $.session.start(START)
+    await clock.settle()
+    for (const bodyColumns of [75, 120]) {   // under the picture, and beside it
+      const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+      const keys = (await ui.findAll({ type: 'Button' })).map(button => String(button.props['key'])).filter(key => /:[ab]$/.test(key))
+      expect(keys.sort()).toEqual(['go:a', 'go:b', 'off:a'])
+      const over = (await ui.findAll({ type: 'Box' })).filter(box => box.props['position'] === 'absolute' && JSON.stringify(box).includes('off:a'))
+      expect(over).toHaveLength(1)   // so the two never share a place that only one of them can be pressed in
+      await ui.unmount()
+    }
   })
 
   test('has room for "Send home" in a narrow window too', async ($, on) => {
@@ -154,6 +184,18 @@ describe('the row', () => {
       const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
       expect(await ui.findAll({ type: 'Text', text: /^Send home$/ })).toHaveLength(3)
       expect(await ui.findAll({ type: 'Text', text: /^Done$/ })).toHaveLength(words)   // rather no word than half of one
+      await ui.unmount()
+    }
+  })
+
+  test('gives the others a line of their own under yours in a narrow window, and all of it', async ($, on) => {
+    const some = Object.fromEntries(['a', 'b', 'c'].map(id => ['out:' + id, card(id)])), { clock } = engine(on, { store: { ...WELCOME, ...some } })
+    await $.session.start(START)
+    await clock.settle()
+    for (const [bodyColumns, count] of [[56, 3], [75, 3], [37, 2]] as const) {
+      const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+      expect(await pictures(ui)).toHaveLength(1 + count)
+      expect(Boolean(await ui.find({ key: 'more-chats' }))).toBe(count < 3)
       await ui.unmount()
     }
   })

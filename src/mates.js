@@ -33,9 +33,11 @@ export const NAMED_MAX = 8;
  * How much room things take in the row above the message box, in character
  * cells: this session's mate, his words alone, another one with his words
  * beside him or, when it gets tight, under him (at least, and with room to
- * spare), and how many more there are.
+ * spare), and how many more there are. `off` is "Send home" and what keeps
+ * it apart from the words before it, `done` the least "Done" can be read in,
+ * and `choice` one of your mates to pick from.
  */
-export const ROOM = Object.freeze({ mine: 36, words: 18, roomy: 31, compact: 13, compactMost: 15, more: 11 });
+export const ROOM = Object.freeze({ mine: 36, words: 20, roomy: 31, compact: 13, compactMost: 15, more: 11, off: 8.4, done: 3.55, choice: 9.2 });
 /** The width of a row whose width the app does not say. */
 const USUAL = 100;
 
@@ -193,31 +195,46 @@ export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.s
  * most and a count of the rest. They stand in the order they came, so that
  * they keep their places. Whoever is left out is counted, and the last of
  * them makes way for the count: a row that hides somebody always says so,
- * however wide it is, unless that would leave nobody on it. The count never
- * pushes the row onto a second line.
+ * however wide it is. The count never pushes the row onto a second line.
+ * Where it is too narrow for one of them and a count beside yours, they go on
+ * a line of their own under him, and all of that line is theirs.
  * @param {{ cards: object[], rest?: object[], more: number, needing: number }} others from crowd()
  * @param {number} columns the width of the row, in cells; a usual one if the app does not say
  * @param {boolean} isAlone this session's own mate is not there: the row is all theirs
- * @returns {{ isCompact: boolean, each: number, shown: object[], hidden: object[], more: number, needing: number, words: number }}
- *   `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
+ * @returns {{ isUnder: boolean, isCompact: boolean, each: number, shown: object[], hidden: object[], more: number, needing: number, words: number }}
+ *   `isUnder`: they are on a line of their own; `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
  *   `hidden`: who those are, as far as crowd() named them, those who matter most first;
  *   `words`: how wide the words of this session's own mate may be
  */
 export function lineUp({ cards, rest = [], more, needing }, columns, isAlone = false) {
-  const width = columns > 0 ? columns : USUAL, room = width - (isAlone ? 0 : ROOM.mine), counted = more ? ROOM.more : 0;
-  const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length * ROOM.compact + counted <= room;
-  const shown = !isCompact || isAll ? [...cards] : cards.slice(0, Math.max(1, Math.floor((room - ROOM.more) / ROOM.compact)));
-  const hidden = cards.slice(shown.length), least = shown.length * (isCompact ? ROOM.compact : ROOM.roomy);
-  // Too narrow for even one beside yours: he goes on a line of his own, where the count may fit after him.
-  const isSaid = room - least >= ROOM.more || (room < ROOM.compact && width >= ROOM.compact + ROOM.more);
-  const said = isSaid ? more + hidden.length : 0;
+  const width = columns > 0 ? columns : USUAL, counted = more ? ROOM.more : 0;
+  const fitIn = room => {
+    const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length * ROOM.compact + counted <= room;
+    const shown = !isCompact || isAll ? [...cards] : cards.slice(0, Math.max(1, Math.floor((room - ROOM.more) / ROOM.compact)));
+    const left = more + cards.length - shown.length;
+
+    return { room, isCompact, shown, left, isHonest: shown.length * (isCompact ? ROOM.compact : ROOM.roomy) + (left ? ROOM.more : 0) <= room };
+  };
+  const beside = fitIn(width - (isAlone ? 0 : ROOM.mine)), isUnder = !isAlone && cards.length > 0 && !beside.isHonest;
+  const { room, isCompact, shown, left, isHonest } = isUnder ? fitIn(width) : beside, hidden = cards.slice(shown.length), said = isHonest ? left : 0;
   // What is left over goes to the others first, until their words fit under them, and then to his, up to the longest thing he says.
   // That depends on how many stand there and never on what anybody says, so nobody moves when somebody's words change.
   const free = room - (said ? ROOM.more : 0), fits = Math.floor(free / shown.length);
   const each = isCompact ? Math.max(ROOM.compact, Math.min(ROOM.compactMost, fits)) : ROOM.roomy;
-  const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + free - shown.length * each));
+  const spare = isUnder ? width - ROOM.mine : free - shown.length * each;
+  const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + spare));
   return {
-    isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), hidden: [...hidden, ...rest], words,
-    more: said, needing: isSaid ? needing + needy(hidden) : 0,
+    isUnder, isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), hidden: [...hidden, ...rest], words,
+    more: said, needing: said ? needing + needy(hidden) : 0,
   };
+}
+
+/**
+ * How many of your `count` other mates to show when you choose who should be
+ * here: as many as fill a line, with the count of the rest at the end of it.
+ * A narrow window gets two lines, or it would be hardly any.
+ */
+export function choicesIn(count, columns) {
+  const width = columns > 0 ? columns : USUAL, line = Math.max(1, Math.floor(width / ROOM.choice)), last = Math.max(1, Math.floor((width - ROOM.choice) / ROOM.choice)), lines = line < 6 ? 2 : 1;
+  return count <= line * lines ? count : line * (lines - 1) + last;
 }

@@ -31,6 +31,21 @@ describe('the first time', () => {
     await ui.unmount()
   })
 
+  test('there is one Hatch, and it is above the choices, where it stays in sight', async ($, on) => {
+    const { clock } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    for (const bodyColumns of [37, 56, 100]) {
+      const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+      if (await ui.find({ key: 'design' })) await ui.press({ key: 'design' })
+      const keys = (await ui.findAll({ type: 'Button' })).map(button => String(button.props['key']))
+      expect(keys.indexOf('done')).toBeGreaterThan(-1)
+      expect(keys.indexOf('done')).toBeLessThan(keys.findIndex(key => key.startsWith('guy:')))
+      expect((await ui.find({ type: 'Input' }))?.props['submitLabel']).toBeUndefined()
+      await ui.unmount()
+    }
+  })
+
   test('two quick clicks on Hatch make one mate', async ($, on) => {
     const { clock, kept } = engine(on)
     await $.session.start(START)

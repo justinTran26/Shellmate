@@ -113,6 +113,22 @@ describe('later sessions', () => {
     await ui.unmount()
   })
 
+  test('the mates to choose from are all as wide, whatever their names, and as many as fill the line', async ($, on) => {
+    const names = ['Al', 'Maximilianus', 'Zed', 'Kit', 'Gus', 'Ada', 'Mo', 'Pip', 'Bit', 'Lou', 'Ivy', 'Sam'], mates = names.map((name, i) => ({ ...BO, id: 'm' + i, look: { ...LOOK, name } }))
+    const { ui, start } = await open($, on, { mates })
+    await ui.unmount()
+    for (const [bodyColumns, count] of [[56, 5], [75, 7], [120, 11]] as const) {
+      await start()
+      const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+      await narrow.press({ key: 'other' })
+      const cards = (await narrow.findAll({ type: 'Button' })).filter(button => /^bring:/.test(String(button.props['key'])))
+      expect(cards).toHaveLength(count)
+      expect(new Set(cards.map(one => (one.children?.[0] as { props: { width: number } }).props.width)).size).toBe(1)
+      expect(Boolean(await narrow.find({ key: 'more' }))).toBe(count < 11)   // the one you were asked about is not among them
+      await narrow.unmount()
+    }
+  })
+
   test('"Someone else" offers the others, not the one you were just asked about', async ($, on) => {
     const { ui } = await open($, on, { mates: [BO, ZED] })   // asked about Zed, the latest
     await ui.press({ key: 'other' })

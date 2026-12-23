@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
+import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -168,29 +168,41 @@ test("those who do not fit are counted, and so are those of them who need you", 
   assert.deepEqual(said(some(4, 1), 87), [3, 1, 0]);
   assert.deepEqual(said(some(4, 4), 85), [2, 2, 2]);
   assert.deepEqual(said(some(9, 6), 300), [4, 5, 2]);   // four at most, however wide it is
-  assert.deepEqual(said(some(9, 0), 55), [1, 0, 0]);    // no room to say so on this line
+  assert.deepEqual(said(some(9, 0), 60), [1, 8, 0]);
+  assert.deepEqual(said(some(9, 0), 59), [3, 6, 0]);    // no room to say so beside yours: they get a line of their own, and fill it
   assert.deepEqual(said(some(4, 0), 65), [1, 3, 0]);    // two would fit, but a row that hides somebody says so
-  for (let columns = ROOM.mine + ROOM.compact + ROOM.more; columns <= 250; columns++) {
+  for (let columns = ROOM.compact + ROOM.more; columns <= 250; columns++) {
     const { shown, more, needing } = lineUp(some(6, 6), columns);
     assert.deepEqual([shown.length + more, needing], [6, 6 - shown.length], `resizing never loses the count: ${columns}`);
   }
-  assert.deepEqual(said(some(9, 0), 48), [1, 8, 0]);    // he is on a line of his own here, and it fits after him
 });
 
 test("the count never pushes the row onto another line, and nobody is lost from it", () => {
   for (const isAlone of [false, true]) for (let n = 1; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
-    const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { each, shown, more } = lineUp(others, columns, isAlone);
-    const mates = shown.length * each, mine = isAlone ? 0 : ROOM.mine;
-    if (!more) continue;
+    const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { isUnder, each, shown, more } = lineUp(others, columns, isAlone);
+    const mates = shown.length * each, mine = isAlone || isUnder ? 0 : ROOM.mine;
+    if (columns < ROOM.compact + ROOM.more) continue;   // narrower than any window
     assert.equal(shown.length + more, n);
-    assert.ok((mine + mates <= columns ? mine : 0) + mates + ROOM.more <= columns, `${n} in ${columns}`);
+    assert.ok(mine + mates + (more ? ROOM.more : 0) <= columns, `${n} in ${columns}`);
   }
   // His words take what is left, and no more than that.
   for (let n = 0; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
-    const { each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
-    const rest = shown.length * each + (more ? ROOM.more : 0);
+    const { isUnder, each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
+    const rest = isUnder ? 0 : shown.length * each + (more ? ROOM.more : 0);
     assert.ok(words >= ROOM.words && words <= DETAIL_MAX);
     if (words > ROOM.words) assert.ok(ROOM.mine - ROOM.words + words + rest <= columns, `${n} in ${columns}`);
+  }
+});
+
+test("the mates to choose from fill a line, with the count of the rest at the end of it, and two in a narrow window", () => {
+  assert.equal(choicesIn(3, 75), 3);
+  assert.equal(choicesIn(8, 75), 8);     // all of them, so there is nothing to count
+  assert.equal(choicesIn(12, 75), 7);
+  assert.equal(choicesIn(12, 37), 7);    // four, then three and the count
+  for (const columns of [undefined, NaN, 0, 5]) assert.ok(choicesIn(9, columns) >= 1);
+  for (let columns = 37; columns <= 250; columns++) for (let n = 1; n <= 30; n++) {
+    const offered = choicesIn(n, columns), line = Math.floor(columns / ROOM.choice);
+    assert.ok(offered <= n && Math.ceil((offered + (offered < n)) / line) <= (line < 6 ? 2 : 1), `${n} in ${columns}`);
   }
 });
 

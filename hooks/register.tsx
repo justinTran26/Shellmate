@@ -18,7 +18,7 @@ import { NAME_MAX, PARTS, cleanName, normalizeAppearance, randomAppearance, with
 import { Film } from '../src/film.js'
 import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
-import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, crowd, draftFor, hasLeft, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
+import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
 import { GOES_ON, GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
@@ -33,11 +33,11 @@ const CROWD_MS = 1000
 /** The end of a transcript, in bytes, that has the chat's name in it: Claude Code writes it there again whenever it gets far from the end. */
 const TAIL = 65536
 /** Screen pixels to one of his. */
-const SCALE = { mine: 1.5, other: 1, preview: 2 }
+const SCALE = { mine: 1.5, other: 1 }
+/** How big he is while you design him: as big as leaves the choices beside him on one line, from this many cells on. */
+const PREVIEW = [[90, 2], [60, 1.5], [0, 1]] as const
 /** Said to the drawing's element and not in the drawing, so that one drawing does for every size. */
 const sized = (scale: number) => ({ width: SCREEN.W * scale, height: SCREEN.H * scale })
-/** Mates to swap with, shown before the rest are counted: about as many as fit side by side. The latest seen come first. */
-const OFFERS = 7
 /** Prompts that nobody typed: a scheduled task or a loop that wakes up, or word from something in the background. */
 const BY_ITSELF = ['system', 'loop_wakeup', 'schedule_wakeup']
 /** The tools that can go on for long once you have said yes. A hook on a call that runs costs some tools a little (a web search can no longer move to the background), so only on these. */
@@ -579,20 +579,27 @@ function drawPet({ Box, Svg }: Table, key: string, scene: Doing, look: Look, sca
 const still = ({ name, ...body }: Look, options: { face?: boolean; scale?: number } = {}) =>
   remembered(JSON.stringify(['still', body, options]), () => stillSvg(body, options))
 
+/** The room the app leaves at either side of a button that is only words, in cells. The Box around one takes it back, so that it is in line with the other buttons, also where it is the first on a line. */
+const INSET = 1.2
+
 function drawInvite($: EngineInterface, table: Table) {
   const { Box, Button, Text } = table
 
   return (
     <Box alignItems="center" gap="md" flexWrap="wrap">
-      {drawPet(table, 'egg', EGG, draftFor([]) as Look, SCALE.other, PLUGIN.egg)}
-      <Box flexDirection="column">
-        <Text weight="semibold">{PLUGIN.question}</Text>
-        <Text size="caption" dimColor>{PLUGIN.pitch}</Text>
+      <Box alignItems="center" gap="sm">
+        {drawPet(table, 'egg', EGG, draftFor([]) as Look, SCALE.other, PLUGIN.egg)}
+        <Box flexDirection="column">
+          <Text weight="semibold">{PLUGIN.question}</Text>
+          <Text size="caption" dimColor>{PLUGIN.pitch}</Text>
+        </Box>
       </Box>
       <Box alignItems="center" gap="sm" flexWrap="wrap">
         <Button key="design" variant="primary" label={PLUGIN.designFirst} onPress={() => design($, null)} />
         <Button key="no" label={PLUGIN.notNow} onPress={() => sendHome($)} />
-        <Button key="never" dimColor plain label={PLUGIN.neverAsk} onPress={async () => { await turn($, 'never'); await setView($, { mode: 'off' }); $.ui.toast(PLUGIN.off) }} />
+        <Box marginX={-INSET}>
+          <Button key="never" dimColor plain label={PLUGIN.neverAsk} onPress={async () => { await turn($, 'never'); await setView($, { mode: 'off' }); $.ui.toast(PLUGIN.off) }} />
+        </Box>
       </Box>
     </Box>
   )
@@ -604,24 +611,31 @@ function drawAsk($: EngineInterface, table: Table, who: Mate, busy: string[]) {
 
   return (
     <Box alignItems="center" gap="md" flexWrap="wrap">
-      {drawPet(table, 'asked', STANDING, who.look, SCALE.other, who.look.name)}
-      <Box flexDirection="column">
-        <Text weight="semibold">{PLUGIN.ask(who.look.name)}</Text>
-        <Text size="caption" dimColor>{PLUGIN.asking(busy.includes(who.id))}</Text>
+      <Box alignItems="center" gap="sm">
+        {drawPet(table, 'asked', STANDING, who.look, SCALE.other, who.look.name)}
+        <Box flexDirection="column">
+          <Text weight="semibold">{PLUGIN.ask(who.look.name)}</Text>
+          <Text size="caption" dimColor>{PLUGIN.asking(busy.includes(who.id))}</Text>
+        </Box>
       </Box>
       <Box alignItems="center" gap="sm" flexWrap="wrap">
         <Button key="yes" variant="primary" label={PLUGIN.bring(who.look.name)} onPress={() => summon($, who)} />
         <Button key="other" label={PLUGIN.someone} onPress={() => swap($)} />
         <Button key="no" label={PLUGIN.notNow} onPress={() => sendHome($)} />
-        <Button key="always" dimColor plain label={PLUGIN.always} onPress={async () => { await turn($, 'always'); await summon($, who); $.ui.toast(PLUGIN.willCome) }} />
+        <Box marginX={-INSET}>
+          <Button key="always" dimColor plain label={PLUGIN.always} onPress={async () => { await turn($, 'always'); await summon($, who); $.ui.toast(PLUGIN.willCome) }} />
+        </Box>
       </Box>
     </Box>
   )
 }
 
+/** How wide each of them is, whatever his name: what a line has for him, without the room between two. */
+const CHOICE = ROOM.choice - 1
+
 /** Your other mates, as pictures to choose from. Whoever is here now stays in the row above it. One who is at work in another chat (`busy`) can come too, and leaves it. */
-function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: View & { mode: 'swap' }, busy: string[]) {
-  const { mates, isAll } = now, offered = isAll ? mates : mates.slice(0, OFFERS), more = mates.length - offered.length
+function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: View & { mode: 'swap' }, busy: string[], columns: number) {
+  const { mates, isAll } = now, offered = isAll ? mates : mates.slice(0, choicesIn(mates.length, columns)), more = mates.length - offered.length
 
   return (
     <Box flexDirection="column" gap="xs">
@@ -637,9 +651,9 @@ function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: Vi
 
             return (
               <Button key={`bring:${one.id}`} plain label={isBusy ? PLUGIN.busy(label) : label} onPress={() => summon($, one)}>
-                <Box flexDirection="column" alignItems="center" padding="xs" borderStyle="round" borderColor="promptBorder">
+                <Box flexDirection="column" alignItems="center" width={CHOICE} padding="xs" borderStyle="round" borderColor="promptBorder">
                   <Svg source={still(one.look)} alt="" />
-                  <Text size="caption">{one.look.name}</Text>
+                  <Text size="caption" wrap="truncate-end" maxLines={1}>{one.look.name}</Text>
                   {isBusy && <Text size="caption" dimColor>{PLUGIN.atWork}</Text>}
                 </Box>
               </Button>
@@ -656,8 +670,9 @@ function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: Vi
   )
 }
 
-function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'design' }) {
-  const { Box, Button, Input, Svg, Text } = table, { look, part, id } = now
+/** Your mate and what he can be given. What you do when you are done is above the choices: there it stays in sight however many there are, since the app lets no more than so much of the band be seen at once. */
+function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'design' }, columns: number) {
+  const { Box, Button, Input, Svg, Text } = table, { look, part, id } = now, [, scale] = PREVIEW.find(([least]) => columns >= least) ?? PREVIEW[0]
   const [, , options] = (PARTS.find(([key]: [string]) => key === part) ?? PARTS[0]) as [string, string, [string, string][]]
   /** What he would look like with this one on. */
   const picture = (option: string) => {
@@ -669,9 +684,9 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
   const choose = (option: string) => redraw($, { look: (part === 'guy' ? withGuy(look, option) : { ...look, [part]: option }) as Look })
 
   return (
-    <Box gap="lg" flexWrap="wrap">
-      {drawPet(table, 'preview', STANDING, look, SCALE.preview, PLUGIN.preview)}
-      <Box flexDirection="column" gap="sm" flexGrow={1}>
+    <Box alignItems="flex-start" gap="md">
+      {drawPet(table, 'preview', STANDING, look, scale, PLUGIN.preview)}
+      <Box flexDirection="column" gap="sm" flexGrow={1} flexShrink={1} minWidth={0}>
         <Box alignItems="center" gap="md" flexWrap="wrap">
           <Text weight="semibold">{id ? PLUGIN.editing(look.name) : PLUGIN.designing}</Text>
           <Input
@@ -679,15 +694,21 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
             label={PLUGIN.name}
             placeholder={look.name}
             value={typed}
-            submitLabel={id ? PLUGIN.save : PLUGIN.hatch}
             onInput={value => { typed = value.slice(0, NAME_MAX) }}
             onSubmit={async value => { typed = value; await finish($) }}
           />
         </Box>
-        <Box gap="xs" flexWrap="wrap">
-          {PARTS.map(([key, title]: [string, string]) => (
-            <Button key={`part:${key}`} label={key === part ? PLUGIN.chosen(title) : title} variant={key === part ? 'primary' : 'secondary'} onPress={() => redraw($, { part: key })}>{title}</Button>
-          ))}
+        <Box justifyContent="space-between" columnGap="md" rowGap="sm" flexWrap="wrap">
+          <Box gap="xs" flexWrap="wrap">
+            {PARTS.map(([key, title]: [string, string]) => (
+              <Button key={`part:${key}`} label={key === part ? PLUGIN.chosen(title) : title} variant={key === part ? 'primary' : 'secondary'} onPress={() => redraw($, { part: key })}>{title}</Button>
+            ))}
+          </Box>
+          <Box gap="xs" flexWrap="wrap">
+            <Button key="random" label={PLUGIN.surprise} onPress={() => redraw($, { look: randomAppearance(Math.random, look.name) as Look })} />
+            <Button key="back" label={PLUGIN.back} onPress={() => goBack($)} />
+            <Button key="done" variant="primary" label={id ? PLUGIN.save : PLUGIN.hatch} onPress={() => finish($)} />
+          </Box>
         </Box>
         <Box gap="xs" flexWrap="wrap">
           {options.map(([option, label]) => {
@@ -702,11 +723,6 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
               </Button>
             )
           })}
-        </Box>
-        <Box gap="sm" justifyContent="flex-end" flexWrap="wrap">
-          <Button key="random" label={PLUGIN.surprise} onPress={() => redraw($, { look: randomAppearance(Math.random, look.name) as Look })} />
-          <Button key="back" label={PLUGIN.back} onPress={() => goBack($)} />
-          <Button key="done" variant="primary" label={id ? PLUGIN.save : PLUGIN.hatch} onPress={() => finish($)} />
         </Box>
       </Box>
     </Box>
@@ -732,37 +748,48 @@ function drawPlain({ Box, Button }: Table, button: { key: string; label: string;
 /** For a chat without a mate: an egg that rocks while there is work going on, and lies still when it is done. */
 const eggFor = (card: Card): Pose => ({ ...EGG, variant: 'whole', settled: card.quiet > 0 })
 
+/** In lines: how tall his picture is in the row, and how far above the foot of it the words beside it end. */
+const PICTURE = { height: 2.6, below: 0.45 }
+
 /**
  * Another chat's mate: the chat, who is in it, and what he is doing. All of it is one button that takes you to that chat. `each` is all the room he has.
  * Every width is fixed, so nobody moves when somebody's words change. When it is tight his name is left to the picture's description.
- * Once he is done "Send home" comes up beside that, in the same place, so that nothing moves for it either. A button
- * cannot be inside another one, so the one that takes you there is then what is left of it. With no room for both words, his flag has to say that he is done.
+ * Once he is done "Send home" lies over the end of his words, so that nothing moves for it either. It is over that one
+ * button and not in it, since a button cannot be: point at him and all of him lights up, point at it and only it does.
+ * With no room for both words, his flag has to say that he is done; a long name makes way for them.
  */
 function drawOther($: EngineInterface, table: Table, card: Card, isCompact: boolean, each: number) {
   const { Box, Svg, Text } = table, { scene, look } = card
-  const name = card.mate ? look.name : '', where = chatOf(card), isOver = isDone(card), doing = isOver && scene.state === 'idle' ? DONE : saying(scene), width = each - (isCompact ? 2 : 13)
-  const goes = (key: string, inside: RenderChildren) => (card.link ? drawPlain(table, { key: key + card.id, label: PLUGIN.goTo(where, name, doing), onPress: () => goTo($, card) }, inside) : inside)
-  const isTight = isCompact && isOver && Boolean(name) && each < ROOM.compactMost
+  const name = card.mate ? look.name : '', where = chatOf(card), isOver = isDone(card), doing = isOver && scene.state === 'idle' ? DONE : saying(scene)
+  const width = each - (isCompact ? 2 : 13), words = isOver ? width - ROOM.off : width, isTight = words < ROOM.done
   const pose = card.mate ? scene : eggFor(card), alt = name || PLUGIN.noMate
   // In a button he does not wave: it lights up instead.
   const picture = card.link ? <Svg source={moving(card.id, pose, look).doing} {...sized(SCALE.other)} alt={alt} /> : drawPet(table, card.id, pose, look, SCALE.other, alt)
-  const title = <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
-  const words = (
-    <Box columnGap={0.5} width={isOver ? width : undefined}>
-      {!isCompact && name && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text>}
-      {!isTight && <Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{doing}</Text>}
+  const inside = (
+    <Box flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
+      {picture}
+      <Box flexDirection="column" width={width}>
+        <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
+        <Box columnGap={0.5} width={isTight ? width : words}>
+          {!isCompact && name && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text>}
+          <Box flexShrink={doing === DONE ? 0 : 1} minWidth={0}>
+            <Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{isTight ? ' ' : doing}</Text>
+          </Box>
+        </Box>
+      </Box>
+    </Box>
+  )
+
+  return (
+    <Box key={card.id}>
+      {card.link ? drawPlain(table, { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, doing), onPress: () => goTo($, card) }, inside) : inside}
       {isOver && (
-        <Box flexShrink={0} flexGrow={1} justifyContent={isTight ? 'flex-start' : 'flex-end'}>
-          {drawPlain(table, { key: `off:${card.id}`, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{name ? PLUGIN.hide : PLUGIN.clear}</Text>)}
+        <Box position="absolute" bottom={isCompact ? 0 : PICTURE.below} {...(isTight ? { left: 0 } : { right: 0 })}>
+          {drawPlain(table, { key: 'off:' + card.id, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>)}
         </Box>
       )}
     </Box>
   )
-  const layout = { flexDirection: isCompact ? 'column' : 'row', alignItems: isCompact ? 'flex-start' : 'center', gap: isCompact ? 'xs' : 'sm' } as const
-  if (!isOver) return <Box key={card.id}>{goes('go:', <Box {...layout}>{picture}<Box flexDirection="column" width={width}>{title}{words}</Box></Box>)}</Box>
-  if (isCompact) return <Box key={card.id} flexDirection="column">{goes('go:', <Box {...layout}>{picture}<Box width={width}>{title}</Box></Box>)}{words}</Box>
-
-  return <Box key={card.id} {...layout}>{goes('go:', picture)}<Box flexDirection="column" width={width}>{goes('to:', <Box width={width}>{title}</Box>)}{words}</Box></Box>
 }
 
 /** Whether he is only waving goodbye: there is nothing more to do with him. */
@@ -799,19 +826,19 @@ function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene,
       <Button key="edit" label={PLUGIN.edit} onPress={() => design($, mate)} />
       <Button key="swap" label={PLUGIN.swap} onPress={() => swap($)} />
       <Button key="hide" label={PLUGIN.hide} onPress={async () => { await sendHome($); $.ui.toast(PLUGIN.left(look.name)) }} />
-      <Progress label={PLUGIN.fullness} value={scene.fullness} />
+      <Box width={ROOM.words}><Progress label={PLUGIN.fullness} value={scene.fullness} /></Box>
     </Box>
   )
 }
 
-/** How many more there are, and how many of them need you: a button that shows who they are. */
-function drawCount($: EngineInterface, table: Table, more: number, needing: number, isAll: boolean) {
+/** How many more there are, and how many of them need you: a button that shows who they are. Its room is fixed, but it is no wider than its words. In a tight row it is level with the pictures. */
+function drawCount($: EngineInterface, table: Table, more: number, needing: number, isAll: boolean, isCompact: boolean) {
   const { Box, Text } = table
 
   return (
-    <Box alignSelf="center">
+    <Box alignItems="center" width={ROOM.more - 2} height={isCompact ? PICTURE.height : undefined}>
       {drawPlain(table, { key: 'more-chats', label: PLUGIN.moreChats(more, needing, isAll), onPress: () => unfold($, !isAll) }, (
-        <Box flexDirection="column" width={ROOM.more - 1 - LIT.across}>
+        <Box flexDirection="column">
           <Box columnGap={0.5}>
             <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.more(more)}</Text>
             <Text size="caption" dimColor>{isAll ? '▴' : '▾'}</Text>
@@ -830,27 +857,27 @@ function drawCount($: EngineInterface, table: Table, more: number, needing: numb
  */
 function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd, { isOpen, isAll, columns, under }: { isOpen: boolean; isAll: boolean; columns: number; under: RenderChildren }) {
   const { Box, Text } = table
-  const { isCompact, each, shown, hidden, more, needing, words } = lineUp(others, columns, !mine) as { isCompact: boolean; each: number; shown: Card[]; hidden: Card[]; more: number; needing: number; words: number }
+  const { isUnder, isCompact, each, shown, hidden, more, needing, words } = lineUp(others, columns, !mine) as { isUnder: boolean; isCompact: boolean; each: number; shown: Card[]; hidden: Card[]; more: number; needing: number; words: number }
   const left = more - hidden.length
 
   return (
     <Box flexDirection="column" gap="sm">
       {(mine || shown.length > 0) && (
-        <Box alignItems="flex-start" justifyContent="space-between" columnGap="md" rowGap="sm" flexWrap="wrap">
+        <Box flexDirection={isUnder ? 'column' : 'row'} alignItems="flex-start" justifyContent="space-between" columnGap="md" rowGap="sm">
           {mine && drawMine($, table, mine, isOpen, words)}
           {shown.length > 0 && (
-            <Box flexDirection="column" gap="xs" paddingRight={LIT.across}>
+            <Box flexDirection="column" gap="xs">
               {!isCompact && <Text size="caption" dimColor>{PLUGIN.others}</Text>}
               <Box alignItems={isCompact ? 'flex-start' : 'center'} gap="md">
                 {shown.map(card => drawOther($, table, card, isCompact, each))}
-                {more > 0 && drawCount($, table, more, needing, isAll)}
+                {more > 0 && drawCount($, table, more, needing, isAll, isCompact)}
               </Box>
             </Box>
           )}
         </Box>
       )}
       {isAll && more > 0 && hidden.length > 0 && (
-        <Box alignItems="flex-start" gap="md" flexWrap="wrap" paddingX={LIT.across}>
+        <Box alignItems="flex-start" gap="md" flexWrap="wrap">
           {hidden.map(card => drawOther($, table, card, true, ROOM.compactMost))}
           {left > 0 && <Box alignSelf="center"><Text size="caption" dimColor>{PLUGIN.more(left)}</Text></Box>}
         </Box>
@@ -1002,9 +1029,9 @@ export const register: Register = on => {
     const table = $.ui.resolve(e) as Table, rest = await read($, others), isAll = await read($, unfolded)
     await roll($, e.surface)   // last of all that is waited for: from here on it is drawn in one go
     const isMineThere = now.mode === 'mate' || now.mode === 'swap', me = isMineThere ? mine : null, isOpen = now.mode === 'swap' || (now.mode === 'mate' && now.isOpen)
-    const under = now.mode === 'design' ? drawDesigner($, table, now)
+    const under = now.mode === 'design' ? drawDesigner($, table, now, e.props.bodyColumns)
       : now.mode === 'invite' ? (now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table))
-        : now.mode === 'swap' ? drawSwap($, table, now, rest.busy)
+        : now.mode === 'swap' ? drawSwap($, table, now, rest.busy, e.props.bodyColumns)
           : me && isOpen && !isGoing(me) ? drawMenu($, table, me) : null
 
     return under || me || rest.cards.length ? drawMates($, table, me, rest, { isOpen, isAll, columns: e.props.bodyColumns, under }) : next(e)

@@ -136,6 +136,18 @@ versions:
   chat first, so that one who is done stays there to show you. Only you use a chat:
   a scheduled task or word from a helper that wakes one up does not call him there.
 
+What the band keeps to, however wide the window is:
+
+- **One thing, one button.** All of a chat lights up as one when you point at it.
+  Only "Send home" lies over it, on a mate who is done, and lights up by itself.
+- **Nobody is pushed about.** Every mate has a fixed place, which depends on how
+  many there are and never on what they say. The count of the rest is always on the
+  same line as they are.
+- **No line is wasted.** Where the others do not fit beside yours, they go under him
+  and get the whole line.
+- **What ends a job is in sight.** The app shows about 16 lines of the band and
+  scrolls the rest, so Save is above the choices, not after them.
+
 How it is built:
 
 - `hooks/register.tsx`: draws the band (the question, the designer, the mates)
