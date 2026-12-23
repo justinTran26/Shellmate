@@ -12,7 +12,7 @@ import { LivePlayer } from "./liveplayer.js";
 import { bearing } from "./render.js";
 import { ASK_TOOLS, STUFFED_FROM, toolFamily } from "./rules.js";
 import { Stage } from "./stage.js";
-import { HATCH_SHOW_MS, isSettled, playedOf } from "./svg.js";
+import { HATCH_SHOW_MS, isSettled, playedOf, settlesIn } from "./svg.js";
 
 /** Stats are rounded to steps: what is drawn from them does not change in between. */
 const stepped = value => Math.round(value * 20) / 20;
@@ -39,7 +39,8 @@ export class PanelPet {
     this.now = now;
     this.mapper = new HookMapper();
     this.player = new LivePlayer({ now });
-    this.stage = new Stage();
+    this.stage = new Stage({ hurries: false });
+    this.left = Infinity;      // how long until the picture changes by itself (ms), as of the last look
     this.window = 0;
     this.room = 0;             // how much fits before Claude Code makes room by itself, where that is less than the window
     this.id = "";              // the mate's: it says when his birthday is
@@ -124,6 +125,7 @@ export class PanelPet {
     const snapshot = this.player.snapshot();
     snapshot.stuffed = snapshot.stats.fullness * this.window >= STUFFED_FROM * Math.min(this.window, this.room || this.window) && this.window > 0;
     const view = this.stage.show(snapshot, this.now()), { label, detail } = view.state === "sick" ? stoppedBy(view.facts.sickCause) : caption(view);
+    this.left = Math.min(...[this.stage.left, settlesIn(view, view.act.since), HATCH_SHOW_MS - view.hatch].filter(ms => ms > 0));
     const scene = {
       state: view.state, tool: view.tool, variant: view.act.variant,
       settled: isSettled(view, view.act.since), hatching: view.state !== "egg" && view.hatch < HATCH_SHOW_MS,

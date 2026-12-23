@@ -91,6 +91,10 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   whenever the picture in it changes, so the pet flashes each time he does
   something else. What should happen under the pointer goes in a `Box` with
   `hover`, as in `drawPet` in `hooks/register.tsx`.
+- **One picture melts into the next.** A picture that moves goes through
+  `moving` in `hooks/register.tsx`, which asks the film (`src/film.js`) what to
+  show. Never put `animatedSvg` on screen directly: it would be a hard cut, and
+  one letter that differs for no reason starts him over.
 - **Nothing random in the pet.** Every animation stands for something that
   happened in the session, and the same moment of the same session always
   looks the same. Which version plays is decided in `src/direct.js` from

@@ -79,6 +79,39 @@ test("something that came and went meanwhile is shown before going back to think
   }
 });
 
+test("what is caught up on is seen, and not gone in a blink", () => {
+  const thinking = view("idle", "calm");
+  for (const hurries of [true, false]) for (const [group, versions] of Object.entries(LENGTHS)) for (const [variant, { ms, once }] of Object.entries(versions)) {
+    if (["egg", "idle", "asleep", "waiting", "swarming"].includes(group)) continue;   // these are not caught up on
+    const isWork = !STATES.includes(group), other = group === "Edit" ? read() : view("working", "diff", { tool: "Edit" });
+    const missed = view(isWork ? "working" : group, variant, { tool: isWork ? { Todo: "TodoWrite", Other: "SomethingNew", Mcp: "mcp__a__b" }[group] ?? group : "" });
+    const stage = new Stage({ hurries });
+    run(stage, other, 0, 1000);
+    run(stage, missed, 1016, 300);
+    let seen = 0;
+    for (let t = 1332; t < 9000; t += FRAME) if (stage.show(thinking, t).act.variant === variant) seen += FRAME;
+    assert.ok(seen >= Math.min(ms, HURRY_MS) - FRAME, `${group}:${variant}${once ? "" : ", which goes round,"} is there for ${seen} ms`);
+  }
+});
+
+test("where nothing can be played faster, he finishes what is nearly over and leaves the rest, always at his own speed", () => {
+  const { ms } = LENGTHS.Read.code;
+  for (const [played, leaves] of [[200, HURRY_MS], [1000, HURRY_MS], [2000, 2000], [ms - 800, ms], [ms - HURRY_MS, ms]]) {
+    const stage = new Stage({ hurries: false });
+    let out = stage.show(read({ since: played }), 0), last = played;
+    assert.equal(stage.left, Infinity, "nothing is waiting");
+    for (let t = 0; out.tool === "Read"; t += FRAME) {
+      out = stage.show(grep(), t);
+      if (out.tool !== "Read") break;
+      assert.equal(out.act.since, played + t, "at his own speed");
+      assert.equal(stage.left, leaves - out.act.since, "and it is known when");
+      last = out.act.since;
+    }
+    assert.ok(last <= leaves && last > leaves - FRAME - 1, `from ${played} he goes on to ${last}, for ${leaves}`);
+    assert.equal(out.act.since, 0);
+  }
+});
+
 test("what little is left is played at its own speed", () => {
   const stage = new Stage(), nearly = LENGTHS.Read.code.ms - 800;
   stage.show(read({ since: nearly }), 0);

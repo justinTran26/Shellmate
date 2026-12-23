@@ -87,6 +87,8 @@ function drawEgg(ctx, a, since, now) {
   stamp(ctx, p, SCREEN.LEFT + EGG_SHIFT + rock, SCREEN.TOP);
 }
 const EGG_SHIFT = 7, STILL_SHIFT = 7;   // with nothing beside him he stands in the middle
+/** How far to the right of his usual place he stands in a scene. */
+export const shiftOf = ({ state, variant }) => (state === "egg" ? EGG_SHIFT : state === "idle" && variant === "still" ? STILL_SHIFT : 0);
 
 /** Bits of shell flying off a guy who has just hatched. */
 function drawShell(p, hatch) {
@@ -134,7 +136,7 @@ export function createRenderer(ctx) {
     if (info.greet !== undefined) scene.pose = greeting(scene, info.greet > 0);
     else if (info.glance) scene.pose = glancing(scene.pose, since / 1000);
     const a = scene.sick ? mix(colours.a, SICKLY, 0.6) : colours.a, tones = { a, b: colours.b }, light = scene.night ? NIGHT : WHITE;
-    const shift = state === "idle" && variant === "still" ? STILL_SHIFT : 0, left = SCREEN.LEFT + shift;
+    const shift = shiftOf({ state, variant }), left = SCREEN.LEFT + shift;
     drawBackdrop(ctx, SCREEN, mix(a, light, scene.night ? 0.88 : 0.78), mix(a, light, scene.night ? 0.7 : 0.58), guy.floats, shift);
 
     const jump = scene.dy || 0, reaching = Boolean(scene.pose.reach);

@@ -10,6 +10,10 @@
  * thinking or sleep; anything else is left to the log. So the pet is never
  * more than two times HURRY_MS behind.
  *
+ * The plugin's pictures play by themselves and cannot be sped up. There an
+ * animation with more than HURRY_MS left is not finished: it has its HURRY_MS
+ * on screen, and then melts into the next one (see film.js).
+ *
  * It keeps its own time, which is why the pet carries on moving while a replay
  * is paused or over. Pure logic, no drawing.
  */
@@ -73,7 +77,12 @@ export function previewTime(view, ms, every) {
 }
 
 export class Stage {
-  constructor() { this.take = 0; this.reset(); }   // `take`: how many animations it has begun
+  /** @param {{ hurries?: boolean }} [options] hurries: whether the rest of an animation can be played faster */
+  constructor({ hurries = true } = {}) {
+    this.hurries = hurries;
+    this.take = 0;         // how many animations it has begun
+    this.reset();
+  }
 
   /** Forget what is on: the next view is shown as it is. For a jump in time, where there is nothing to finish. */
   reset() {
@@ -86,6 +95,16 @@ export class Stage {
     this.again = false;    // an animation with an ending has been asked for once more
     this.last = 0;
     this.missed = null;    // the latest view worth showing that came up while another was being finished
+  }
+
+  /** How long until something else starts (ms), if the session does not change its mind: Infinity when nothing is waiting. */
+  get left() { return this.end < 0 ? Infinity : Math.max(0, this.end - this.played) / this.rate; }
+
+  /** Where the animation that is on has to get to before it may make way: the end of this round, one that has only just begun included. */
+  #endOf({ ms, once: ends }) {
+    if (!ms) return this.played;
+    const end = ends ? Math.max(ms, this.played) : Math.ceil(Math.max(1, this.played) / ms) * ms;
+    return this.hurries || end - this.played <= HURRY_MS ? end : Math.max(HURRY_MS, this.played);
   }
 
   #begin(view, scene, played) {
@@ -104,7 +123,7 @@ export class Stage {
     this.last = now;
     if (!this.view) this.#begin(view, scene, since);
     else {
-      const { ms, once: ends } = lengthOf(this.view);
+      const length = lengthOf(this.view), { ms, once: ends } = length;
       if (scene === this.scene) {
         // The same animation, perhaps for another file: it carries on, without a jump back to the start.
         this.end = -1; this.rate = 1; this.view = view; this.missed = null;
@@ -113,7 +132,7 @@ export class Stage {
         if (this.again && this.played >= ms) this.#begin(view, scene, 0);
       } else {
         if (this.end < 0) {
-          this.end = ends ? Math.max(ms, this.played) : ms ? Math.ceil(this.played / ms) * ms : this.played;
+          this.end = this.#endOf(length);
           this.rate = Math.max(1, (this.end - this.played) / HURRY_MS);
         }
         if (!PASSING.includes(view.state)) this.missed = { view, scene };

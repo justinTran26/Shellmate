@@ -4,10 +4,11 @@
  * (hooks/register.tsx), which can show a drawing but not run one frame by
  * frame. The frames come from render.js, so he looks as he does on the page.
  * Every picture is whole by itself: the app shows it as a plain image, and
- * swaps it for the next one without a gap.
+ * swaps it for the next one without a gap. The next one begins with what was on
+ * screen and lets that melt away (see playing), so nothing jumps either.
  * No DOM: it only makes text.
  */
-import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "./render.js";
+import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait, shiftOf } from "./render.js";
 import { lengthOf } from "./stage.js";
 
 /** The longest drawing Claude Code takes, in characters. */
@@ -21,6 +22,8 @@ const STEP_MS = 80;
 const LOOP_MIN_MS = Object.freeze([4000, 2000, 1]);
 /** Under the pointer he waves: his hand is up for this long, and then down. */
 const WAVE_MS = 240;
+/** How long one picture takes to melt into the next. Shorter than the plugin's look at what he is doing, so that it is over before there can be another. */
+export const MELT_MS = 200;
 /** For someone who asked for less motion: only what is there at the moment of rest is drawn. */
 const CALM = "@media (prefers-reduced-motion:reduce){g g{opacity:0!important}g .r{opacity:1!important}}";
 /** How long the egg takes to crack as far as it goes, */
@@ -30,12 +33,13 @@ const EGG_ROCK_MS = 2800;
 /** How long the bits of shell fly when he hatches (HATCH_MS in render.js), rounded up. */
 export const HATCH_SHOW_MS = 960;
 
-/** Whether an animation has come to its end, and only fidgets from here on. */
-export const isSettled = (view, played) => {
-  if (view.state === "egg") return played >= EGG_MS;
-  const { ms, once } = lengthOf(view);
-  return once && played >= ms;
+/** How long until an animation comes to its end and only fidgets (ms): 0 once it has, Infinity for one that goes round. */
+export const settlesIn = (view, played) => {
+  const { ms, once } = view.state === "egg" ? { ms: EGG_MS, once: true } : lengthOf(view);
+  return once ? Math.max(0, ms - played) : Infinity;
 };
+/** Whether it has. */
+export const isSettled = (view, played) => settlesIn(view, played) === 0;
 
 /** How far he is into the picture that shows this, when he is `played` ms into the animation: once that has settled there is a picture of its own for the rest. */
 export function playedOf(view, played) {
@@ -162,9 +166,12 @@ export function momentsOf(scene, least = LOOP_MIN_MS[0]) {
   return { moments, ms, loop, rest: loop ? Math.floor(count / 2) : count - 1 };
 }
 
-/** A picture of his whole screen: `sky` all over, and `drawings` on it. A line is drawn around its middle, so everything moves down half a pixel to land on the grid. */
-const screen = (sky, drawings, scale, styles = "") => `<svg xmlns="http://www.w3.org/2000/svg" width="${SCREEN.W * scale}" height="${SCREEN.H * scale}" viewBox="0 0 ${SCREEN.W} ${SCREEN.H}" shape-rendering="crispEdges">` +
-  `${styles && `<style>${styles}</style>`}<rect width="${SCREEN.W}" height="${SCREEN.H}" rx="3" fill="${sky}"/><g transform="translate(0 .5)">${drawings}</g></svg>`;
+/**
+ * A picture of his whole screen: `sky` all over, and `drawings` on it. A line is drawn around its middle, so everything
+ * moves down half a pixel to land on the grid. `shift`: how far out of his usual place he stands, for the next picture to know.
+ */
+const screen = (sky, drawings, scale, { styles = "", shift = 0 } = {}) => `<svg xmlns="http://www.w3.org/2000/svg" width="${SCREEN.W * scale}" height="${SCREEN.H * scale}" viewBox="0 0 ${SCREEN.W} ${SCREEN.H}" shape-rendering="crispEdges">` +
+  `${styles && `<style>${styles}</style>`}<rect width="${SCREEN.W}" height="${SCREEN.H}" rx="3" fill="${sky}"/><g transform="translate(0 .5)"${shift ? ` data-x="${shift}"` : ""}>${drawings}</g></svg>`;
 
 function compose(scene, look, scale, least) {
   const { moments, ms, loop, rest } = momentsOf(scene, least), frames = moments.map(moment => paint(scene, look, moment)), sky = frames[0][0];
@@ -173,7 +180,7 @@ function compose(scene, look, scale, least) {
   const moving = [byRhythm, byFrame].map(cut => cut(frames, usual, moves).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
     `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${drawCells(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
     .sort((p, q) => p.length - q.length)[0];
-  return screen(sky, drawCells(new Map([...usual.entries()].filter(([, colour]) => colour !== sky))) + moving, scale, moving && CALM);
+  return screen(sky, drawCells(new Map([...usual.entries()].filter(([, colour]) => colour !== sky))) + moving, scale, { styles: moving && CALM, shift: shiftOf(scene) });
 }
 
 /**
@@ -199,19 +206,44 @@ export function greetingSvg(scene, look, scale = 4) {
   if (scene.state === "egg" || scene.hatching) return "";
   const { moments, rest } = momentsOf(scene), [down, up] = [0, 1].map(greet => paint(scene, look, moments[rest], greet)), sky = down[0], cells = [...down.keys()];
   const still = new Map(cells.filter(cell => down[cell] !== sky).map(cell => [cell, down[cell]])), moved = new Map(cells.filter(cell => up[cell] !== down[cell]).map(cell => [cell, up[cell]]));
-  return screen(sky, `${drawCells(still)}<g opacity="0">${drawCells(moved)}<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g>`, scale, CALM);
+  return screen(sky, `${drawCells(still)}<g opacity="0">${drawCells(moved)}<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g>`, scale, { styles: CALM });
+}
+
+/** What a picture shows when it has been playing for `ms`, standing still: the drawing alone, to put into another picture. */
+export function frameAt(svg, ms) {
+  const [, length, isLoop] = / dur="(\d+)ms" (repeatCount)?/.exec(svg) ?? [], at = length ? (isLoop ? (ms % length) / length : ms / length) : 0;
+  return svg.slice(svg.indexOf("<rect"), svg.lastIndexOf("</svg>")).replace(/<g[^>]* opacity="[01]">(.*?)<animate [^>]*values="([^"]+)" keyTimes="([^"]+)"\/><\/g>/g, (_, drawing, values, times) =>
+    values.split(";")[times.split(";").findLastIndex(time => Number(time) <= at)] === "1" ? drawing : "");
+}
+
+/** How far to the right he stands in a picture, or in what frameAt made of it. */
+const placeIn = picture => Number(/ data-x="(\d+)"/.exec(picture)?.[1] ?? 0);
+/** Move what is drawn in a picture: from `x` pixels out of its place, one at a time and `steps` in all, for as long as the melting takes. */
+const sliding = (picture, x, steps) => picture.replace(/<g transform="translate\(0 \.5\)"[^>]*>/, group =>
+  `${group}<animateTransform attributeName="transform" type="translate" additive="sum" calcMode="discrete" dur="${MELT_MS}ms" values="${Array.from({ length: Math.abs(steps) }, (_, i) => `${x + i * Math.sign(steps)} 0`).join(";")}"/>`);
+/** With less motion there is none of this: the next picture is simply there. */
+const AT_ONCE = "@media (prefers-reduced-motion:reduce){.m{display:none}svg>g{transform:translateY(.5px)!important}}";
+
+/**
+ * A picture that begins with what was on screen until now, and lets that melt away. What is the same in both does not
+ * change for a moment. If he stands somewhere else in it, he goes there: the two move together, so there is never a second him.
+ */
+function melting(svg, before) {
+  const way = placeIn(svg) - placeIn(before), [next, last] = way ? [sliding(svg, -way, way), sliding(before, 0, way)] : [svg, before];
+  return next.replace(/<\/svg>$/, () => `<style>${AT_ONCE}</style><g class="m" opacity="0">${last}<animate attributeName="opacity" dur="${MELT_MS}ms" fill="freeze" values="1;0"/></g></svg>`);
 }
 
 /**
  * One showing of a picture. The browser keeps pictures it has shown, with the time they have got to: one that plays once
  * would be over already when it comes up again. So each showing is marked as its own (`take`).
  * @param {number} [from] how far into it he is: a picture that changes in the middle of an animation goes on from there
+ * @param {string} [before] what was on screen until now (see frameAt)
  */
-export function playing(svg, take, from = 0) {
+export function playing(svg, take, from = 0, before = "") {
   const marked = svg.replace("<svg ", `<svg id="t${take}" `), [, ms] = / dur="(\d+)ms" fill="freeze"/.exec(svg) ?? [];
   const late = Math.min(Math.round(from / STEP_MS) * STEP_MS, ms ? ms - STEP_MS : Infinity);   // one that is over before it begins would not be shown at all
   const joined = late > 0 ? marked.replaceAll(" dur=", ` begin="-${late}ms" dur=`) : marked;
-  return [joined, marked].find(picture => picture.length <= SVG_MAX) ?? svg;
+  return [before && melting(joined, before), joined, marked].find(picture => picture && picture.length <= SVG_MAX) ?? svg;
 }
 
 /** A still picture for the designer's buttons: all of him, or only his face. */

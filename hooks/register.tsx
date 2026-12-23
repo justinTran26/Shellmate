@@ -15,13 +15,14 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import { NAME_MAX, PARTS, cleanName, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
+import { Film } from '../src/film.js'
 import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
 import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, crowd, draftFor, hasLeft, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
 import { GOES_ON, GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
-import { EGG_MS, animatedSvg, greetingSvg, playing, stillSvg, swatchSvg } from '../src/svg.js'
+import { EGG_MS, animatedSvg, greetingSvg, stillSvg, swatchSvg } from '../src/svg.js'
 import { COLORS } from '../src/wardrobe.js'
 import type { Card, Choice, Crowd, Look, Mate, Pose, Scene, Shown, View } from '../types'
 
@@ -538,13 +539,25 @@ function remembered(key: string, make: () => string) {
   return svg
 }
 
+/** What each window has on screen. */
+const films = new Map<string, Film>()
+let film = new Film()   // of the window that is being drawn
+
+/** Everything in this window is about to be drawn, in one go. */
+async function roll($: EngineInterface, surface: string) {
+  const time = await $.clock.now()
+  film = films.get(surface) ?? new Film()
+  films.set(surface, film)
+  film.roll(time)
+}
+
 type Doing = Pose & { glance?: boolean }
 
-/** What he is doing, and what he does instead while the pointer is on him. */
-function moving({ state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance, take, from }: Doing, { name, ...body }: Look) {
+/** What he is doing, and what he does instead while the pointer is on him. `place`: where on screen he is, for one picture there to melt into the next. */
+function moving(place: string, { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance, take, from }: Doing, { name, ...body }: Look) {
   const pose = { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance }, key = JSON.stringify([pose, body])
 
-  return { doing: playing(remembered(key, () => animatedSvg(pose, body, 1)), take, from), greeting: () => remembered('hello' + key, () => greetingSvg(pose, body, 1)) }
+  return { doing: film.show(place, remembered(key, () => animatedSvg(pose, body, 1)), take, from), greeting: () => remembered('hello' + key, () => greetingSvg(pose, body, 1)) }
 }
 
 /**
@@ -553,7 +566,7 @@ function moving({ state, tool, variant, settled, hatching, babies, mood, energy,
  * flash each time he did something else. The app itself puts the second picture over the first, and nothing else moves.
  */
 function drawPet({ Box, Svg }: Table, key: string, scene: Doing, look: Look, scale: number, alt: string) {
-  const { doing, greeting } = moving(scene, look), hello = greeting()
+  const { doing, greeting } = moving(key, scene, look), hello = greeting()
 
   return (
     <Box key={`pet:${key}`} flexShrink={0}>
@@ -732,7 +745,7 @@ function drawOther($: EngineInterface, table: Table, card: Card, isCompact: bool
   const isTight = isCompact && isOver && Boolean(name) && each < ROOM.compactMost
   const pose = card.mate ? scene : eggFor(card), alt = name || PLUGIN.noMate
   // In a button he does not wave: it lights up instead.
-  const picture = card.link ? <Svg source={moving(pose, look).doing} {...sized(SCALE.other)} alt={alt} /> : drawPet(table, card.id, pose, look, SCALE.other, alt)
+  const picture = card.link ? <Svg source={moving(card.id, pose, look).doing} {...sized(SCALE.other)} alt={alt} /> : drawPet(table, card.id, pose, look, SCALE.other, alt)
   const title = <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
   const words = (
     <Box columnGap={0.5} width={isOver ? width : undefined}>
@@ -858,7 +871,12 @@ export const register: Register = on => {
     // The switch has names of its own, so that it is in the list you get when you type a slash.
     await $.command.register({ name: 'shellmate-on', description: PLUGIN.commandOn, immediate: true })
     await $.command.register({ name: 'shellmate-off', description: PLUGIN.commandOff, immediate: true })
-    $.clock.every(LOOK_MS, alone(() => refresh($)))
+    // What he is at can come to an end before the next look: then there is one more, right at that moment, or a loop would have started over by the time he is seen to.
+    const look = alone(() => refresh($))
+    $.clock.every(LOOK_MS, async () => {
+      await look()
+      if (pet.left < LOOK_MS) $.clock.after(Math.ceil(pet.left), look)
+    })
     $.clock.every(CROWD_MS, alone(() => lookAround($)))
     $.clock.every(CROWD_MS, alone(() => readTitle($)))
     const started = await next(e)
@@ -982,6 +1000,7 @@ export const register: Register = on => {
 
     // Whatever is open, the other chats stay in sight above it. Yours does too, but not while you are asked about him or are changing him: then he is in there.
     const table = $.ui.resolve(e) as Table, rest = await read($, others), isAll = await read($, unfolded)
+    await roll($, e.surface)   // last of all that is waited for: from here on it is drawn in one go
     const isMineThere = now.mode === 'mate' || now.mode === 'swap', me = isMineThere ? mine : null, isOpen = now.mode === 'swap' || (now.mode === 'mate' && now.isOpen)
     const under = now.mode === 'design' ? drawDesigner($, table, now)
       : now.mode === 'invite' ? (now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table))

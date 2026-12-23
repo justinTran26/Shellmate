@@ -50,6 +50,20 @@ test("an error that ends the turn needs you too, and says what it was, until you
   assert.equal(after(5000).needsYou, false);
 });
 
+test("he says when his picture will change by itself, and looked at then it does", () => {
+  const { pet, after, hear, call } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  assert.equal(pet.left, Infinity, "he thinks for as long as nothing happens");
+  hear("PreToolUse", call);
+  let scene = pet.scene();
+  assert.equal(scene.state, "idle", "a round of thinking is finished first");
+  assert.ok(pet.left > 0 && pet.left <= 1500, String(pet.left));
+  scene = after(pet.left - 1);
+  assert.equal(scene.state, "idle");
+  scene = after(pet.left);
+  assert.deepEqual([scene.state, scene.from], ["working", 0], "not a moment later, and from the beginning");
+});
+
 test("a picture that changes in the middle of an animation goes on from there, and a new animation starts at its beginning", () => {
   const { after, hear, call } = setup();
   hear("UserPromptSubmit"); after(3000);

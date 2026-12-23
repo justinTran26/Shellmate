@@ -149,6 +149,11 @@ How it is built:
   many times a second is not an option. So each animation is one SVG that holds
   all its frames and plays them itself, within the 131,072 characters allowed.
   It is shown as a plain image, which the app swaps for the next without a gap.
+- `src/film.js`: no switch is a cut. The next picture begins with exactly the
+  frame that was on screen, which melts away in `MELT_MS`; what is the same in
+  both never changes, and if he stands somewhere else he steps over. A picture
+  cannot be sped up, so here an animation with more than `HURRY_MS` left is not
+  finished first: he leaves it, at his own speed.
 
 Next, in this order:
 

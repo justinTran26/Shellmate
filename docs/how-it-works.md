@@ -137,6 +137,7 @@ src/
   mates.js       the plugin's mates: the ones you designed, and who is out in which session
   panel.js       the plugin's pet: one live session, boiled down to what to draw
   svg.js         an animation as one picture that plays by itself, for the plugin
+  film.js        which of those pictures is on screen, so that each melts into the next
   main.js        wires it all to the page
 hooks/           the plugin: register.tsx connects Claude Code to the engine in src/, and
                  *.test.tsx, with testkit.ts, are its tests
@@ -162,8 +163,9 @@ on an answer.
 
 The plugin has a front end of its own too: hooks inside Claude Code →
 `src/panel.js` → the same mapper, player and stage → `src/svg.js`, which turns
-the renderer's frames into one picture that moves by itself. No server is
-involved.
+the renderer's frames into one picture that moves by itself → `src/film.js`,
+which begins each picture with what was on screen before it and lets that melt
+away. No server is involved.
 
 Only `main.js`, `builder.js`, `dashboard.js` and `popout.js` touch the page. Everything else is plain logic
 that also runs in Node, which is what makes it testable, and the lint
