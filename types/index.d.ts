@@ -31,9 +31,9 @@ export type Card = { id: string; mate: string; look: Look; project: string; titl
 /** What is above the message box. */
 export type View =
   | { mode: 'off' }
-  /** Would you like one? Asked only while you have none. */
-  | { mode: 'invite' }
-  /** Who shall take over from the one who is here? `isAll`: every mate, and not just the latest few. */
+  /** Would you like him in this chat? `who` is null while you have no mates: then you are offered the designer. */
+  | { mode: 'invite'; who: Mate | null }
+  /** Who shall it be instead? `isAll`: every mate, and not just the latest few. */
   | { mode: 'swap'; mates: Mate[]; isAll: boolean }
   /** The designer. `id` is the mate being changed, or "" for a new one; `part` is the row of choices that is open. */
   | { mode: 'design'; id: string; look: Look; part: string }

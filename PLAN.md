@@ -120,8 +120,8 @@ versions:
   Everything is in the band above the message box.
 - **Nothing to manage.** With a thousand chats open you see the few that matter:
   those that need you, then those at work, then those that finished last. Your
-  mate comes by himself, goes when a chat has been quiet for 15 minutes, and is
-  back when you use it. A new idea that needs tidying up after is not worth it.
+  mate asks once in a new chat, or never if you like, goes when a chat has been
+  quiet for 15 minutes, and is back when you use it. A new idea that needs tidying up after is not worth it.
 
 How it is built:
 

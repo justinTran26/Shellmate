@@ -1,7 +1,7 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAND, BO, START, card, engine } from './testkit'
+import { BAND, START, WELCOME, card, engine } from './testkit'
 
 const run = (args: string) => ({ command: 'shellmate', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as never
 
@@ -26,7 +26,7 @@ describe('/shellmate', () => {
   })
 
   test('turns Shellmate off and on, here and in every other chat', async ($, on) => {
-    const { clock, kept } = engine(on, { store: { mates: [BO], 'out:a': card('Zed') } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed') } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await ui.findAll({ type: 'Svg' })).length
@@ -35,7 +35,7 @@ describe('/shellmate', () => {
       await say($, no!)
       expect(await count()).toBe(0)
       expect(kept['out:me']).toBeUndefined()
-      expect(await say($, yes!)).toMatch(/is on/)
+      expect(await say($, yes!)).toMatch(/is on|by himself/)
       expect(await count()).toBe(2)
     }
     kept['when'] = 'never'   // turned off in another chat

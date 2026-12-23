@@ -280,6 +280,7 @@ export const PLUGIN = Object.freeze({
   command: "Bring your Shellmate into this chat, or design a new one",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
+  ask: name => "Bring " + name + " into this chat?", asking: "He will act out what Claude is doing.", someone: "Someone else", always: "Always",
   swapping: "Who should be here?",
   bring: name => "Bring " + name, designFirst: "Design your Shellmate", designNew: "Design a new one",
   notNow: "Not now", neverAsk: "Never", keep: name => "Keep " + name, more: count => "+" + count + " more",
@@ -290,11 +291,12 @@ export const PLUGIN = Object.freeze({
   needsYou: "Needs you",
   goTo: (where, label) => `${where}. ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.",
   left: name => name + " has left this chat. /shellmate brings him back, and /shellmate off turns Shellmate off everywhere.",
-  on: "Shellmate is on: your mate comes to every chat by himself.",
+  on: "Shellmate is on, and asks in each new chat.",
+  willCome: "Your mate now comes to every chat by himself. /shellmate ask makes him ask again.",
   off: "Shellmate is off in every chat. Type /shellmate whenever you want him back.",
   look: "Look above the message box.",
   desktopOnly: "Shellmates live in the Claude desktop app. This session is not open there.",
-  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, on or off.`,
+  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, ask, always or off.`,
 });
 
 /** 83000 -> "1:23"; 3725000 -> "1:02:05" */

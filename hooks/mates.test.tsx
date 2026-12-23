@@ -2,11 +2,11 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { OTHERS_MAX, REST_MS } from '../src/mates.js'
-import { BAND, BO, HERE, START, THERE, card, engine } from './testkit'
+import { BAND, BO, HERE, START, THERE, WELCOME, card, engine } from './testkit'
 
 describe('the mates', () => {
   test('of your other sessions stand beside yours, and leave when their session does', async ($, on) => {
-    const { clock, kept } = engine(on, { store: { mates: [BO], 'out:a': card('Zed'), 'out:b': card('Fig', { since: 2 }, { needsYou: true, label: 'Needs you' }) } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed'), 'out:b': card('Fig', { since: 2 }, { needsYou: true, label: 'Needs you' }) } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -22,7 +22,7 @@ describe('the mates', () => {
   })
 
   test('a click on another one takes you to his chat, and opens nothing else', async ($, on) => {
-    const { seen, clock, kept } = engine(on, { store: { mates: [BO], 'out:a': card('Zed', { link: THERE, title: 'Fix the till' }), 'out:b': card('Fig', { since: 2, link: 'https://evil.example' }) } })
+    const { seen, clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { link: THERE, title: 'Fix the till' }), 'out:b': card('Fig', { since: 2, link: 'https://evil.example' }) } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -37,7 +37,7 @@ describe('the mates', () => {
   test('of a thousand chats only those that matter are shown, and nobody has to tidy them', async ($, on) => {
     const lots = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ['out:' + i, card('Zed' + i, { since: i, quiet: 1 + i, project: 'chat ' + i }, { state: 'asleep', label: 'Done' })]))
     lots['out:500'] = card('Fig', { project: 'the urgent one' }, { needsYou: true, label: 'Needs you' })
-    const { clock } = engine(on, { store: { mates: [BO], ...lots } })
+    const { clock } = engine(on, { store: { ...WELCOME, ...lots } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'desktop' })
@@ -48,7 +48,7 @@ describe('the mates', () => {
   })
 
   test('yours goes when the chat has been quiet for long, here and in the others, and comes back when you use it', { timeoutMs: 30000 }, async ($, on) => {   // it lives through every tick of that time
-    const { clock, kept } = engine(on, { store: { mates: [BO] } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
     await clock.settle()
@@ -71,7 +71,7 @@ describe('the mates', () => {
   })
 
   test('a look you change in another chat is changed here too', async ($, on) => {
-    const { clock, kept } = engine(on, { store: { mates: [BO] } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -82,7 +82,7 @@ describe('the mates', () => {
   })
 
   test('yours acts out what the session does, and changes none of it', async ($, on) => {
-    const { clock, kept } = engine(on, { store: { mates: [BO] } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
     on('classic.UserPromptSubmit', () => ({}))
     on('classic.SessionEnd', () => ({}))
     await $.classic.UserPromptSubmit({ prompt: 'hello' })
@@ -99,7 +99,7 @@ describe('the mates', () => {
   })
 
   test('yours can be changed, swapped or sent home', async ($, on) => {
-    const { clock, kept } = engine(on, { store: { mates: [BO] } })
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -121,7 +121,7 @@ describe('the mates', () => {
   })
 
   test('every screen can be drawn on every surface', async ($, on) => {
-    const { clock } = engine(on, { store: { mates: [BO], 'out:a': card('Zed') } })
+    const { clock } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed') } })
     await $.session.start(START)
     await clock.settle()
     const all = await Promise.all((['desktop', 'vscode', 'mobile', 'terminal'] as const).map(surface => $.ui.mount({ ...BAND, surface })))

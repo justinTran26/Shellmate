@@ -18,6 +18,9 @@ const DOING = { state: 'working', tool: 'Bash', variant: 'test', settled: false,
 export const card = (name: string, more = {}, doing = {}) =>
   ({ mate: name, look: { ...LOOK, name }, project: 'blog', since: 1, at: 0, scene: { ...DOING, ...doing }, ...more })
 
+/** He may come without asking: for tests about what happens once he is there. */
+export const WELCOME = { when: 'always', mates: [BO] }
+
 /** `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
 export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown> } = {}) {
   const seen = { panes: 0, asked: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}

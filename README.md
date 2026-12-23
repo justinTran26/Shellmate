@@ -31,8 +31,10 @@ OK. There is no side pane, no server to start and no link to open.
 
 After that there is nothing to manage:
 
-- **He comes by himself**, to every chat you open. A project keeps the mate it
-  had last.
+- **He asks before he joins.** Each new chat asks **Bring Pip into this chat?**
+  (or whatever you named him), with the mate that project had last. One click
+  and he is in. Go on working and the question goes away by itself. Press
+  **Always** and he comes without asking.
 - **You see the other chats that matter**, each with its name and what it is
   doing: those that need you first, then those at work, then those that finished
   last. There are never more than four, however many chats you have. Click a
@@ -65,7 +67,8 @@ swap him for another, or send him home. If you would rather type:
 | `/shellmate design` | Design a new one |
 | `/shellmate hide` | Send him home from this chat |
 | `/shellmate off` | Turn Shellmate off in every chat |
-| `/shellmate on` | Turn it on again |
+| `/shellmate ask` | Ask in each new chat (how it starts out); also turns it on again |
+| `/shellmate always` | Let him come to every chat without asking |
 
 What to know:
 
