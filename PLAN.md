@@ -171,7 +171,7 @@ What the parser relies on today:
   `toolDenialKind`) shows that the call waited for them.
 
 Still open: transcripts do not say how big the context window was (fullness
-is inferred, see the README's known limits), and they record that a
+is inferred, see the known limits in docs/browser.md), and they record that a
 permission prompt was answered but not when. All of this was read off one
 setup (the Claude desktop app) and has not been compared with the terminal
 CLI's files.
@@ -227,7 +227,7 @@ What the reference settled, against the earlier draft of this section:
 - **`model` and `context_window` do exist**, on tool events and `Stop`, from
   Claude Code 2.1.345. `context_window.context_window_size` sets the size
   fullness is measured against; without it the size is assumed (see the
-  README's known limits).
+  known limits in docs/browser.md).
 - **Token counts are not in any hook.** They are read from the `usage`
   numbers in the transcript at `transcript_path`, by the server, a moment
   after an event. Nothing but those numbers is read.
@@ -316,7 +316,7 @@ they run out. The durations are constants in the same file.
 
 One pose per tool family, and several versions of most states. The lists are
 `VARIANTS` and `TOOL_VARIANTS` in `src/direct.js`, the rules that choose
-between them are in `direct()` there, and the README has the table. The
+between them are in `direct()` there, and docs/how-it-works.md has the table. The
 drawings are in `src/scenes.js`; `npm run shots -- --all` puts every one of
 them on a single sheet.
 
@@ -419,7 +419,7 @@ yardstick (5.5).
 
 ## 7. Folder layout
 
-The README's "How it is put together" lists what is there.
+"How it is put together" in docs/how-it-works.md lists what is there.
 
 ## 8. Milestones
 

@@ -1,0 +1,132 @@
+# How Shellmate works
+
+Every animation stands for something that happened in the session, and nothing
+is random. This page says what each pose means, what decides which version of it
+you see, and how the code is laid out.
+
+- [What each pose means](#what-each-pose-means)
+- [Versions of each state](#versions-of-each-state)
+- [How it is put together](#how-it-is-put-together)
+
+## What each pose means
+
+A few words first. A *turn* is one prompt from you and everything the agent
+does in answer. A *tool* is anything the agent does besides talk: read a file,
+edit one, run a command. *Tokens* are the units a model counts text in, and the
+*context window* is how many of them it can keep in view at once.
+
+| State | When |
+|---|---|
+| Egg | Before the session starts |
+| Thinking | A turn is in progress and nothing else is happening |
+| Talking | The agent said something to you |
+| Working | A tool is running, with a pose per tool: reading, editing, writing, running a command, searching, looking something up on the web, calling a helper agent, updating its to-do list, using a connector (an MCP tool) |
+| Waiting for you | A permission request, a question put to you, or a plan waiting for approval. Saying no is not counted as a failure. |
+| Oops | A tool call failed |
+| Dizzy | The very same call repeated (`LOOP_REPEATS` times within the last `LOOP_WINDOW` calls, in `src/rules.js`) and getting the same answer each time, with no edit in between. Fixing and re-running is not a loop; neither is reading different parts of one file. |
+| Feeling sick | An API error ended the turn |
+| Party | A test run passed (judged by what it printed as well as its exit status), or the session ended cleanly |
+| Asleep | The turn ended, so the next move is yours |
+
+When two apply at once, the order in `STATES` in `src/pet.js` decides which one
+shows.
+
+Three bars go with the pet. **Fullness** is the share of the context window
+in use. **Mood** drops with each
+failed call and recovers with each success, faster when tests pass (`MOOD_DROP`,
+`MOOD_LIFT`, `MOOD_CHEER` in `src/pet.js`); when it is low the pet stops smiling. **Energy** drains as
+the session spends tokens (new input and output, not re-read cache), and the
+pet breathes more slowly as it runs out.
+Counters show tokens used, test runs passed, failures and how often it got
+dizzy.
+
+### Versions of each state
+
+No state looks the same every time. Which version plays is decided by facts
+about the session, never by chance, in `src/direct.js` (the constants named
+below are there).
+
+| State | Versions | Chosen by |
+|---|---|---|
+| Thinking | pondering, calm, restless | Nothing done yet this turn; in the middle of one; a pause that really was long (`LONG_THINK_MS`) |
+| Talking | aside, explain, report | A short remark mid-turn; a long one (`LONG_REPLY_TOKENS`); the last word of a turn, reporting back to you |
+| Reading | code, docs, data | The file's extension |
+| Running a command | run, test, git, install | The command |
+| Searching | magnifier, folders | Looking inside files (Grep); looking for files (Glob) |
+| Web | globe, download | A search; fetching a page |
+| Waiting for you | notice, wave, impatient | How long you have kept it waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`) |
+| Oops | wince, crushed, raincloud | One failure; failing tests; several failures in a row (`RAINCLOUD_STREAK`) |
+| Dizzy | woozy, spinning | The first loop; a repeat loop, or one that goes on (`SPINNING_AFTER_MS`) |
+| Feeling sick | thermometer, fever | The first API error; any after that |
+| Party | cheer, encore, victory | The first test pass; later passes; a clean end to the session |
+| Asleep | nap, deep, night | Just dozed off; still asleep later (`DEEP_SLEEP_AFTER_MS`); the session is over |
+
+Poses that last also move on as they run: a long read turns the page, and a
+test run ticks off its checks.
+
+## How it is put together
+
+Plain JavaScript modules and an HTML canvas. No framework, no build step, and
+no dependencies at run time.
+
+```
+index.html, styles.css   the page
+src/
+  events.js      the one event format every source is converted to, and replay timing
+  parser.js      Claude Code transcript -> events (the only file that knows the raw format)
+  rules.js       test-command patterns, tool families, loop detection
+  pet.js         the state machine and the stats
+  direct.js      picks which version of an animation plays, from session facts
+  player.js      replay clock: play, pause, speed, scrub
+  live.js        Claude Code hook posts -> events (the only file that knows a hook payload)
+  liveplayer.js  live clock: real time, no pause, no scrub
+  stage.js       lets each animation finish before the next one begins
+  sample.js      the built-in sample session
+  demo.js        the demo dashboard: made-up hook posts, in place of the live server
+  labels.js      all user-facing wording
+  appearance.js  the builder's options: validate, randomise, save
+  guys.js        the four guys, drawn in any pose
+  wardrobe.js    their colours, eyes and hats
+  scenes.js      what he does in each state: a pose and one prop
+  props.js       the props: bulb, book, terminal and so on
+  pen.js         the drawing kit all of that is made with
+  render.js      puts the picture together on a canvas context
+  builder.js     the build-your-pet form
+  crew.js        which pet goes with which project, in live mode
+  dashboard.js   the small screens, one for every live session
+  popout.js      the same in a small window that stays on top
+  mates.js       the plugin's mates: the ones you designed, and who is out in which session
+  panel.js       the plugin's pet: one live session, boiled down to what to draw
+  svg.js         an animation as one picture that plays by itself, for the plugin
+  main.js        wires it all to the page
+hooks/           the plugin: register.tsx connects Claude Code to the engine in src/, and
+                 *.test.tsx, with testkit.ts, are its tests
+types/           what the plugin keeps while a session runs
+.claude-plugin/  the plugin's name, and the listing it is installed from
+scripts/
+  serve.js       the local server behind npm start, standard library only
+  live.js        live mode's part of that server: takes hook posts, streams events, holds a question for an answer
+  usage.js       reads token counts, and nothing else, from a running session's transcript
+  hooks.js       npm run live:install, live:uninstall and live:status
+  shots.js       draws poses to a PNG without a browser
+docs/            these guides, the demo, and lineup.png, made by scripts/shots.js
+fixtures/        a hand-written transcript used by the tests
+test/            the tests
+```
+
+The data flows one way: transcript → `parser` → events → `player` feeds `pet`
+→ a snapshot of the current moment, with the director's pick → `stage` → `render`.
+Live mode has a different front end and the same back: hook posts →
+`src/live.js` (in the server) → events, streamed to the page → `liveplayer`
+feeds the same `pet`, one of each for every session. The only thing that flows the other way is your click
+on an answer.
+
+The plugin has a front end of its own too: hooks inside Claude Code →
+`src/panel.js` → the same mapper, player and stage → `src/svg.js`, which turns
+the renderer's frames into one picture that moves by itself. No server is
+involved.
+
+Only `main.js`, `builder.js`, `dashboard.js` and `popout.js` touch the page. Everything else is plain logic
+that also runs in Node, which is what makes it testable, and the lint
+configuration fails the build if a page global such as `document` is used
+anywhere else.

@@ -18,8 +18,18 @@ npm run check
 `npm run check` runs the linter and the tests, the same two things CI runs.
 If it passes on your machine, it should pass there.
 
-To see your change, run `npm start` and open the link it prints, or draw
-poses straight to a PNG with `npm run shots -- --help`.
+To see your change, run `npm start` and open the link it prints, or draw poses
+to a PNG without opening a browser:
+
+```bash
+npm run shots -- --all
+```
+
+That writes `shots.png` with every pose in the Preview menu. Name poses to draw
+only those (`npm run shots -- sad working:Bash`), add `--frames 6` to see a
+pose over time, or `--look guy=dino,color=coral` to change the pet.
+`npm run shots -- --help` lists everything. Careful: with nothing named it
+redraws the README picture, `docs/lineup.png`.
 
 ### The plugin
 
@@ -127,8 +137,8 @@ parser does not recognise must be skipped, never fatal.
 
 - Keep one change to one pull request, and say what you saw when you tried it.
 - If the pet's look changed, attach a picture from `npm run shots`.
-- If behaviour described in `README.md` changed, change the README in the same
-  pull request.
+- If behaviour described in `README.md` or `docs/` changed, change it there in the
+  same pull request.
 
 Security problems are reported differently: see [SECURITY.md](SECURITY.md).
 
