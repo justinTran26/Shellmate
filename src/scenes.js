@@ -4,14 +4,19 @@
  * added or changed.
  *
  * House rules, so that what he is doing reads at a glance:
- * - One prop per scene, always in the same place, and one thing that moves.
+ * - One prop per scene, always in the same place.
+ * - He is the one who does it. What moves, he moves: his hand is on it and goes with it. Nothing appears out of nowhere:
+ *   it comes from somewhere, or out from behind him.
  * - He looks at what he is working on, and at you when he wants something.
  * - Nothing is random. A scene depends only on how long it has been going on.
+ * - One that goes round ends where it began, to the pixel, after the time that stage.js says: a whole number of pictures,
+ *   and those are 80 ms each.
  *
  * A scene is a function of (t, { guy, babies, glum, hat }), t in seconds since
  * the state began, that returns:
  *   pose    see guys.js
- *   prop    (pen, colours, time) => void, drawn after him
+ *   prop    (pen, colours, time) => void, drawn after him, and before the hand that is on it
+ *   rear    the same, for what is behind him
  *   over    true: the prop is in front of him, with his hands on it
  *   dy      how far off the ground he is (negative is up)
  *   dx      how far he has moved sideways
@@ -20,74 +25,112 @@
  */
 import { PAPER, WHITE } from "./pen.js";
 import {
-  BRICKS, HUE, SIGNS, THOUGHTS, THOUGHT_S, board, brickAt, bubble, bulb, cake, clipboard, cross, downArrow, exclamation, flag, folder, gear, globe, launch,
-  loopArrow, magicHat, magnifier, mug, okay, openBox, page, parcel, pencil, pieces, plane, plug, puff, pullSign, question, rainCloud, rocket, suitcase, sweat,
-  terminal, thermometer, thought, tick, trophy, wall, zed,
+  BRICKS, HUE, SIGNS, THOUGHTS, THOUGHT_S, board, brick, brickAt, bubble, bulb, cable, cake, clipboard, cross, curl, exclamation, flag, folder, gear, globe,
+  launch, loopArrow, magicHat, magnifier, mug, okay, openBox, page, parcel, pencil, pieces, plane, plug, puff, pullSign, question, rainCloud, rocket, sheet,
+  sipOf, suitcase, sweat, terminal, thermometer, thought, tick, trophy, wall, zed,
 } from "./props.js";
 
-const { abs, floor, max, min, round, sin, PI } = Math;
+const { abs, cos, floor, max, min, round, sin, PI } = Math;
+/** How many times `every` seconds have gone by. (4.8 / 1.6 is a hair under 3: that hair is not to cost him a picture.) */
+const steps = (t, every) => floor(t / every + 1e-6);
+/** How far into a round of `every` seconds he is. */
+const within = (t, every) => max(0, round((t - steps(t, every) * every) * 1e4) / 1e4);
 /** The item of a list to show at time t, moving on every `every` seconds, for ever. */
-const at = (list, t, every) => list[floor(t / every) % list.length];
+const at = (list, t, every) => list[steps(t, every) % list.length];
 /** 0 or 1, changing every `every` seconds. */
-const beat = (t, every) => floor(t / every) % 2;
+const beat = (t, every) => steps(t, every) % 2;
 const clamp = (v, lo, hi) => max(lo, min(hi, v));
-/** Where a hand holds the tool whose business end is at (x, y). */
-const grip = (x, y) => [x - 9, y + 9];
+/** A path, and where on it he is at time u: `keys` are [when, x, y], or more numbers. He sets off slowly and arrives slowly, and is always on a whole pixel. */
+function along(keys, u) {
+  const next = keys.findIndex(key => key[0] > u);
+  if (next < 1) return keys.at(next).slice(1);
+  const [from, to] = [keys[next - 1], keys[next]], k = (u - from[0]) / (to[0] - from[0]), eased = k * k * (3 - 2 * k);
+  return from.slice(1).map((v, i) => round(v + (to[i + 1] - v) * eased));
+}
+/** Back and forth, once every 0.64 seconds: how far through a wave his hand is. */
+const swing = t => at([0, 0.5, 1, 0.5], t, 0.16);
+/** Where he holds the pencil whose point is at (x, y). */
+const grip = (x, y) => [x - 7, y + 7];
+/** Behind his back, where he gets things and puts them away: the left end and the top of one that is out of sight there. */
+const hidden = guy => [guy.face[0] - 5 - guy.nudge, guy.face[1] - 6];
+/** His hand on the left side of something flat at (x, y); while that is behind him, beside his head. */
+const carry = (guy, x, y) => [max(x + 1, guy.edge + 1 - guy.nudge), y + 7];
 
 /* ---- thinking, the longer the further along; and your turn ---- */
 
 /** He holds up a flag: it goes up, and then it waves. */
-const flagging = (t, guy, mouth, c, sign) => ({ pose: { mouth, reach: [44 + guy.nudge, 21] }, prop(p) { flag(p, 3 + max(0, round(6 - t * 20)), t, c, sign); } });
+const flagging = (t, mouth, c, sign) => { const y = 3 + max(0, round(6 - t * 20)); return { pose: { mouth, reach: [45, y + 18] }, prop(p) { flag(p, y, t, c, sign); } }; };
 
 const idle = {
   still: () => ({ pose: {} }),   // no prop: for showing off his looks
   // The prompt is still sinking in: the bulb is off, and dots count up under it.
   pondering: t => ({
-    pose: { look: [1, -1], mouth: "flat" },
-    prop(p) { bulb(p, false); for (let i = 0; i < 3; i++) p.box(47 + i * 4, 25, 2, 2, floor(t / 0.35) % 4 > i ? p.ink : HUE.text); },
+    pose: { look: [1, -1], mouth: "flat", chin: true },
+    prop(p) { bulb(p, false); for (let i = 0; i < 3; i++) p.box(47 + i * 4, 25, 2, 2, steps(t, 0.36) % 4 > i ? p.ink : HUE.text); },
   }),
-  calm: (t, { glum }) => ({ pose: { look: [1, -1], mouth: glum ? "flat" : "smile" }, prop(p) { bulb(p, true, !beat(t, 0.7)); } }),
+  calm: (t, { glum }) => ({ pose: { look: [1, -1], mouth: glum ? "flat" : "smile", chin: true }, prop(p) { bulb(p, true, !beat(t, 0.72)); } }),
   // Stuck on something hard: it flickers.
-  restless: t => { const on = "1101001011"[floor(t / 0.16) % 10] === "1"; return { pose: { look: [1, -1], head: [at([0, 0, 1, 0, 0, -1], t, 0.5), 0], mouth: "flat" }, prop(p) { bulb(p, on); } }; },
+  restless: t => { const on = at("1101001011", t, 0.16) === "1"; return { pose: { look: [1, -1], head: [at([0, 0, 1, 1, 0, 0, -1, -1], t, 0.4), 0], mouth: "flat", chin: true }, prop(p) { bulb(p, on); } }; },
   // Working it out: in his mind he turns over something of his own.
-  puzzling: (t, { guy }) => ({ pose: { look: [1, -1], mouth: "flat" }, prop(p, { b }) { thought(p); THOUGHTS[guy.thought](p, t % THOUGHT_S, b); } }),
-  // This will take a while: he has made himself something hot, and now and then he enjoys it.
-  patient: (t, { guy }) => { const isSipping = t % 6 > 4.4 && t % 6 < 5.6; return {
-    pose: { mood: isSipping ? "happy" : undefined, look: [1, -1], mouth: isSipping ? "smile" : "flat", reach: [43 + guy.nudge, 23] }, prop(p, { b }) { mug(p, b, guy.mark, t); },
-  }; },
+  puzzling: (t, { guy }) => ({ pose: { look: [1, -1], mouth: "flat", chin: true }, prop(p, { b }) { thought(p); THOUGHTS[guy.thought](p, within(t, THOUGHT_S), b); } }),
+  // This will take a while: he has made himself something hot, and now and then he takes a sip.
+  patient: (t, { guy }) => {
+    const u = within(t, 6), sip = sipOf(guy), [dx, dy] = along([[3.52, 0, 0], [4.08, ...sip], [5.2, ...sip], [5.76, 0, 0]], u), sips = u >= 4 && u < 5.28;
+    return { pose: { mood: sips ? "shut" : undefined, head: [sips ? 1 : 0, 0], look: [1, dx ? 1 : -1], mouth: "smile", reach: [45 + dx, 25 + dy] }, prop(p, { b }) { p.at(dx, dy, () => mug(p, b, guy.mark, t, sips)); } };
+  },
   // His turn is over: done, or stopped by you.
-  done: (t, { guy, glum }) => flagging(t, guy, glum ? "flat" : "smile", HUE.green, SIGNS.tick),
-  stopped: (t, { guy }) => flagging(t, guy, "flat", HUE.blue, SIGNS.pause),
+  done: (t, { glum }) => flagging(t, glum ? "flat" : "smile", HUE.green, SIGNS.tick),
+  stopped: t => flagging(t, "flat", HUE.blue, SIGNS.pause),
   // You said no. Fair enough: two nods.
-  nod: t => { const down = t < 1.2 && t % 0.6 > 0.2 && t % 0.6 < 0.5; return { pose: { mood: down ? "shut" : undefined, awake: true, mouth: "smile", head: [0, down ? 2 : 0] }, prop: okay }; },
+  nod: t => { const down = t < 1.2 ? at([0, 0, 1, 2, 2, 2, 1], within(t, 0.6), 0.08) : 0; return { pose: { mood: down > 1 ? "shut" : undefined, awake: true, mouth: "smile", head: [0, down] }, prop: okay }; },
   // Room was made in the context: he lets go of his breath.
-  relieved: t => { const u = (t % 1.6) / 1.6; return { pose: { mood: "shut", mouth: u < 0.6 ? "open" : "smile", head: [0, u < 0.6 ? 1 : 0] }, prop(p) { puff(p, u); } }; },
-  birthday: t => ({ pose: { mood: "happy", mouth: beat(t, 1) ? "smile" : "open", head: [0, -beat(t, 1)] }, prop(p) { cake(p, beat(t, 0.4)); } }),
-  goodbye: t => { const w = beat(t, 0.2); return { pose: { mood: "happy", mouth: "smile", reach: [40, 8 + w * 4], glow: 1 }, prop: suitcase }; },
+  relieved: t => { const u = within(t, 1.6) / 1.6; return { pose: { mood: "shut", mouth: u < 0.6 ? "open" : "smile", head: [0, u < 0.6 ? 1 : 0] }, prop(p) { puff(p, u); } }; },
+  birthday: t => ({ pose: { mood: "happy", mouth: beat(t, 1) ? "smile" : "open", head: [0, -beat(t, 1)] }, prop(p) { cake(p, beat(t, 0.5)); } }),
+  goodbye: t => ({ pose: { mood: "happy", mouth: "smile", wave: swing(t), glow: 1 }, prop: suitcase }),
 };
 
 /* ---- talking ---- */
 
 /** Lines of text appearing in a bubble, one after another. */
 const say = (p, widths, n) => { for (const [i, w] of widths.entries()) { p.box(47, 7 + i * 4, clamp(n, 0, w), 1, HUE.dark); n -= w; } };
-const speaking = (t, glum) => (beat(t, 0.17) ? "open" : glum ? "flat" : "smile");
+const speaking = (t, glum) => (beat(t, 0.16) ? "open" : glum ? "flat" : "smile");
+/** He tells it with his hand as well. */
+const telling = t => [40, 23 - at([0, 1, 2, 2, 1, 0, 0, 1, 1, 0], t, 0.32)];
 
 const talking = {
-  aside: (t, { glum }) => ({ pose: { mouth: speaking(t, glum) }, prop(p) { bubble(p, 17, 11); say(p, [9, 6], t * 12); } }),
+  aside: (t, { glum }) => ({ pose: { mouth: speaking(t, glum), reach: telling(t) }, prop(p) { bubble(p, 17, 11); say(p, [9, 6], t * 12); } }),
   explain: (t, { glum }) => {
-    const u = t % 3.4, lines = at([[12, 9, 6], [10, 12, 8], [12, 7, 11]], t, 3.4);
-    return { pose: { mouth: speaking(t, glum) }, prop(p) { bubble(p, 20, 16); say(p, lines, u * 13); } };
+    const u = within(t, 3.2), lines = at([[12, 9, 6], [10, 12, 8], [12, 7, 11]], t, 3.2);
+    return { pose: { mouth: speaking(t, glum), reach: telling(t) }, prop(p) { bubble(p, 20, 16); say(p, lines, u * 14); } };
   },
-  report: t => ({ pose: { mood: "happy", mouth: t < 1.6 ? speaking(t) : "smile" }, prop(p) { bubble(p, 20, 16); say(p, [12, 9], t * 16); if (t > 1.3) tick(p, 54, 17, 2); } }),
+  report: t => ({ pose: { mood: "happy", mouth: t < 1.6 ? speaking(t) : "smile", reach: telling(min(t, 1.6)) }, prop(p) { bubble(p, 20, 16); say(p, [12, 9], t * 16); if (t > 1.3) tick(p, 54, 17, 2); } }),
 };
 
 /* ---- working, by tool family (see toolFamily in rules.js) ---- */
 
-const LENS_PATH = [[50, 9], [53, 9], [56, 10], [56, 13], [53, 14], [50, 15], [50, 18], [53, 19], [56, 19], [54, 15], [51, 12], [50, 10]];
+/** How the lens goes over a page: along a line, down to the next, and back. */
+const LENS_PATH = [[0, 50, 9], [0.8, 56, 9], [1.12, 56, 13], [1.92, 50, 13], [2.24, 50, 18], [3.04, 56, 18], [4, 50, 9]];
 
 /** A magnifying glass held over whatever `under` draws. */
 function looking([x, y], under) {
-  return { pose: { look: [1, y > 14 ? 1 : 0], mouth: "flat", reach: grip(x, y + 1) }, prop(p) { under(p); magnifier(p, x, y); } };
+  return { pose: { look: [1, y > 14 ? 1 : 0], mouth: "flat", reach: [x - 8, y + 8] }, prop(p) { under(p); magnifier(p, x, y); } };
+}
+
+/** He turns a page over, from the bottom up, in 0.4 seconds: how far up that has got after `u` of them. What is below is the next page. */
+const turned = u => (u < 0 ? Infinity : 27 - steps(u, 0.08) * 5);
+
+/** Writing, line after line, `speed` pixels a second. `done`: how much there is of each line. `tip`: where his pencil is; it stops at the end of the last. */
+const BACK_S = 0.24;
+function writing(u, widths, top, gap, speed) {
+  const done = widths.map(() => 0), x = 48;
+  for (const [i, w] of widths.entries()) {
+    const y = top + i * gap;
+    if (u < w / speed) { done[i] = steps(u, 1 / speed); return { done, tip: [x + done[i], y - beat(u, 0.16)] }; }
+    u -= w / speed; done[i] = w;
+    if (i === widths.length - 1) return { done, tip: [x + w, y] };
+    if (u < BACK_S) return { done, tip: along([[0, x + w, y], [BACK_S, x, y + gap]], u) };
+    u -= BACK_S;
+  }
 }
 
 /** An open book. What is printed in it says what kind of file it is. */
@@ -106,7 +149,7 @@ const PRINT = {
   },
 };
 const reading = kind => (t, { guy }) => {
-  const u = t % 4;
+  const u = within(t, 4);
   return {
     over: true,
     pose: { hold: true, head: [0, -(guy.lift || 0)], look: [at([-1, -1, 0, 1, 1, -1, 0, 1], u, 0.42), 1], mouth: "flat" },
@@ -116,91 +159,107 @@ const reading = kind => (t, { guy }) => {
       p.layer(() => { p.box(x - 11, y - 1, 11, 9, paper); p.box(x + 1, y - 1, 11, 9, paper); p.box(x, y, 1, 8, kind === "code" ? "#1d2436" : "#dcccae"); if (kind === "code") { p.box(x - 11, y - 1, 11, 1, HUE.dark); p.box(x + 1, y - 1, 11, 1, HUE.dark); } });   // a dark page has a lighter edge, to show against a dark guy
       PRINT[kind](p, x, y);
       if (u > 3.4) {   // the page turns
-        const w = [9, 4, -4, -9][min(3, floor((u - 3.4) / 0.15))];
+        const w = [10, 7, 3, -3, -7, -10][min(5, steps(u - 3.4, 0.1))];
         p.layer(() => p.poly([[x, y + 8], [x, y - 1], [x + w, y - 5], [x + w, y + 4]], kind === "code" ? HUE.dark : WHITE));
       }
     },
   };
 };
 
-/** A terminal, with his hand on the keys. */
-const typing = (t, screen) => ({ pose: { look: [1, 0], mouth: "flat", reach: [39, 25 + beat(t, 0.14)] }, prop(p) { terminal(p); screen(p); } });
+/** A terminal, and his hand on the keys: down on one, up, down on the next. */
+const typing = (t, screen) => {
+  const step = steps(t, 0.16) % 4;
+  return { pose: { look: [1, 0], mouth: "flat", reach: [[45, 26], [46, 25], [48, 26], [47, 25]][step] }, prop(p) { terminal(p, [0, -1, 1, -1][step]); screen(p); } };
+};
 
 /** A branch that leaves the main line and comes back. */
 const branch = (p, t) => {
-  const path = [[46, 19], [49, 13], [56, 13], [59, 19]], u = min(2.99, (t % 3) * 1.3), leg = floor(u), f = u - leg;
+  const path = [[46, 19], [49, 13], [56, 13], [59, 19]], u = min(2.99, within(t, 3.2) * 1.3), leg = floor(u), f = u - leg;
   p.box(45, 19, 16, 1, HUE.dim);
   for (let i = 0; i < 3; i++) p.line(path[i], path[i + 1], 1, HUE.purple);
   for (const [x, y] of path) p.box(x - 1, y - 1, 3, 3, WHITE);
   p.box(path[leg][0] + (path[leg + 1][0] - path[leg][0]) * f - 1, path[leg][1] + (path[leg + 1][1] - path[leg][1]) * f - 1, 3, 3, HUE.orange);
 };
 
-/** An install, for one who came with a hard hat: he builds it himself, brick by brick. */
-const building = t => {
-  const u = (t % 3) / 3 * (BRICKS + 1), n = min(BRICKS, 1 + floor(u)), drop = n > floor(u) && u % 1 < 0.4 ? 2 : 0, [x, y] = brickAt(n);
-  return { pose: { look: [1, y > 18 ? 1 : 0], mouth: "smile", reach: [min(x - 5, 50), y - drop - 1] }, prop(p) { wall(p, n, drop); } };
+/** An install, for one who came with a hard hat: he builds it himself, brick by brick, and gets each from behind him. */
+const BRICK_S = 0.8, LAID_S = 0.48;
+const building = (t, guy) => {
+  const n = steps(within(t, 6.4), BRICK_S), u = within(t, BRICK_S), [x, y] = brickAt(n), from = [guy.edge - 9 - guy.nudge, 23], beside = guy.edge - guy.nudge, isLast = n >= BRICKS;
+  const [bx, level] = isLast ? brickAt(BRICKS - 1) : along([[0, ...from], [LAID_S, x, y]], u), by = level - (isLast || u >= LAID_S ? 0 : round(sin(u / LAID_S * PI) * 3));   // over what lies there already
+  // Once it lies there his hand goes back for the next. After the last it stays for a moment, and then the wall goes down to make room for another.
+  const [hx, hy] = isLast ? along([[0, bx, by - 2], [0.72, beside, 23]], u) : n === BRICKS - 1 ? [bx, by - 2] : along([[LAID_S, bx, by - 2], [BRICK_S, beside, 23]], u);
+  return {
+    pose: { look: [1, y > 22 ? 1 : 0], mouth: "smile", reach: [max(hx, beside), hy] },
+    rear(p) { if (!isLast && u < LAID_S) brick(p, n, bx, by); },
+    prop(p) { wall(p, n + (!isLast && u >= LAID_S ? 1 : 0), isLast ? 3 * steps(max(0, u - 0.4), 0.08) : 0); },
+  };
 };
 
 /** Something is about to go out of the door. What it ends in is the party for it: the box is shut, the rocket flies, the page has become a paper plane. */
 const shipping = {
-  // A commit: he packs, sheet after sheet.
-  commit: t => {
-    const u = t % 1.2, drop = u > 0.95 ? 0 : max(0, round(11 - max(0, u - 0.35) * 26));
-    return { pose: { look: [1, drop > 5 ? 0 : 1], mouth: "smile", reach: [43, 17 - min(4, drop >> 1)] }, prop(p) { openBox(p, drop); } };
+  // A commit: he packs, sheet after sheet, and gets each from behind him.
+  commit: (t, { guy }) => {
+    const u = within(t, 1.6), [hx, hy] = hidden(guy), [x, y] = along([[0, hx, hy], [0.56, 49, 7], [0.64, 49, 7], [0.96, 49, 16]], u);
+    const hand = u < 0.88 ? carry(guy, x, min(y, 10)) : along([[0.88, 50, 17], [1.52, ...carry(guy, hx, hy)]], u);
+    return { pose: { look: [1, y > 9 ? 1 : 0], mouth: "smile", reach: hand }, rear(p) { if (u < 0.96) sheet(p, x, y, 11, 9); }, prop(p) { openBox(p, u < 0.96 ? x : -99, y); } };
   },
-  // A push, or a release: any moment now.
-  push: t => ({ pose: { look: [1, 0], mouth: beat(t, 0.6) ? "open" : "smile", reach: [41, 14], glow: 1 }, prop(p) { launch(p, beat(t, 0.1), (t % 1.2) / 1.2); } }),
+  // A push, or a release: he has his hand on the button, and any moment now it goes.
+  push: t => {
+    const u = within(t, 1.6), isDown = u >= 0.4 && u < 1.2;
+    return { pose: { look: [1, isDown ? 0 : 1], mouth: isDown ? "open" : "smile", reach: [43, isDown ? 23 : 21], glow: 1 }, prop(p) { launch(p, isDown ? beat(t, 0.08) : 0, max(0, sin((u - 0.3) / 1.2 * PI)), isDown); } };
+  },
   // A pull request: he writes down what it is for, two lines of it, and looks it over.
   pr: t => {
-    const u = t % 2.4, n = min(9, floor(u * 7)), row = n < 5 ? 0 : 1, long = [9, 7], done = [row ? 9 : n * 2, row ? min(7, (n - 5) * 2) : 0];
-    return { pose: { look: [1, 1], mouth: "flat", reach: [44, 24 + beat(t, 0.15)] }, prop(p) {
-      page(p); pullSign(p, 47, 8);
-      for (const [i, w] of done.entries()) p.box(48, 21 + i * 3, w, 1, HUE.text);
-      if (u < 1.9) pencil(p, 48 + min(long[row], done[row]), 21 + row * 3);
+    const u = within(t, 2.8), { done, tip } = writing(u, [9, 7], 19, 3, 10), edge = turned(u - 2.4), [x, y] = u < 2.32 ? tip : along([[2.32, ...tip], [2.79, 48, 19]], u);
+    return { pose: { look: [1, 1], mouth: u > 1.9 ? "smile" : "flat", reach: grip(x, y) }, prop(p) {
+      page(p); pullSign(p, 47, 7);
+      for (const [i, w] of done.entries()) if (19 + i * 3 < edge) p.box(48, 19 + i * 3, w, 1, HUE.text);
+      curl(p, edge);
+      pencil(p, x, y);
     } };
   },
-  // A merge: two pieces that belong together.
+  // A merge: two pieces that belong together, and he puts the one to the other.
   merge: t => {
-    const u = t % 1.8, gap = u < 0.4 ? 2 : max(0, 2 - round((u - 0.4) * 8));
-    return { pose: { look: [1, 0], mouth: gap ? "flat" : "smile", reach: [41 - gap, 18] }, prop(p) {
+    const u = within(t, 2), [gap] = along([[0.32, 4], [0.64, 0], [1.52, 0], [1.92, 4]], u);
+    return { pose: { look: [1, 0], mouth: gap ? "flat" : "smile", reach: [45 - gap, 17] }, prop(p) {
       pieces(p, gap);
-      if (!gap && u < 1.2) for (const [x, y] of [[53, 4], [48, 5], [59, 5]]) p.box(x, y, 1, 2, HUE.amber);
+      if (u >= 0.64 && u < 1.2) for (const [x, y] of [[53, 4], [48, 5], [59, 5]]) p.box(x, y - beat(u, 0.16), 1, 2, HUE.amber);
     } };
   },
 };
 
 const working = {
   Read: { code: reading("code"), docs: reading("docs"), data: reading("data") },
-  // A new page filling up with words.
+  // A new page filling up with words. When it is full he turns it over.
   Write: { pencil: t => {
-    const full = [8, 7, 8, 5], n = min(27.9, (t % 4.4) * 8);
-    let left = floor(n), row = 0;
-    while (row < 3 && left >= full[row]) left -= full[row++];
-    const x = 48 + min(left, full[row]), y = 10 + row * 4 - (beat(t, 0.125) && n < 27 ? 1 : 0);
-    return { pose: { look: [1, row > 1 ? 1 : 0], reach: grip(x, y) }, prop(p) {
+    const full = [9, 7, 9, 5], u = within(t, 4.8), { done, tip } = writing(u, full, 10, 4, 10), edge = turned(u - 4.4), [x, y] = u < 4.24 ? tip : along([[4.24, ...tip], [4.79, 48, 10]], u);
+    return { pose: { look: [1, y > 16 ? 1 : 0], mouth: u > 3.8 ? "smile" : undefined, reach: grip(x, y) }, prop(p) {
       page(p);
-      full.forEach((w, i) => p.box(48, 10 + i * 4, i < row ? w : i === row ? min(left, w) : 0, 1, HUE.dark));
+      for (const [i, w] of done.entries()) if (10 + i * 4 < edge) p.box(48, 10 + i * 4, w, 1, HUE.dark);
+      curl(p, edge);
       pencil(p, x, y);
     } };
   } },
   // A page that is already written: one line after another turns from red to green under the pencil.
   Edit: { diff: t => {
-    const EACH = 1.8, widths = [9, 7, 9, 6], done = floor(t / EACH) % 5, u = t % EACH, over = done === 4;   // then it holds for a moment
-    const row = min(done, 3), n = over ? widths[3] : min(widths[row], floor(max(0, u - 0.5) * 9)), y = 10 + row * 4;
-    const busy = n > 0 && n < widths[row] && beat(t, 0.125) ? 1 : 0;
-    return { pose: { look: [1, row > 1 ? 1 : 0], reach: grip(48 + n, y - busy) }, prop(p) {
+    const EACH = 1.44, widths = [9, 7, 9, 6], u = within(t, 6.72), row = min(3, steps(u, EACH)), into = u - row * EACH, y = 10 + row * 4;
+    const n = clamp(steps(into - 0.4, 0.1), 0, widths[row]), edge = turned(u - 6.32), busy = n > 0 && n < widths[row] && beat(t, 0.16) ? 1 : 0;
+    const from = row ? [48 + widths[row - 1], y - 4] : [48, 10];
+    const tip = u > 6.08 ? along([[6.08, 48 + widths[3], 22], [6.71, 48, 10]], u) : n ? [48 + n, y - busy] : along([[0, ...from], [0.36, 48, y]], into);
+    return { pose: { look: [1, tip[1] > 16 ? 1 : 0], mouth: u > 5.6 ? "smile" : undefined, reach: grip(...tip) }, prop(p) {
       page(p);
       widths.forEach((w, i) => {
-        const fixed = i < row || over ? w : i === row ? n : 0;
-        p.box(48, 9 + i * 4, w, 2, i === row && !over ? HUE.red : HUE.text);
-        p.box(48, 9 + i * 4, fixed, 2, HUE.green);
+        const top = 9 + i * 4, isNext = top >= edge, now = i === row && n < w && !isNext;
+        p.box(48, top, w, 2, now && into > 0.16 ? HUE.red : HUE.text);
+        if (!isNext && i <= row) p.box(48, top, i < row ? w : n, 2, HUE.green);
       });
-      pencil(p, 48 + n, y - busy);
+      curl(p, edge);
+      pencil(p, ...tip);
     } };
   } },
   Bash: {
     run: t => typing(t, p => {
-      const u = t % 3.8, n = min(9, floor(u * 7));
+      const u = within(t, 3.84), n = min(9, floor(u * 7));
       p.put(45, 11, HUE.mint); p.put(46, 12, HUE.mint); p.put(45, 13, HUE.mint);   // the prompt
       p.box(48, 12, n, 1, WHITE);
       if (n < 9 && beat(u, 0.2)) p.box(49 + n, 11, 1, 3, WHITE);
@@ -208,11 +267,11 @@ const working = {
     }),
     // Checks being ticked off.
     test: t => typing(t, p => {
-      const n = floor((t % 3.6) / 0.9);
+      const n = steps(within(t, 3.84), 0.96);
       for (let i = 0; i < 3; i++) {
         const y = 11 + i * 5;
         if (i < n) p.art(["....X", "X..X.", ".XX.."], 45, y - 1, HUE.mint);
-        else if (i > n || beat(t, 0.25)) p.box(46, y, 2, 2, i > n ? HUE.dim : HUE.gold);
+        else if (i > n || beat(t, 0.24)) p.box(46, y, 2, 2, i > n ? HUE.dim : HUE.gold);
         p.box(52, y, [8, 6, 8][i], 1, i < n ? HUE.mint : HUE.dim);
       }
     }),
@@ -220,47 +279,82 @@ const working = {
     // A push, on a Friday afternoon: he keeps glancing at you, and sweats.
     friday: (t, { guy }) => {
       const scene = typing(t, p => branch(p, t)), [x, y] = guy.face;
-      return { pose: { ...scene.pose, look: beat(t, 0.75) ? [0, 0] : [1, 0], awake: true, mouth: "sad" }, prop(p) { scene.prop(p); sweat(p, x - 15 - guy.nudge, y - 9 + round((t % 1) * 9)); } };
+      return { pose: { ...scene.pose, look: beat(t, 0.8) ? [0, 0] : [1, 0], awake: true, mouth: "sad" }, prop(p) { scene.prop(p); sweat(p, x - 15 - guy.nudge, y - 9 + round(within(t, 1.6) / 1.6 * 9)); } };
     },
     // Something coming down, and a bar filling up.
-    install: (t, { hat }) => hat === "hardhat" ? building(t) : typing(t, p => {
-      const y = 10 + floor(t / 0.2) % 3;
+    install: (t, { hat, guy }) => hat === "hardhat" ? building(t, guy) : typing(t, p => {
+      const y = 10 + at([0, 1, 2, 1], t, 0.16);
       p.box(52, y, 3, 3, HUE.mint); p.art(["XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], 50, y + 3, HUE.mint);
-      p.box(46, 20, 14, 3, HUE.dim); p.box(47, 21, floor((t % 3) / 3 * 13), 1, WHITE);
+      p.box(46, 20, 14, 3, HUE.dim); p.box(47, 21, floor(within(t, 3.2) / 3.2 * 13), 1, WHITE);
     }),
     ...shipping,
   },
   // Looking for words in a file.
-  Grep: { magnifier: t => looking(at(LENS_PATH, t, 0.334), p => {
+  Grep: { magnifier: t => looking(along(LENS_PATH, within(t, 4)), p => {
     page(p);
     [6, 9, 7, 9, 5, 8].forEach((w, i) => p.box(48, 9 + i * 3, w, 1, HUE.text));
   }) },
-  // Looking for files: papers come up out of the folder.
-  Glob: { folders: t => looking(at([[50, 17], [53, 16], [56, 17], [53, 18]], t, 0.45), p => folder(p, at([0, 2, 5, 7, 7, 7, 5, 2], t, 0.2))) },
-  WebSearch: { globe: t => looking(at([[50, 15], [53, 13], [56, 15], [53, 17]], t, 0.45), p => globe(p, 52, 13, 9, t / 4)) },
-  WebFetch: { download: t => ({ pose: { look: [1, 0] }, prop(p) { globe(p, 52, 9, 7, t / 4); downArrow(p, 52, 18 + at([0, 1, 2, 3], t, 0.16), HUE.blue); } }) },
-  // Off you go: helpers hop out to his side.
+  // Looking for files: he pulls one after another out of the folder, has a look, and puts it back.
+  Glob: { folders: t => {
+    const u = within(t, 1.6), [out] = along([[0, 2], [0.48, 10], [0.96, 10], [1.44, 2]], u);
+    return { pose: { look: [1, out > 6 ? 0 : 1], mouth: "flat", reach: [48, 19 - out] }, prop(p) { folder(p, out, at([HUE.blue, HUE.green, HUE.red], t, 1.6)); } };
+  } },
+  WebSearch: { globe: t => looking(along([[0, 50, 15], [0.8, 54, 12], [1.6, 56, 15], [2.4, 53, 17], [3.2, 50, 15]], within(t, 3.2)), p => globe(p, 52, 13, 9, t / 3.2)) },
+  // A page off the web: he pulls it out of the globe, and puts it away behind him.
+  WebFetch: { download: (t, { guy }) => {
+    const u = within(t, 3.2), [hx, hy] = hidden(guy), [x, y] = along([[0.24, 47, 6], [1.12, 47, 16], [1.52, 47, 16], [2.24, hx, hy]], u);
+    const hand = u < 2.24 ? carry(guy, x, y + 3) : along([[2.24, ...carry(guy, hx, hy + 3)], [3.12, ...carry(guy, 47, 9)]], u);
+    return {
+      pose: { look: [1, u > 0.6 && u < 1.6 ? 1 : 0], mouth: u > 1 && u < 2.4 ? "smile" : "flat", reach: hand },
+      rear(p) { if (u < 2.24) sheet(p, x, y, 11, 12, true); },
+      prop(p) { globe(p, 52, 9, 7, t / 3.2); },
+    };
+  } },
+  // Off you go: helpers hop out to his side, and he shows them where.
   Agent: { helper: (t, { guy, babies }) => ({
-    pose: { look: [1, 0], reach: t < 0.7 ? [39, 21] : null },
+    pose: { look: [1, 0], mouth: "smile", reach: directing(t, 1) },
     prop(p, { a, b }) {
       for (let i = 0; i < clamp(babies, 1, 2); i++) {
         const u = t - i * 1.1;
-        if (u >= 0) helper(p, guy, round(min(i ? 46 : 57, 41 + u * 12)), u < 1.5 ? -round(abs(sin(u * 7)) * 3) : -beat(u, 0.4), a, b);
+        if (u >= 0) helper(p, guy, round(min(i ? 49 : 58, 41 + u * 12)), u < 1.5 ? -round(abs(sin(u * 7)) * 3) : -beat(t, 0.5), a, b);
       }
     },
   }) },
-  Todo: { checklist: t => ({ pose: { look: [1, 0] }, prop(p) {
-    const n = floor((t % 3.6) / 0.8);
-    clipboard(p);
-    for (let i = 0; i < 3; i++) {
-      const y = 10 + i * 5;
-      p.box(47, y, 4, 4, HUE.text); p.box(48, y + 1, 2, 2, PAPER); p.box(53, y + 1, [6, 4, 5][i], 1, HUE.dark);
-      if (i < n) p.art([".....X", "....XX", "X..XX.", "XXXX..", ".XX..."], 47, y - 1, HUE.green);
-    }
-  } }) },
-  Mcp: { plug: t => ({ pose: { look: [1, 0], mouth: t < 0.7 ? "flat" : "smile" }, prop(p) { plug(p, round(clamp((t - 0.3) / 0.3, 0, 1) * 4) - 1, t < 0.7 ? HUE.red : beat(t, 0.5) ? HUE.mint : HUE.green); } }), ...shipping },
-  Other: { busy: t => ({ pose: { look: [1, 0], mouth: "flat" }, prop(p) { gear(p, 52, 14, t * 0.9); } }) },
+  // He ticks them off, one by one, and turns the page.
+  Todo: { checklist: t => {
+    const u = within(t, 4), edge = turned(u - 3.6), rows = [10, 15, 20], EACH = 0.96, i = min(2, steps(u, EACH)), into = u - i * EACH;
+    const stroke = y => [[0.32, 47, y + 1], [0.4, 49, y + 3], [0.72, 52, y - 1]];   // down, and up to the right
+    const tip = u > 2.72 ? along([[2.72, 52, 19], [3.12, 55, 19], [3.99, 47, 11]], u) : along([[0, ...(i ? [52, rows[i - 1] - 1] : [47, 11])], ...stroke(rows[i])], into);
+    return { pose: { look: [1, tip[1] > 16 ? 1 : 0], mouth: u > 2.6 ? "smile" : "flat", reach: grip(...tip) }, prop(p) {
+      clipboard(p);
+      for (const [k, y] of rows.entries()) {
+        p.box(47, y, 4, 4, HUE.text); p.box(48, y + 1, 2, 2, PAPER); p.box(53, y + 1, [6, 4, 5][k], 1, HUE.dark);
+        const n = y >= edge ? 0 : k < i ? 6 : k === i ? clamp(floor((into - 0.32) / 0.4 * 6), 0, 6) : 0;   // how much of the tick is there, from the left
+        if (n > 0) p.art([".....X", "....XX", "X..XX.", "XXXX..", ".XX..."].map(line => line.slice(0, n)), 47, y - 1, HUE.green);
+      }
+      curl(p, edge, 46, 14);
+      pencil(p, ...tip);
+    } };
+  } },
+  // A connector: he pushes the plug in, the light goes green, and what he asked for comes to him through the cable.
+  Mcp: { plug: (t, { guy }) => {
+    const [dx] = along([[0.24, -3], [0.72, 0], [0.88, 0], [1.04, 3]], t), isIn = t >= 1.04, end = 21 - guy.nudge;
+    return {
+      pose: { look: [1, 0], mouth: isIn ? "smile" : "flat", reach: [44 + dx, 17] },
+      rear(p) { cable(p, dx, end, t < 1.68 ? -1 : within(t - 1.68, 2) / 2); },
+      prop(p) { plug(p, dx, !isIn ? HUE.red : beat(t - 1.68, 0.5) ? HUE.mint : HUE.green); },
+    };
+  }, ...shipping },
+  // Something else. It is work, and he keeps the wheel turning: he pulls a tooth down, and reaches up for the next.
+  Other: { busy: t => {
+    const u = within(t, 1.6), SPEED = 3 * PI / 4 / 1.6, half = SPEED * 0.4, angle = PI + half - SPEED * u;   // three teeth of the eight go by each time
+    const rim = a => [round(51 + cos(a) * 9), round(14 + sin(a) * 9)];
+    return { pose: { look: [1, 0], mouth: "flat", reach: u < 0.8 ? rim(angle) : along([[0.8, ...rim(PI - half)], [1.2, 40, 14], [1.6, ...rim(PI + half)]], u) }, prop(p) { gear(p, 52, 14, -SPEED * t); } };
+  } },
 };
+
+/** His hand while he tells his helpers where to go: a pixel down and up again. */
+const directing = (t, every) => [41, 20 + beat(t, every)];
 
 /** A helper: a small one of him, x is its middle and `hop` how far off the ground (negative is up). */
 export function helper(p, guy, x, hop, a, b) {
@@ -274,53 +368,53 @@ export function helper(p, guy, x, hop, a, b) {
 
 /** They hop one after the other: a wave that goes round every SWARM_S seconds. */
 const SWARM_S = 1.2;
-const hop = (t, i, n) => { const u = (((t - i * SWARM_S / n) % SWARM_S) + SWARM_S) % SWARM_S; return u < 0.5 ? -round(sin(u / 0.5 * PI) * 3) : 0; };
+const hop = (t, i, n) => { const u = within(t + SWARM_S - i * SWARM_S / n, SWARM_S); return u < 0.5 ? -round(sin(u / 0.5 * PI) * 3) : 0; };
 /** `spots`: where each one stands, as [x, how far up]. Those at the back are named first, so that the front ones are drawn over them. */
 const swarm = spots => (t, { guy }) => ({
-  pose: { look: [1, 0], mouth: "smile" },
+  pose: { look: [1, 0], mouth: "smile", reach: directing(t, SWARM_S / 2) },
   prop(p, { a, b }) { spots.forEach(([x, up], i) => helper(p, guy, x, hop(t, i, spots.length) - up, a, b)); },
 });
 const swarming = {
   // One or two of them. (How many there are is not drawn beyond that: the words say it.)
-  buzz: (t, info) => swarm(info.babies === 1 ? [[52, 0]] : [[48, 0], [58, 0]])(t, info),
+  buzz: (t, info) => swarm(info.babies === 1 ? [[54, 0]] : [[49, 0], [59, 0]])(t, info),
   // A huddle of three, one behind the other two: side by side they would not fit beside him.
-  hive: swarm([[52, 7], [47, 0], [57, 0]]),
+  hive: swarm([[54, 7], [49, 0], [59, 0]]),
 };
 
 /* ---- waiting for you ---- */
 
 const waiting = {
-  notice: () => ({ pose: { awake: true, mouth: "open", reach: [40, 13], glow: 1 }, prop(p) { question(p); } }),
+  notice: t => ({ pose: { awake: true, mouth: "open", wave: min(1, t * 4), glow: 1 }, prop(p) { question(p); } }),
   // At the end of a turn. It can wait, so he holds up a sign and does not go on about it.
-  question: t => { const y = 3 + max(0, round(8 - t * 26)); return { pose: { awake: true, mouth: "smile", reach: [44, min(27, y + 19)], glow: 1 }, prop(p) { board(p, y); } }; },
-  wave: t => { const u = t % 2.4, w = u < 1.4 ? beat(u, 0.2) : 0; return { pose: { awake: true, head: [0, -w], mouth: "open", reach: [40, u < 1.4 ? 11 + w * 3 : 13], glow: 1 }, prop(p) { question(p, 48, 4 - w); } }; },
-  impatient: t => { const w = beat(t, 0.16); return { dy: -w, pose: { awake: true, mouth: "open", reach: [40, 10 + w * 4], glow: 1 }, prop(p) { exclamation(p, 48, 4 - w); exclamation(p, 56, 4 - w); } }; },
+  question: t => { const y = 3 + max(0, round(8 - t * 26)); return { pose: { awake: true, mouth: "smile", reach: [51, y + 20], glow: 1 }, prop(p) { board(p, y); } }; },
+  wave: t => { const u = within(t, 2.4), w = u < 1.28 ? swing(u) : 0; return { pose: { awake: true, head: [0, -round(w)], mouth: "open", wave: w, glow: 1 }, prop(p) { question(p, 48, 4 - round(w)); } }; },
+  impatient: t => { const w = swing(t), up = round(w); return { dy: -up, pose: { awake: true, mouth: "open", wave: w, glow: 1 }, prop(p) { exclamation(p, 48, 4 - up); exclamation(p, 56, 4 - up); } }; },
 };
 
 /* ---- something failed ---- */
 
 const sad = {
-  // One call failed: a small cross drops in.
-  wince: t => ({ pose: { mood: "sad", mouth: "flat" }, prop(p) { cross(p, 52, 13 - max(0, round(6 - t * 30)), 3, 3); } }),
+  // One call failed: a small cross drops in, and he flinches.
+  wince: t => ({ pose: { mood: "sad", mouth: "flat", head: [t > 0.12 && t < 0.4 ? -1 : 0, 1] }, prop(p) { cross(p, 52, 13 - max(0, round(6 - t * 30)), 3, 3); } }),
   // The tests failed: a big one, and it shakes him.
   crushed: t => ({ pose: { mood: "sad", mouth: "sad", head: [t < 0.5 ? beat(t, 0.1) * 2 - 1 : 0, 2], glow: -1 }, prop(p) { cross(p, 52 + (t < 0.5 ? beat(t, 0.1) : 0), 13, 5); } }),
-  // Failure after failure.
-  raincloud: t => ({ pose: { mood: "sad", mouth: "sad", head: [0, 2], glow: -1 }, prop(p) { rainCloud(p, t); } }),
+  // Failure after failure: it rains on him.
+  raincloud: (t, { guy }) => ({ pose: { mood: "sad", mouth: "sad", head: [0, 2], glow: -1 }, prop(p) { p.at(guy.face[0] - 20 - guy.nudge, 0, () => rainCloud(p, t)); } }),
 };
 
 /** Going in circles. His eyes go round with it. */
 const ROUND = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 const dizzy = {
-  woozy: t => ({ pose: { look: at(ROUND, t, 0.18), mouth: "flat" }, prop(p) { loopArrow(p, 52, 14, 7, t * 3, HUE.orange); } }),
-  spinning: t => ({ dx: at([0, 1, 1, 0, -1, -1], t, 0.16), pose: { look: at(ROUND, t, 0.09), mouth: "open", glow: -1 }, prop(p) { loopArrow(p, 52, 14, 7, t * 7, HUE.red); } }),
+  woozy: t => ({ pose: { look: at(ROUND, t, 0.24), mouth: "flat" }, prop(p) { loopArrow(p, 52, 14, 7, t / 1.92 * 2 * PI, HUE.orange); } }),
+  spinning: t => ({ dx: at([0, 1, 1, 0, -1, -1], t, 0.16), pose: { look: at(ROUND, t, 0.12), mouth: "open", glow: -1 }, prop(p) { loopArrow(p, 52, 14, 7, t / 0.96 * 2 * PI, HUE.red); } }),
 };
 
-/** An API error is a fever. */
+/** An API error is a fever: his cheeks are red, and he looks what it says on the thermometer. */
 const sick = {
-  thermometer: t => ({ sick: true, pose: { mood: "sad", mouth: "flat", head: [0, 1], glow: -1 }, prop(p) { thermometer(p, min(0.7, t * 0.5)); } }),
+  thermometer: t => ({ sick: true, pose: { mood: "sad", flushed: true, mouth: "flat", head: [0, 1], reach: [48, 13], glow: -1 }, prop(p) { thermometer(p, min(0.7, t * 0.5)); } }),
   // And another: it goes all the way up, and rattles.
-  fever: t => ({ sick: true, pose: { mood: "sad", mouth: "sad", head: [t % 1.6 < 0.4 ? beat(t, 0.1) : 0, 2], glow: -1 }, prop(p) {
-    thermometer(p, 1, beat(t, 0.12));
+  fever: t => ({ sick: true, pose: { mood: "sad", flushed: true, mouth: "sad", head: [within(t, 1.6) < 0.48 ? beat(t, 0.08) : 0, 2], reach: [48 + beat(t, 0.16), 13], glow: -1 }, prop(p) {
+    thermometer(p, 1, beat(t, 0.16));
     for (const [x, y] of [[44, 3], [44, 8], [60, 3], [60, 8]]) p.box(x, y + beat(t, 0.4), 2, 1, HUE.red);
   } }),
 };
@@ -329,17 +423,17 @@ const sick = {
 
 const JUMP = { happy: { mood: "happy", mouth: "open", up: true, glow: 1 } };
 /** Three jumps, then a breather. */
-const jumps = (t, high) => (t % 2.4 < 1.5 ? -round(abs(sin((t % 2.4) / 0.5 * PI)) * high) : 0);
+const jumps = (t, high) => (within(t, 2.4) < 1.5 ? -round(abs(sin(within(t, 2.4) / 0.5 * PI)) * high) : 0);
 /** For one who came with a top hat: he takes it off, and out of it comes a rabbit, or two. */
-const magic = (t, xs) => { const u = t % 2.4; return { hat: "none", pose: JUMP.happy, prop(p) { magicHat(p, xs, round(clamp(min(u / 0.3, (2.4 - u) / 0.2), 0, 1) * 15) - (u > 0.4 && u < 2 ? beat(u, 0.2) : 0)); tick(p, 52, 26, 2); } }; };
+const magic = (t, xs) => { const u = within(t, 2.4); return { hat: "none", pose: JUMP.happy, prop(p) { magicHat(p, xs, round(clamp(min(u / 0.3, (2.4 - u) / 0.2), 0, 1) * 15) - (u > 0.4 && u < 2 ? beat(u, 0.2) : 0)); tick(p, 52, 26, 2); } }; };
 const party = {
   cheer: (t, { hat }) => hat === "tophat" ? magic(t, [53]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 50, 18); } },
-  encore: (t, { hat }) => hat === "tophat" ? magic(t, [49, 58]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 49, 14, 3); if (t > 0.4) tick(p, 55, 23, 3); } },
-  // A commit: it goes into its box, and the box is shut.
-  committed: t => { const u = t % 2.4, drop = u < 0.5 ? 10 - round(u * 20) : 0; return { dy: jumps(t, 2), pose: JUMP.happy, prop(p) { parcel(p, drop); if (u > 0.7) tick(p, 53, 23, 2); } }; },
+  encore: (t, { hat }) => hat === "tophat" ? magic(t, [49, 58]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 49, 14 + hop(t, 0, 2), 3); tick(p, 55, 25 + hop(t, 1, 2), 3); } },
+  // A commit: the box is shut, and it hops along with him.
+  committed: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) { p.at(0, round(jumps(t + 2.32, 4) / 2), () => { parcel(p); tick(p, 53, 23, 2); }); } }),
   // A pull request: off to whoever reads it, with a trail behind it.
   opened: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) {
-    for (const [i, [x, y]] of [[43, 24], [46, 22], [49, 19]].entries()) if ((floor(t / 0.3) + i) % 3) p.box(x, y, 2, 1, WHITE);
+    for (const [i, [x, y]] of [[43, 24], [46, 22], [49, 19]].entries()) if ((steps(t, 0.2) + i) % 3) p.box(x, y, 2, 1, WHITE);
     plane(p, 62, 7 + at([0, -1, -2, -2, -1, 0, 1, 1], t, 0.3));
   } }),
   // A push, a merge or a release: off it goes.
@@ -349,7 +443,7 @@ const party = {
 
 /* ---- asleep ---- */
 
-const snore = (p, t, sizes, c) => sizes.forEach(([x, y, n], i) => { if (t % 4.2 > 0.5 + i * 0.7) zed(p, x, y + beat(t + i * 0.5, 0.5), n, c); });
+const snore = (p, t, sizes, c) => sizes.forEach(([x, y, n], i) => { if (within(t, 4) > 0.5 + i * 0.7) zed(p, x, y + beat(t + i * 0.5, 0.5), n, c); });
 const SNORES = [[43, 15, 4], [48, 8, 5], [54, 0, 6]];
 const asleep = {
   nap: t => ({ pose: { mood: "shut", asleep: true, mouth: "flat", head: [0, at([0, 0, 1, 1, 2, 2, 2, 0], t, 0.5)] }, prop(p) { snore(p, t, SNORES.slice(0, 2), p.edge); } }),

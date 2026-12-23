@@ -45,8 +45,15 @@ claude plugin validate .
 claude plugin test .
 ```
 
+If you use the plugin from this folder yourself, every chat you open loads it as
+it is at that moment, and one that is half changed does not load at all: that chat
+then has no mate and no `/shellmate`. So make a bigger change in a copy of the
+folder, and bring it over in one go. Chats that are open keep the version they
+began with until you type `/reload-plugins` there.
+
 The tests are the `hooks/*.test.tsx` files, one for each subject, since files
-run side by side. What they share, a stand-in for Claude Code, is in
+run side by side. Run them with nothing else going on: each has five seconds, and
+on a busy computer that is not enough. What they share, a stand-in for Claude Code, is in
 `hooks/testkit.ts`.
 
 `validate` also suggests a `version` in `plugin.json`. Leave it out: without one,
@@ -125,9 +132,11 @@ the screen in every pose.
 1. Add its name to `VARIANTS` (or `TOOL_VARIANTS`) in `src/direct.js`, and the
    rule that picks it in `direct()`.
 2. Add a scene of the same name in `src/scenes.js`: a pose, and one prop that
-   says what is going on. Props are in `src/props.js`.
+   says what is going on, with his hand on it. Props are in `src/props.js`. The
+   house rules are at the top of `src/scenes.js`.
 3. Add how long it takes to `LENGTHS` in `src/stage.js`, so that it is always
-   played to its end. If you change a scene's timing, change it there too.
+   played to its end. If you change a scene's timing, change it there too. One
+   that goes round has to end exactly where it began.
 4. Optionally give it a caption in `VARIANT_DETAILS` in `src/labels.js`.
 
 It appears in the **Preview** menu by itself. The tests check that every

@@ -32,6 +32,10 @@ your machine:
 - What a session says and does is not written to disk and does not leave the
   machine. From a live session's transcript the server reads token counts
   and nothing else.
+- What looks like a password, a key or a token in a command, a link or a
+  question is left out of what he says he is doing, on the page and in the
+  plugin (`masked` in `src/labels.js`). It goes by what such things usually look
+  like, so it can miss one: it is there for whoever looks over your shoulder.
 - `npm run live:install` changes a settings file only after showing the
   change and being told yes, and `npm run live:uninstall` removes only what
   it added.
@@ -42,7 +46,8 @@ your machine:
   taken as a call for your mate and does not reach Claude. Every other message is
   handed on as it is. It makes no network requests. With the conversation it keeps your answer
   in that chat: "no", or an id it made up for the mate you brought in, and the
-  app's id for the chat, so that a copy of the chat asks you anew. In its
+  app's id for the chat (or the session's, where the app gives none), so that a
+  copy of the chat asks you anew. In its
   own store, a file in your Claude Code folder, it keeps when to ask you (and
   what that was before you turned Shellmate off) and the mates you designed,
   each with codes made from the names of the projects he comes to. While a

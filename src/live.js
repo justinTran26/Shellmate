@@ -21,7 +21,7 @@
  * as long as it is open.
  */
 import { TARGET_KEYS, callKey, resultKey, targetFor, targetOf } from "./events.js";
-import { ASK_TOOLS, WRAP_UP, askedInBox, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
+import { ASK_TOOLS, WRAP_UP, askedInBox, blameFor, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
 
 /**
  * The hook events live mode listens to. SessionStart is not among them: it
@@ -240,10 +240,13 @@ export class HookMapper {
     if (!call) return [];   // it started before anyone was listening
     this.calls.delete(payload.tool_use_id);
     const text = worked ? responseText(payload.tool_response) : String(payload.error || "");
+    const isLater = Boolean(worked && payload.tool_response && payload.tool_response.backgroundTaskId);
     const end = { type: "tool_end", tool: call.tool, target: call.target, key: call.key, id: call.id, result: resultKey(text), agentId: call.agentId };
     // A test run is judged by what it printed as well: piped through "tail", the command succeeds whatever the tests did.
     end.ok = worked && !(call.kind === "test" && testsFailed(text));
     if (!worked && payload.is_interrupt === true) end.cancelled = true;   // cut short, which is not a failure
+    if (isLater) { end.later = true; return [...(call.agentId ? this.#moveOn(call.agentId) : []), { ...end, ok: true }]; }
+    if (!end.ok) end.blame = blameFor(call, text);
     if (call.kind) end.kind = call.kind;
     if (end.ok && call.ships && wasShipped(text, call.ships)) end.ships = call.ships;
     if (call.boxed !== undefined && worked && !call.agentId && wasBoxShown(text)) this.boxed = call.boxed;

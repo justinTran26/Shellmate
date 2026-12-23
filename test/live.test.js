@@ -503,3 +503,11 @@ test("a permission request knows what it would ship, and a question put to you i
   const [asked] = mapAll(new HookMapper(), [pre("q", "AskUserQuestion", { questions: [{ question: "Which one?" }, { question: "And when?" }] })]);
   assert.equal(asked.target, "Which one? (+1 more)");
 });
+
+test("a command that goes on in the background has neither passed nor failed, and a failure says at what", () => {
+  const ends = (command, last) => mapAll(new HookMapper(), [post("UserPromptSubmit", { prompt: "go on" }), pre("t", "Bash", { command }), last]).filter(e => e.type === "tool_end");
+  const [later] = ends("npm test && git push", done("t", "Bash", { command: "npm test && git push" }, { stdout: "", stderr: "", backgroundTaskId: "b1" }));
+  assert.deepEqual([later.later, later.ok, later.ships, later.blame], [true, true, undefined, undefined]);
+  const failed = error => ends("npm test && git push", post("PostToolUseFailure", { tool_name: "Bash", tool_input: { command: "npm test && git push" }, tool_use_id: "t", error }))[0].blame;
+  assert.deepEqual([failed("Exit code 1\n# fail 2"), failed("Exit code 1\n# pass 5\n# fail 0\n ! [rejected] x -> x")], ["tests", "push"]);
+});

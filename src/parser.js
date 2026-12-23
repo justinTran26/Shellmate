@@ -16,7 +16,7 @@
  *  - A prompt typed while the agent is busy arrives as an "attachment" line.
  */
 import { callKey, finalize, resultKey, targetFor } from "./events.js";
-import { WRAP_UP, askedInBox, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
+import { WRAP_UP, askedInBox, blameFor, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
 
 /**
  * Context window sizes, in tokens, smallest first. Transcripts do not say which
@@ -68,6 +68,8 @@ function readObjects(text) {
 /* Text the harness writes into the user's turn. None of it was typed by the user. */
 const REMINDERS = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/;
 const HARNESS_TEXT = /^<(?:local-command-(?:stdout|stderr|caveat)|bash-(?:input|stdout|stderr)|task-notification|user-prompt-submit-hook|command-stdout)>/;
+/** Word from something in the background. When nothing else is going on it starts a turn, though nobody asked for one. */
+const NEWS = /^\s*<task-notification>/;
 const LOCAL_OUTPUT = /^\s*<local-command-std(?:out|err)>/;
 const SLASH_COMMAND = /^<command-(?:name|message)>/;
 const INTERRUPTED = /^\[Request interrupted by user/;
@@ -146,7 +148,9 @@ export function parseTranscript(text, { contextLimit } = {}) {
 
   const ev = [], calls = new Map(), open = new Map();
   let lastT = 0, seq = 0, command = null;   // command: when a slash command was typed that may yet turn out to start a turn
-  let boxed = "", lastWords = "";           // the question in the app's box at the end of this turn, and what the last reply says
+  // The question in the app's box at the end of this turn (undefined: there was no box), and what the last reply says. Then the
+  // question the last turn ended with, and the one that is still open while a turn runs that nobody asked for (as in live.js).
+  let boxed, lastWords = "", asked = "", before = "";
 
   /** Calls the main agent made that were never answered, because the user stepped in or the session was cut. */
   const closeOpen = (t, keepReply) => {
@@ -173,12 +177,15 @@ export function parseTranscript(text, { contextLimit } = {}) {
       if (!rejected) ev.push({ t, type: "tool_start", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, agentId, ...(call.kind && { kind: call.kind }), ...(call.ships && { ships: call.ships }) });
     }
     // A test run is judged by what it printed as well: piped through "tail", the command succeeds whatever the tests did.
-    const ok = !b.is_error && !(call.kind === "test" && testsFailed(allText(b.content)));
+    const said = allText(b.content), isLater = Boolean(o.toolUseResult && o.toolUseResult.backgroundTaskId);
+    const ok = isLater || (!b.is_error && !(call.kind === "test" && testsFailed(said)));
     const end = { t, type: "tool_end", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, ok, result: resultKey(b.content), agentId };
     if (rejected) end.rejected = true;
     if (call.kind) end.kind = call.kind;
-    if (ok && !rejected && call.ships && wasShipped(allText(b.content), call.ships)) end.ships = call.ships;
-    if (call.boxed !== undefined && ok && !agentId && wasBoxShown(allText(b.content))) boxed = call.boxed;
+    if (isLater) end.later = true;
+    else if (!ok && !rejected) end.blame = blameFor(call, said);
+    else if (ok && !rejected && call.ships && wasShipped(said, call.ships)) end.ships = call.ships;
+    if (call.boxed !== undefined && ok && !agentId && wasBoxShown(said)) boxed = call.boxed;
     ev.push(end);
     if (o.toolEndsTurn && !agentId) ev.push({ t, type: "turn_end" });
   };
@@ -237,9 +244,9 @@ export function parseTranscript(text, { contextLimit } = {}) {
         // Nothing was said or done (thinking only), but the tokens still count.
         if (extra) add({ t, type: "assistant_text", out: 0, agentId });
         if (r.ends && !sub) {
-          const question = boxed || lastQuestion(lastWords);
-          ev.push({ t, type: "turn_end", ...(question && { question }) });
-          boxed = lastWords = "";
+          asked = boxed || lastQuestion(lastWords) || (boxed === undefined ? before : "");
+          ev.push({ t, type: "turn_end", ...(asked && { question: asked }) });
+          boxed = undefined; lastWords = before = "";
         }
       }
     } else if (o.type === "user" && msg) {
@@ -255,7 +262,9 @@ export function parseTranscript(text, { contextLimit } = {}) {
       if (sub) return;
       // The summary a compaction leaves behind is shown to the model as a user message. Nobody typed it.
       if (o.isCompactSummary && !(ev.length && ev[ev.length - 1].type === "compact")) ev.push({ t, type: "compact" });
-      if (kind) { closeOpen(t); command = null; boxed = lastWords = ""; }
+      const isNews = !kind && NEWS.test(firstText(msg.content));
+      if (kind || isNews) { closeOpen(t); command = null; boxed = undefined; lastWords = ""; before = isNews ? asked || before : ""; asked = ""; }
+      if (isNews) ev.push({ t, type: "prompt", from: "task" });
       if (kind === "interrupt") ev.push({ t, type: "turn_end", interrupted: true });
       else if (kind === "command") command = t;
       else if (kind === "typed") {

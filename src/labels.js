@@ -147,8 +147,20 @@ export const PREVIEWS = Object.freeze([
 /** The longest "what it is working on" text, in characters: it has one line under the pet. */
 export const DETAIL_MAX = 56;
 
-const clip = (text, max = DETAIL_MAX) => text.length > max ? text.slice(0, max - 1).trimEnd() + "\u2026" : text;
+const clip = (text, max = DETAIL_MAX) => text.length > max ? text.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "\u2026" : text;   // not half an emoji
 const oneLine = text => String(text || "").replace(/\s+/g, " ").trim();
+
+/** What passwords and keys look like, and what is left of them on screen. */
+const SECRETS = [
+  [/\b(\w*(?:key|token|secret|passw(?:or)?d|credentials?)\w*)=(?:"[^"]*"?|'[^']*'?|[^\s"'&;|)]+)/gi, "$1=\u2026"],
+  [/(\s--?(?:password|passwd|token|secret|api-?key)[\s=]+)(?!\u2026)(?:"[^"]*"?|'[^']*'?|\S+)/gi, "$1\u2026"],
+  [/\b(authorization:\s*\w+)\s+[^\s"'\u2026]+/gi, "$1 \u2026"],
+  [/\b(bearer)\s+[\w.~+/=-]{16,}/gi, "$1 \u2026"],
+  [/\b(?:sk-|gh[opsur]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{8,}/g, "\u2026"],
+  [/(\b[a-z][a-z\d+.-]*:\/\/)[^\s/@]+@/gi, "$1"],
+];
+/** Text without the secrets in it. A command can have a password in it, and somebody may be looking over your shoulder. */
+export const masked = text => SECRETS.reduce((left, [re, instead]) => left.replace(re, instead), String(text ?? ""));
 
 /** A file path cut down to its last two parts: enough to recognise it, and no home folder on show. */
 function shortPath(path) {
@@ -176,11 +188,11 @@ function shortUrl(url) {
  * it on one line instead (for a tooltip).
  */
 export function shortTarget(tool, target, full = false) {
-  const text = oneLine(target), family = toolFamily(tool);
+  const shown = masked(target), text = oneLine(shown), family = toolFamily(tool);
   if (!text || family === "Todo" || family === "Mcp") return "";
   if (family === "Grep" || family === "WebSearch") return "\u201c" + (full ? text : clip(text, DETAIL_MAX - 2)) + "\u201d";
-  if (full) return text;
-  if (family === "Bash") return shortCommand(target);
+  if (full) return family === "WebFetch" ? text.replace(/[?#].*$/, "") : text;
+  if (family === "Bash") return shortCommand(shown);
   if (family === "Read" || family === "Edit" || family === "Write") return shortPath(text);
   if (family === "WebFetch") return shortUrl(text);
   return clip(text);
@@ -215,7 +227,7 @@ const permission = (tool, ships = "") => "your OK to " + (shipping(ships, TO_SHI
 
 /** What he waits for you to say: { detail, full }, or null where nothing is known but that he waits. */
 function wanted({ tool, target, asking, question }) {
-  const said = text => { const short = clip(oneLine(text)); return { detail: short, full: short === oneLine(text) ? "" : oneLine(text) }; };
+  const said = text => { const all = oneLine(masked(text)), short = clip(all); return { detail: short, full: short === all ? "" : all }; };
   if (question) return said(question);
   if (ASKS[tool]) return target && tool === "AskUserQuestion" ? said(target) : { detail: ASKS[tool], full: "" };
   if (!asking || !asking.tool) return null;
@@ -279,6 +291,7 @@ export function describeEvent(e, { full = false } = {}) {
     case "assistant_text": return e.final ? "Reported back to you" : null;
     case "prompt":
       if (e.from === "agent") return "Another agent sent instructions";
+      if (e.from === "task") return "Something in the background had news";
       return e.command ? "You ran a slash command" : e.queued ? "You sent a message mid-turn" : "You sent a prompt";
     case "tool_start": return ASKS[e.tool] || doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships);
     case "tool_end": {
@@ -286,12 +299,13 @@ export function describeEvent(e, { full = false } = {}) {
       if (e.rejected) return "You said no to that";
       const tests = isTestRun(e.tool, e.target, e.kind);
       if (e.cancelled) return "Cut short: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships));
-      if (e.ok === false) return tests ? "The tests failed" : "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships));
+      if (e.later) return "Goes on in the background";
+      if (e.ok === false) return (e.blame ?? (tests ? "tests" : "")) === "tests" ? "The tests failed" : shipping(e.blame, UNSHIPPED) || "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships));
       return shipping(e.ships, SHIPPED) || (tests ? "The tests passed" : null);
     }
     case "waiting": return e.done ? null : e.card ? CARD_WANTS[e.card] : e.tool ? "Asked for " + permission(e.tool, e.ships) : "Asked for your go-ahead";
     case "compact": return "Context compacted to make room";
-    case "turn_end": return e.interrupted ? "You stopped it" : e.question ? "Asked you: " + (full ? oneLine(e.question) : clip(oneLine(e.question))) : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
+    case "turn_end": return e.interrupted ? "You stopped it" : e.question ? "Asked you: " + (full ? oneLine(masked(e.question)) : clip(oneLine(masked(e.question)))) : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
     case "helpers": return e.count > 0 ? null : "Its helpers have finished";
     case "error": return e.reason === "rate_limit" ? "Hit a rate limit" : "An API error stopped the turn";
     case "session_end": return "Session ended";
@@ -383,7 +397,7 @@ export const PLUGIN = Object.freeze({
   on: "Shellmate is on, and asks in each new chat.",
   willCome: "Your Shellmate now comes to every chat by himself. /shellmate ask makes him ask again.",
   off: "Shellmate is off in every chat. Type /shellmate-on to turn it on again.",
-  look: "Look above the message box.",
+  look: "Look above the message box.", tryAgain: "Shellmate could not do that just now. Try it once more.",
   // Claude Code puts "Prompt dropped by a hook:" before it.
   taken: said => said + " That message was for Shellmate, so Claude did not see it.",
   desktopOnly: "Shellmates live in the Claude desktop app. This chat is not open there.",

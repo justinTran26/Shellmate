@@ -323,3 +323,20 @@ test("a replay knows what a turn ended with asking, and waits at the app's cards
   const ev = parse(user(0, "Go on"), says(1, "m1", [use("c", "mcp__computer-use__request_access", { apps: ["Notes"] })]), user(200, [result("c", "Allowed")]));
   assert.deepEqual(ev.filter(e => e.type === "waiting").map(e => e.card), ["app"]);
 });
+
+test("a command that went on in the background has neither passed nor failed", () => {
+  const [end] = parse(user(0, "Go on"), says(1, "m1", [use("t", "Bash", { command: "npm test" })]), at(2, { ...JSON.parse(user(2, [result("t", "Command running in background with ID: b1")])), toolUseResult: { backgroundTaskId: "b1" } })).filter(e => e.type === "tool_end");
+  assert.deepEqual([end.later, end.ok, end.ships, end.blame], [true, true, undefined, undefined]);
+});
+
+test("a failure says what it failed at", () => {
+  const blame = (command, said) => parse(user(0, "Go on"), says(1, "m1", [use("t", "Bash", { command })]), user(2, [{ ...result("t", said), is_error: true }])).find(e => e.type === "tool_end").blame;
+  assert.deepEqual([blame("npm test && git push", "# pass 5\n# fail 0\n ! [rejected] x -> x"), blame("npm test && git push", "# fail 2"), blame("ls nowhere", "No such file")], ["push", "tests", ""]);
+});
+
+test("word from the background starts a turn that nobody asked for, and leaves an open question open", () => {
+  const news = t => user(t, "<task-notification>\n<status>completed</status>\n</task-notification>"), said = (t, id, words) => says(t, id, [text(words)], "end_turn");
+  const ev = parse(user(0, "Go on"), said(1, "m1", "Done.\n\nShall I push it?"), news(5), said(6, "m2", "The build is through."), user(9, "Yes"), said(10, "m3", "Pushed."));
+  assert.deepEqual(ev.filter(e => e.type === "prompt").map(e => e.from ?? ""), ["", "task", ""]);
+  assert.deepEqual(ev.filter(e => e.type === "turn_end").map(e => e.question ?? ""), ["Shall I push it?", "Shall I push it?", ""]);
+});

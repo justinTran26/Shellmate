@@ -13,6 +13,8 @@ import { lengthOf } from "./stage.js";
 
 /** The longest drawing Claude Code takes, in characters. */
 export const SVG_MAX = 131072;
+/** What is left of that for the picture before, which melts into this one: without the room for it he would switch with a jolt. */
+export const MELT_ROOM = 12000;
 /** How often the renderer changes the picture (FRAME_MS in render.js). */
 const STEP_MS = 80;
 /**
@@ -193,7 +195,7 @@ export function animatedSvg(scene, look, scale = 4) {
   let svg = "";
   for (const least of LOOP_MIN_MS) {
     svg = compose(scene, look, scale, least);
-    if (svg.length <= SVG_MAX) break;
+    if (svg.length <= SVG_MAX - MELT_ROOM) break;
   }
   return svg;
 }

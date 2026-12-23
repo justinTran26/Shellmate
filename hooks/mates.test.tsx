@@ -324,9 +324,10 @@ describe('the mates', () => {
     kept['out:a'] = card('Bo', { mate: 'bo', at: clock.now(), used: clock.now() })
     await clock.advance(1500)
     expect(await ui.find({ key: 'bring:zed' })).toBeDefined()
-    await ui.press({ key: 'keep' })
+    expect(await ui.find({ key: 'bring:bo' })).toBeUndefined()
+    await ui.press({ key: 'keep' })   // "Keep Bo", who was called away meanwhile: then he is to come back
     await clock.advance(1500)
-    expect((await ui.find({ key: 'menu' }))?.text).toMatch(/Zed/)
+    expect((await ui.find({ key: 'menu' }))?.text).toMatch(/Bo/)
     await ui.unmount()
   })
 
@@ -438,6 +439,31 @@ describe('the mates', () => {
     await say('off')
     await clock.advance(300)
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('yours is never gone for a moment before he waves goodbye', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } }), drawn: number[] = []
+    let count: undefined | (() => Promise<number>)
+    // Your answer is being written down, which takes a moment, and in that moment it is time to look again whether the picture should change.
+    on('state.set', async (_, e, next) => {
+      if (count && e.key === 'choice') await clock.advance(300)
+      const done = await next(e)
+      if (count) drawn.push(await count())
+
+      return done
+    })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await clock.advance(6000)
+    await ui.press({ key: 'menu' })
+    count = async () => (await ui.findAll({ type: 'Svg' })).length
+    await ui.press({ key: 'hide' })
+    await clock.advance(1000)
+    count = undefined
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(Math.min(...drawn)).toBeGreaterThan(0)
     await ui.unmount()
   })
 

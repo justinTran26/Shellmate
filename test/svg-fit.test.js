@@ -5,9 +5,9 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { PARTS, normalizeAppearance } from "../src/appearance.js";
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
 import { lengthOf } from "../src/stage.js";
-import { SVG_MAX, animatedSvg } from "../src/svg.js";
+import { MELT_ROOM, SVG_MAX, animatedSvg, frameAt } from "../src/svg.js";
 
-/** The length of every picture of one guy, as [which, characters, smooth]. */
+/** Every picture of one guy, as [which, characters, and how many the last thing in it takes when it stands still]. */
 function measure(guy) {
   const base = { tool: "", settled: false, hatching: false, babies: 0, mood: 1, energy: 1 }, look = normalizeAppearance({ guy, hat: "cowboy", eyes: "glasses", color: "violet" });
   const scenes = [
@@ -18,18 +18,21 @@ function measure(guy) {
   const found = [];
   for (const scene of scenes) for (const extra of [{}, { settled: true }, { babies: 1 }, { stuffed: true, wear: "festive" }]) {
     if (extra.settled && scene.state !== "egg" && !lengthOf({ ...scene, act: scene }).once) continue;   // a loop never settles: the same picture again
-    found.push([[guy, scene.state, scene.tool, scene.variant, ...Object.keys(extra)].join(" "), animatedSvg({ ...scene, ...extra }, look).length]);
+    const svg = animatedSvg({ ...scene, ...extra }, look);
+    found.push([[guy, scene.state, scene.tool, scene.variant, ...Object.keys(extra)].join(" "), svg.length, frameAt(svg, 700).length]);
   }
   return found;
 }
 
 if (!isMainThread) parentPort.postMessage(measure(workerData));
 else {
-  test("every animation, for every guy, fits in a panel, with a helper about as well", async () => {
+  test("every animation, for every guy, fits in a panel, with a helper about as well, and with room for the one before to melt away", async () => {
     const found = (await Promise.all(PARTS[0][2].map(([guy]) => new Promise((resolve, reject) => {
       new Worker(new URL(import.meta.url), { workerData: guy }).once("message", resolve).once("error", reject);
     })))).flat().sort((a, b) => b[1] - a[1]);
     assert.ok(found.length > 300);
-    assert.ok(found[0][1] <= SVG_MAX, `${found[0][0]}: ${found[0][1]}`);
+    assert.ok(found[0][1] <= SVG_MAX - MELT_ROOM, `${found[0][0]}: ${found[0][1]}`);
+    const [which, , still] = found.reduce((most, one) => (one[2] > most[2] ? one : most));
+    assert.ok(still + 500 <= MELT_ROOM, `${which} standing still: ${still}`);   // 500: what goes around it
   });
 }

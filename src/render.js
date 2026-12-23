@@ -33,8 +33,9 @@ const SICKLY = "#a3b76a";
 const HELPER_X = -7;        // where a helper waits while he does something else
 const GLANCE_S = 2;         // how long he looks at whoever needs you, and then at you
 
-/** Whatever he was doing, he looks up at you and waves. With his hands on something he only looks up. `raised`: his hand is at the top of the wave. */
-const greeting = ({ pose, over }, raised) => ({ ...pose, mood: "happy", look: [0, 0], mouth: "smile", up: false, head: [0, (over ? pose.head[1] : 0) - (raised ? 1 : 0)], reach: over ? undefined : [40, raised ? 9 : 13] });
+/** Whatever he was doing, he looks up at you and waves, with the hand that is free. With both on something he only looks up. `raised`: his hand is at the top of the wave. */
+const greeting = ({ pose, over }, raised) => ({ ...pose, mood: "happy", look: [0, 0], mouth: "smile", up: false, head: [0, (over ? pose.head[1] : 0) - (raised ? 1 : 0)],
+  ...(over ? {} : pose.reach ? { far: Number(raised) } : { wave: Number(raised) }) });
 /** He looks to his side, where the other chats' mates are, and then at you: one of them needs you. */
 const glancing = (pose, t) => (Math.floor(t / GLANCE_S) % 2 ? pose : { ...pose, mood: undefined, look: [1, 0], head: [1, pose.hold ? pose.head[1] : 0], awake: true });
 
@@ -47,11 +48,18 @@ function coloursOf(look) {
   return { a, b: near(a, accent) ? CREAM : accent };
 }
 
-/** Draw the guy himself, hat and all. */
+/** Where his near hand is when it is not at his side: on something, somewhere between the two ends of a wave, or at his chin. */
+function handOf(guy, { reach, wave, chin }) {
+  if (reach) return [reach[0] + guy.nudge, reach[1]];
+  if (wave === undefined) return chin ? guy.chin : null;
+  const [low, high] = guy.wave;
+  return low.map((v, i) => Math.round(v + (high[i] - v) * wave));
+}
+
+/** Draw the guy himself, hat and all, but for the arm that is on something or in the air: that one comes last. */
 function drawGuy(look, pose, time, { a, b }) {
-  const guy = GUYS[look.guy], p = new Pen(a), full = { head: [0, 0], ...pose };
-  if (full.reach) full.reach = [full.reach[0] + guy.nudge, full.reach[1]];
-  const eyes = { style: look.eyes, mood: full.mood, look: full.look, awake: full.awake, blink: ((time % 4.3) + 4.3) % 4.3 < 0.13 };
+  const guy = GUYS[look.guy], p = new Pen(a), full = { head: [0, 0], ...pose, reach: handOf(guy, pose) };
+  const eyes = { style: look.eyes, mood: full.mood, look: full.look, awake: full.awake, flushed: full.flushed, blink: ((time % 4.3) + 4.3) % 4.3 < 0.13 };
   guy.draw(p, { a, b, bare: isBareheaded(look.hat), eyes, pose: full, time });
   p.at(guy.hat[0] + full.head[0], guy.hat[1] + full.head[1], () => drawHat(p, look.hat, guy.hat[2], guy.hat[3]));
   return p;
@@ -135,25 +143,31 @@ export function createRenderer(ctx) {
     const scene = sceneFor(state, toolFamily(info.tool), variant)(since / 1000, { guy, babies, glum, hat });
     if (info.greet !== undefined) scene.pose = greeting(scene, info.greet > 0);
     else if (info.glance) scene.pose = glancing(scene.pose, since / 1000);
-    const a = scene.sick ? mix(colours.a, SICKLY, 0.6) : colours.a, tones = { a, b: colours.b }, light = scene.night ? NIGHT : WHITE;
+    const { a } = colours, tones = colours, air = scene.sick ? mix(a, SICKLY, 0.75) : a, light = scene.night ? NIGHT : WHITE;   // when he is ill it is in the air: he keeps his own colour
     const shift = shiftOf({ state, variant }), left = SCREEN.LEFT + shift;
-    drawBackdrop(ctx, SCREEN, mix(a, light, scene.night ? 0.88 : 0.78), mix(a, light, scene.night ? 0.7 : 0.58), guy.floats, shift);
+    drawBackdrop(ctx, SCREEN, mix(air, light, scene.night ? 0.88 : 0.78), mix(air, light, scene.night ? 0.7 : 0.58), guy.floats, shift);
 
-    const jump = scene.dy || 0, reaching = Boolean(scene.pose.reach);
+    const jump = scene.dy || 0;
     const bob = guy.floats ? Math.round(Math.sin(time * 2 * pace)) + (landing ? 1 : 0) : 0;
-    const breathingOut = !guy.floats && !jump && (landing || (!reaching && (((time * pace) % 2.4) + 2.4) % 2.4 > 1.4));
+    const breathingOut = !guy.floats && !jump && (landing || (((time * pace) % 2.4) + 2.4) % 2.4 > 1.4);
 
     if (babies > 0 && toolFamily(info.tool) !== "Agent" && state !== "swarming") {   // a helper is still at work somewhere
       const mini = new Pen(a);
       helper(mini, guy, HELPER_X, -(Math.floor(time / 0.6) % 2), a, tones.b);
       stamp(ctx, mini, left, SCREEN.TOP);
     }
-    stamp(ctx, drawGuy({ ...look, hat: scene.hat ?? hat }, { ...scene.pose, stuffed, busy: Boolean(scene.prop) && !scene.over }, time, tones), left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
-    if (scene.prop) {
-      const p = new Pen(a);
-      p.at(scene.over || scene.pose.up ? 0 : guy.nudge, 0, () => scene.prop(p, tones, time));
-      if (scene.over) guy.hands(p, a);
-      stamp(ctx, p, left, SCREEN.TOP + (scene.over ? bob : 0));
+    if (scene.rear) { const p = new Pen(a); p.at(guy.nudge, 0, () => scene.rear(p, tones, time)); stamp(ctx, p, left, SCREEN.TOP); }
+    const him = drawGuy({ ...look, hat: scene.hat ?? hat }, { ...scene.pose, stuffed, busy: Boolean(scene.prop) && !scene.over }, time, tones);
+    stamp(ctx, him, left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
+    const hand = handOf(guy, scene.pose), p = new Pen(a, him);
+    if (scene.prop) p.at(scene.over || scene.pose.up ? 0 : guy.nudge, 0, () => scene.prop(p, tones, time));
+    if (scene.over) guy.hands(p, a);
+    if (scene.pose.reach) guy.arm(p, a, hand, breathingOut ? 1 : 0);   // in front of what it is on, and still there when he breathes
+    stamp(ctx, p, left, SCREEN.TOP + (scene.over ? bob : 0));
+    if (hand && !scene.pose.reach) {   // in the air, or at his chin, it goes where he goes
+      const q = new Pen(a, him);
+      q.at(scene.pose.chin ? scene.pose.head?.[0] || 0 : 0, 0, () => guy.arm(q, a, hand, 0));
+      stamp(ctx, q, left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
     }
     if (hatch >= 0 && hatch < HATCH_MS) {
       const p = new Pen(a);

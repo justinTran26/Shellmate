@@ -91,7 +91,7 @@ function thinkingVariant(f, timing, lasted) {
 const PARTIES = Object.freeze({ end: "victory", commit: "committed", join: "committed", push: "shipped", pr: "opened", merge: "shipped", release: "shipped" });
 
 /**
- * What he has on his head besides, or in place of, the hat you gave him: one of COSTUMES in wardrobe.js, or "".
+ * What he has on his head if you gave him no hat (see hatOn in wardrobe.js, where the costumes are), or "".
  * Like everything he does it comes from facts: how the tests went, and what the clock and the calendar say.
  */
 export function wearing({ state, facts = {} }) {

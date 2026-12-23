@@ -28,12 +28,14 @@ const MOODS = {
 /** Styles that are closed while he rests. They open when he has something to look at. */
 const RESTING = { happy: "happy", closed: "shut" };
 
+const FLUSH = "#e5605f";
+
 export const EYES = Object.freeze(["blocks", "big", "white", "happy", "closed", "glasses"]);
 
 /**
  * A pair of eyes, `gap` pixels either side of x.
- * @param {{ style: string, mood?: string, look?: number[], awake?: boolean, blink?: boolean }} o
- *        mood overrides the style; look is where he looks; awake opens eyes that rest closed
+ * @param {{ style: string, mood?: string, look?: number[], awake?: boolean, blink?: boolean, flushed?: boolean }} o
+ *        mood overrides the style; look is where he looks; awake opens eyes that rest closed; flushed: he has a fever, and red cheeks
  * @param {string} [ink] the colour they are drawn in
  * @param {boolean} [screen] true for the robot, whose eyes are lights on a dark screen
  */
@@ -48,6 +50,7 @@ export function drawEyes(p, x, y, gap, o, ink = p.ink, screen = false) {
       p.box(ex - 2, y - 1, 1, 5, ink); p.box(ex + 3, y - 1, 1, 5, ink);
       if (side < 0) p.box(ex + 4, y, 2 * gap - 5, 1, ink);   // the bridge
     }
+    if (o.flushed) p.box(side < 0 ? ex - 2 : ex + 1, y + 4, 3, 2, FLUSH);
     if (mood) MOODS[mood](p, ex, y, ink);
     else (OPEN[o.style] || OPEN.blocks)(p, ex + look[0], y + look[1], ink, look, p.ink);
   }
@@ -147,8 +150,8 @@ export const COSTUMES = Object.freeze({
   festive: (p, w) => droopy(p, w, "#cf4a45", WHITE),
 });
 
-/** What is on his head. A festive hat is for a head that has nothing on it: the one you gave him stays all December. */
-export const hatOn = (look, wear) => (Object.hasOwn(COSTUMES, wear) && (wear !== "festive" || look.hat === "none") ? wear : look.hat);
+/** What is on his head. A costume is for a head that has nothing on it: the hat you gave him is how you know him, so it stays. */
+export const hatOn = (look, wear) => (look.hat === "none" && Object.hasOwn(COSTUMES, wear) ? wear : look.hat);
 
 /** Draw a hat or a costume. */
 export function drawHat(p, name, w, ears) {

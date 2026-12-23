@@ -110,9 +110,10 @@ export class Pet {
         if (e.rejected || e.cancelled) break;
         // The same call came back with a different answer: it was checking on something, not going in circles.
         if (this.loops.answer(done.tool, done.target, done.key, e.result)) this.dizzy = false;
+        if (e.later) break;   // it goes on in the background, so nothing has passed or gone out yet
         const tests = isTestRun(done.tool, done.target, done.kind || e.kind);
         if (e.ok === false) {
-          this.sadUntil = t + SAD_MS; this.failed++; this.failStreak++; this.sadCause = tests ? "tests" : done.ships || "tool";
+          this.sadUntil = t + SAD_MS; this.failed++; this.failStreak++; this.sadCause = (e.blame ?? (tests ? "tests" : done.ships)) || "tool";
           this.mood = Math.max(0, this.mood - MOOD_DROP);
         } else {
           this.failStreak = 0;

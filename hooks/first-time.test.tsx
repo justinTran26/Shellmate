@@ -1,4 +1,5 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
+import type { RenderSurface } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
 import { EGG_MS } from '../src/svg.js'
@@ -115,4 +116,25 @@ describe('the first time', () => {
       await ui.unmount()
     })
   }
+
+  // A cloud chat runs on another computer: nothing is stored there yet, the app has no id for the chat, and it joins late.
+  test('in a chat on another computer you are asked too, and can call for him and design him there', async ($, on) => {
+    const surfaces: RenderSurface[] = [], { clock, kept } = engine(on, { surfaces, chat: { id: '' } })
+    on('session.attach', (_, e) => ({ clientId: e.clientId }))
+    await $.session.start({ ...START, surface: null } as never)
+    await clock.settle()
+    surfaces.push('desktop')
+    await $.session.attach({ surface: 'desktop', clientId: 'app' } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /Want a Shellmate/ })).toBeDefined()
+
+    await ui.press({ key: 'no' })
+    expect(await ui.find({ key: 'design' })).toBeUndefined()
+    await $.prompt.submit({ text: 'shellmate', origin: { kind: 'sdk' } } as never)
+    await ui.press({ key: 'done' })
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    expect(kept['mates']).toHaveLength(1)
+    await ui.unmount()
+  })
 })

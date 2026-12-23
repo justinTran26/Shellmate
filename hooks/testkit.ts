@@ -26,14 +26,21 @@ export async function pictures(ui: { findAll: (what: { type: string }) => Promis
   return (await ui.findAll({ type: 'Svg' })).filter(svg => svg.props['alt'] !== '' || !hidden.includes(svg.props['source']))
 }
 
+type Trouble = { isStoreHeld?: boolean; slept?: number }
+
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
-/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. */
-export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript, chat = { id: HERE } }: { chat?: { id: string }; surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
+/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. `trouble`, also for the test to change: whether another session is holding the store, and for how long the computer has been asleep. */
+export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript, chat = { id: HERE }, trouble = {} }: { chat?: { id: string; session?: string }; trouble?: Trouble; surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
   const seen = { panes: 0, asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
-  const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
-  on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
+  const onSlept = ((event: string, ...rest: unknown[]) => (on as (...all: unknown[]) => unknown)(event, ...(event === 'clock.now' ? [() => ({ value: clock.now() + (trouble.slept ?? 0) })] : rest))) as unknown as On
+  const clock: ReturnType<typeof mock.clock> = mock.clock(onSlept), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
+  on('store.get', (_, e) => {
+    if (trouble.isStoreHeld) throw new Error('The store is held by another session.')
+
+    return { value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }
+  })
   on('store.set', (_, e) => {
     const isSet = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
     if (isSet) { versions[e.key] = versionOf(e.key) + 1; kept[e.key] = JSON.parse(JSON.stringify(e.value)) }
@@ -51,7 +58,7 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.surfaces', () => ({ value: surfaces }))
   on('session.root', () => ({ value: '/work/shop' }))
-  on('session.id', () => ({ value: 'me' }))
+  on('session.id', () => ({ value: chat.session ?? 'me' }))
   on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000, ...context } } }))
   on('session.info', () => ({ value: { transcriptPath: transcript ? '/chats/me.jsonl' : '', platform: 'macos' } }))
   on('fs.stat', () => ({ value: { kind: 'file', size: transcript!.text.length, mtimeMs: 0, isLink: false, version: 1 } }) as never)

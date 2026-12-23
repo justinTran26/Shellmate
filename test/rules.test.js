@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ASK_TOOLS, LOOP_REPEATS, LOOP_WINDOW, LoopDetector, TALK_MAX_MS, TALK_MIN_MS, TEST_COMMAND_PATTERNS,
-  commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped, askedInBox, cardKind, lastQuestion, wasBoxShown, QUESTION_MAX,
+  blameFor, commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped, askedInBox, cardKind, lastQuestion, wasBoxShown, QUESTION_MAX,
 } from "../src/rules.js";
 
 test("isTestCommand recognises common test runners", () => {
@@ -217,14 +217,45 @@ test("shipKind knows what a command puts out of the door, and the biggest of the
   assert.equal(shipKind("Read", "git push"), "");
 });
 
-test("wasShipped goes by what git and gh print", () => {
-  for (const said of ["", undefined, "[main 1a2b3c4] Fix error: the till\n 1 file changed", "To example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main", "https://example.test/pull/1"]) assert.equal(wasShipped(said), true, String(said));
-  for (const said of ["Everything up-to-date", "On branch main\nnothing to commit, working tree clean", "nothing added to commit but untracked files present", "no changes added to commit",
-    "To example.test:shop.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs", "fatal: not a git repository"]) assert.equal(wasShipped(said), false, said);
-  assert.equal(wasShipped("[main 1a2b3c4] Fix the till\n 1 file changed\nOn branch main\nnothing to commit, working tree clean", "commit"), true, "a look at the state after the commit");
-  assert.equal(wasShipped("Already up to date.", "join"), false);
-  assert.equal(wasShipped("Already up to date.\nTo example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main", "push"), true, "a pull that found nothing, and then the push");
-  assert.equal(wasShipped("To x\n   1a2b3c4..5d6e7f8  a -> a\n ! [rejected]  b -> b (fetch first)", "push"), false, "not all of it went out");
+test("wasShipped goes by what git and gh print about it, and not by what they say about something else", () => {
+  const url = "https://example.test/pull/1\n", clean = "On branch main\nnothing to commit, working tree clean", went = "To example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main";
+  for (const [ships, said] of [
+    ["push", ""], ["push", undefined], ["commit", "[main 1a2b3c4] Fix error: the till\n 1 file changed"], ["push", went], ["pr", url],
+    ["commit", "[main 1a2b3c4] Fix the till\n 1 file changed\n" + clean], ["push", clean], ["pr", "Everything up-to-date\n" + url], ["pr", url + clean],
+    ["push", "Already up to date.\n" + went], ["push", " + 1a2b3c4...5d6e7f8 a -> a (forced update)\n" + clean], ["join", "Merge made by the 'ort' strategy."],
+  ]) assert.equal(wasShipped(said, ships), true, `${ships}: ${said}`);
+  for (const [ships, said] of [
+    ["push", "Everything up-to-date"], ["commit", clean], ["commit", "nothing added to commit but untracked files present"], ["commit", "no changes added to commit"],
+    ["push", "To example.test:shop.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs"], ["push", "fatal: not a git repository"],
+    ["push", "To x\n   1a2b3c4..5d6e7f8  a -> a\n ! [rejected]  b -> b (fetch first)"], ["join", "Already up to date."], ["join", "CONFLICT (content): Merge conflict in a.js\nAutomatic merge failed; fix conflicts"],
+    ["commit", "husky - pre-commit script failed (code 1)"], ["commit", "trailing-whitespace....Failed\n- hook id: trailing-whitespace"],
+    ["pr", "pull request create failed: GraphQL"], ["pr", 'a pull request for branch "x" into branch "main" already exists:\n' + url], ["merge", "X Pull request #5 is not mergeable: the base"], ["release", "npm error code E403"],
+  ]) assert.equal(wasShipped(said, ships), false, `${ships}: ${said}`);
+});
+
+test("blameFor says what a command failed at, which need not be the thing it is known for", () => {
+  const went = "   1a2b3c4..5d6e7f8  x -> x\n";
+  for (const [call, said, what] of [
+    [{ kind: "git", ships: "push" }, "fatal: no", "push"], [{ kind: "git", ships: "push" }, went + "checks pending", ""], [{ kind: "git", ships: "commit" }, "[main 1a2b3c4] x\nlint: 3 problems", ""],
+    [{ kind: "test", ships: "push" }, "# fail 2", "tests"], [{ kind: "test", ships: "push" }, "# pass 5\n# fail 0\n ! [rejected] x -> x", "push"], [{ kind: "test", ships: "push" }, went + "boom", ""],
+    [{ kind: "test", ships: "" }, "boom", "tests"], [{ kind: "run", ships: "" }, "boom", ""], [{ ships: "pr" }, "boom", "pr"],
+  ]) assert.equal(blameFor(call, said), what, JSON.stringify(call) + said);
+});
+
+test("a message written into the command is not part of it, whatever quotes there are in it", () => {
+  const doc = (body, after = "", head = "git commit -m") => `${head} "$(cat <<'EOF'\n${body}\nEOF\n)"${after}`;
+  for (const [command, ships] of [
+    [doc('Do not count "cd app; git push --force; echo ok" twice'), "commit"], [doc('Reword "Don\'t ask again"', " && git push"), "push"], [doc('Support a 5" screen', " && git push"), "push"],
+    [doc('Teach "deploy --dry-run now" to print'), "commit"], [doc('run "npm ci; npm test -- --watch" first', "", "gh pr create --title x --body"), "pr"], [doc("", " && git push"), "push"],
+    ['git commit -m "$(cat <<EOF\nnever closed', "commit"], ['git commit -m "a $(git log -1) b" && git push', "push"], ["git commit -F - <<'E'\nx\nE\ngit push", "push"],
+  ]) assert.equal(commandFacts({ command }).ships, ships, command);
+  assert.equal(commandFacts({ command: doc('run "npm ci; npm test -- --watch" first') }).kind, "git", "and no test run either");
+});
+
+test("a rehearsal ships nothing, and a flag that only looks like one does not make it a rehearsal", () => {
+  for (const command of ["gh release create v1 --draft", "gh pr create -h", "git push -nq", "git push -fn", "git push -d origin x", "cargo publish -n", "npm publish --dry-run"]) assert.equal(commandFacts({ command }).ships, "", command);
+  for (const [command, ships] of [['gh release create v1 -n "notes"', "release"], ["git push -fu origin x", "push"], ["git push --no-verify", "push"], ["git push origin fix-n", "push"], ["npm publish", "release"], ["gh pr merge 5 --squash -d", "merge"]])
+    assert.equal(commandFacts({ command }).ships, ships, command);
 });
 
 test("a command that runs in the background has neither passed nor shipped when it comes back", () => {
@@ -243,6 +274,21 @@ test("lastQuestion hears what a reply ends with asking, and nothing else", () =>
   for (const [text, question] of Object.entries(heard)) assert.equal(lastQuestion(text), question, text);
   assert.equal(lastQuestion(undefined), "");
   assert.ok(lastQuestion("Should I " + "really ".repeat(90) + "go?").length <= QUESTION_MAX);
+});
+
+test("lastQuestion reads what was meant: marks, lists, lead-ins and other scripts", () => {
+  const same = ["Should I rename user_id to userId in my_file.py?", "Which do you prefer: the blue one or the red one?", "Do you want the small things too, e.g. the typos?", "Should I push (and tag it?)", "Should I push?!",
+    "要我提交这些更改吗？", "これをコミットしますか？", "هل أدفع التغييرات؟", "Want me to help with the release notes too?", "Did that fix it, or should I keep looking?", "Shall I use “Pip” or “Rex”?", 'Shall I call it "Pip"?'];
+  for (const text of same) assert.equal(lastQuestion(text), text);
+  for (const [text, question] of [
+    ["Want me to delete the *.log files and `__init__.py`?", "Want me to delete the *.log files and __init__.py?"], ["(Should I push too?)", "Should I push too?"], ["做完了。要我提交这些更改吗？", "要我提交这些更改吗？"],
+    ["Should I push it? 🚀", "Should I push it?"], ["Shall I proceed? (y/n)", "Shall I proceed?"], ["Shall I proceed? [Y/n]", "Shall I proceed?"], ["Should I push it? Just let me know which you prefer!", "Should I push it?"],
+    ["Version 2.0 is out. Should I upgrade to v2.1?", "Should I upgrade to v2.1?"], ["See [the docs](https://a.b/c?d=e). Should I [merge](x) it?", "Should I merge it?"], ['"Should I push?"', "Should I push?"],
+    ["Which one do you want?\n\n1. Keep it\n2. Drop it", "Which one do you want?"], ["Which one do you want?\n\n- **A**: keep it\n  as it is\n- **B**: drop it", "Which one do you want?"],
+  ]) assert.equal(lastQuestion(text), question, text);
+  for (const text of ["What changed?\n\n- One\n- Two", "**What changed?**\n\n1. One\n2. Two", "> Hi Sam, are you free on Tuesday?", 'The button now says "Delete all?"', "What do you want help with?", "What can I help you with today?", "```\nwhy?\n```", "Is `foo.bar?` right."])
+    assert.equal(lastQuestion(text), "", text);
+  assert.ok(lastQuestion("Should I " + "🚀".repeat(150) + "?").isWellFormed(), "not cut in the middle of an emoji");
 });
 
 test("the app's box and cards are read with care: whatever is not there is not made up", () => {

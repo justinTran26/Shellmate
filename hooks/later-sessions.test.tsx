@@ -226,6 +226,32 @@ describe('later sessions', () => {
     await ui.unmount()
   })
 
+  test('a copy asks for itself also where the app has no name for a chat', async ($, on) => {
+    const chat = { id: '', session: 'me' }, { clock } = engine(on, { store: { mates: [BO] }, chat })
+    const start = async () => { await $.session.start(START); await clock.settle() }
+    await start()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'no' })
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
+    chat.session = 'copy'
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('ask a moment later when another session has the store just as the chat begins', async ($, on) => {
+    const trouble = { isStoreHeld: true }, { clock } = engine(on, { store: { mates: [BO] }, trouble })
+    await $.session.start(START)
+    await clock.advance(2500)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
+    trouble.isStoreHeld = false
+    await clock.advance(1500)
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    await ui.unmount()
+  })
+
   test('while Shellmate is off no chat asks, a new one or a copy', async ($, on) => {
     const chat = { id: HERE }, { ui, start } = await open($, on, { when: 'never', mates: [BO] }, chat)
     expect(await ui.find({ key: 'yes' })).toBeUndefined()

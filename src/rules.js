@@ -39,6 +39,9 @@ const STEP_PREFIX = new RegExp("^(?:" + [
   "[A-Za-z_]\\w*=\\S*\\s+",
 ].join("|") + ")");
 
+/** A here-document inside a quoted text: git commit -m "$(cat <<'EOF' ... EOF)". A quote in it does not end the text around it. */
+const DOC_IN_QUOTES = /^\$\(\s*cat\s*<<-?\s*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n(?:[\s\S]*?\n)??[ \t]*\2[ \t]*(?=\n|\)|$)/;
+
 /**
  * The steps of a shell command: what is actually run, one entry per command,
  * each starting at its program name. Quoted text, comments and here-documents
@@ -59,7 +62,11 @@ export function commandSteps(command) {
     const c = src[i];
     if (c === "\\") { if (src[i + 1] !== "\n") cur += src[i + 1] || ""; i++; continue; }
     if (c === "'" || c === "\"") {
-      for (i++; i < src.length && src[i] !== c; i++) if (c === "\"" && src[i] === "\\") i++;
+      for (i++; i < src.length && src[i] !== c; i++) {
+        if (c !== "\"") continue;
+        const doc = src[i] === "$" && DOC_IN_QUOTES.exec(src.slice(i));
+        if (doc) i += doc[0].length - 1; else if (src[i] === "\\") i++;
+      }
       cur += "''";
       continue;
     }
@@ -166,10 +173,11 @@ export function commandKind(command) {
 const GIT = "^git(?:\\s+(?:-[Cc]\\s+\\S+|-\\S+))*\\s+";
 /** The ways to ship something, the biggest first: what a step of a command has to look like, and what makes it only a rehearsal. */
 const SHIPPING = [
-  ["release", /^(?:gh\s+release\s+create|(?:npm|pnpm|yarn|bun|cargo)\s+publish)\b/, /\s(?:-n|--dry-run|--draft|--help)(?:\s|$)/],
-  ["merge", /^(?:gh\s+pr|glab\s+mr)\s+merge\b/, /\s--(?:auto|disable-auto|help)\b/],
-  ["pr", /^(?:gh\s+pr|glab\s+mr)\s+create\b/, /\s--(?:dry-run|help)\b/],
-  ["push", new RegExp(GIT + "push(?:\\s|$)"), /\s(?:-[nd]|--dry-run|--delete|--help)(?:\s|$)/],
+  ["release", /^(?:npm|pnpm|yarn|bun|cargo)\s+publish\b/, /\s(?:-n|--dry-run|--help|-h)(?:\s|$)/],
+  ["release", /^gh\s+release\s+create\b/, /\s(?:-d|--draft|--help|-h)(?:\s|$)/],   // here -n are the notes
+  ["merge", /^(?:gh\s+pr|glab\s+mr)\s+merge\b/, /\s(?:--(?:auto|disable-auto|help)\b|-h(?:\s|$))/],
+  ["pr", /^(?:gh\s+pr|glab\s+mr)\s+create\b/, /\s(?:--(?:dry-run|help)\b|-h(?:\s|$))/],
+  ["push", new RegExp(GIT + "push(?:\\s|$)"), /\s(?:-[a-z]*[nd][a-z]*|--dry-run|--delete|--help)(?:\s|$)/i],
   // Your own branches. Taking in what others did ("git merge origin/main") puts nothing out of the door.
   ["join", new RegExp(GIT + "merge(?:\\s|$)"), /\s(?:--(?:abort|quit|squash|no-commit|ff-only|help)(?:\s|$)|(?:origin|upstream)\/)/],
   ["commit", new RegExp(GIT + "commit(?:\\s|$)"), /\s(?:--dry-run|--help)(?:\s|$)/],
@@ -190,16 +198,37 @@ export function shipKind(tool, command) {
   return SHIPPING.find(([, re, not]) => steps.some(step => re.test(step) && !not.test(step)))?.[0] ?? "";
 }
 
-/** What git and gh print when nothing was shipped after all. The exit status alone does not say, for the same reasons as with tests. */
-const NOT_SHIPPED = /^Everything up-to-date|\bnothing (?:added )?to commit\b|\bno changes added to commit\b|^\s*! \[(?:remote )?rejected\]|^(?:error|fatal): /m;
+/**
+ * What is printed when nothing was shipped after all. The exit status alone does not say, for the same reasons as with
+ * tests. One command can do several of these, and what one of them says is no news about another: "Everything
+ * up-to-date" is about the push, and the pull request opened after it is open all the same.
+ */
+const NOT_SHIPPED = Object.freeze({
+  commit: /\bnothing (?:added )?to commit\b|\bno changes added to commit\b|^husky - .*(?:failed|exited)|^- hook id: /m,
+  join: /^Already up[ -]to[ -]date|^CONFLICT |^Automatic merge failed/m,
+  push: /^Everything up-to-date/m,
+  pr: /\balready exists:|^pull request create failed/m,
+  merge: /\bis not mergeable\b/,
+  release: /^npm (?:ERR!|error) /m,
+});
+const FAILED = /^(?:error|fatal): /m, REJECTED = /^\s*! \[(?:remote )?rejected\]/m;
 /** And what they print when it was, whatever else is there: "git commit && git status" ends with "nothing to commit" because it worked. */
 const DID_SHIP = Object.freeze({ commit: /^\[[^\]\n]+ [0-9a-f]{7,40}\] /m, push: /^\s*(?:[0-9a-f]{7,40}\.\.[0-9a-f]{7,40}|\* \[new (?:branch|tag)\])\s/m });
-/** @param {string} [ships] what it was to ship (see shipKind) */
-export function wasShipped(output, ships = "") {
-  const text = String(output || "").slice(-20000);
-  if (/^\s*! \[(?:remote )?rejected\]/m.test(text)) return false;
-  if (ships === "join" && /^Already up[ -]to[ -]date/m.test(text)) return false;
-  return Boolean(DID_SHIP[ships]?.test(text)) || !NOT_SHIPPED.test(text);
+const isOut = (text, ships) => Boolean(DID_SHIP[ships]?.test(text));
+const isNotOut = (text, ships) => REJECTED.test(text) || (!isOut(text, ships) && (FAILED.test(text) || Boolean(NOT_SHIPPED[ships]?.test(text))));
+const endOf = output => String(output || "").slice(-20000);
+/** @param {string} ships what it was to ship (see shipKind) */
+export const wasShipped = (output, ships) => !isNotOut(endOf(output), ships);
+
+/**
+ * What a call that failed has failed at: "tests", what it was to ship, or "" for something else. "git push && gh pr
+ * checks" can fail with the push long done, and "npm test && git push" with every test passed.
+ * @param {{ kind?: string, ships?: string }} call
+ */
+export function blameFor({ kind, ships }, output) {
+  const text = endOf(output);
+  if (kind === "test" && (testsFailed(text) || !ships || !(isOut(text, ships) || isNotOut(text, ships)))) return "tests";
+  return ships && (REJECTED.test(text) || !isOut(text, ships)) ? ships : "";
 }
 
 /**
@@ -250,7 +279,7 @@ export const cardKind = (tool, input) => CARDS.find(([, re, when]) => re.test(to
 /** A question is kept up to this long, in characters. */
 export const QUESTION_MAX = 200;
 const oneLine = text => String(text ?? "").replace(/\s+/g, " ").trim();
-const kept = text => oneLine(text).slice(0, QUESTION_MAX);
+const kept = text => oneLine(text).slice(0, QUESTION_MAX).replace(/[\ud800-\udbff]$/, "");   // not half an emoji
 
 /** The call Claude ends a turn with in the desktop app. If it wants something from you, the app shows that in a box with buttons. */
 export const WRAP_UP = "mcp__ccd_turn__wrap_up";
@@ -266,18 +295,40 @@ export function askedIn(input) {
 }
 
 /** Questions that are only good manners: they ask what you want next, which it is your turn to say anyway. */
-const MANNERS = /\banything else\b|\bhelp (?:you )?(?:with|today)\b|\bhow can i help\b|^what\b.*\bnext\?$/i;
+const MANNERS = /\banything else\b|\bhelp (?:you )?(?:with|today|with today)\?$|\bhow can i help\b|^what\b.*\bnext\?$/i;
+
+/** Markdown as it reads: without the marks around words. Those inside a word (my_file.py) and in `code` are no marks. */
+const unmarked = text => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").split(/(`+[^`]*`+)/)
+  .map((part, i) => (i % 2 ? part.replace(/`/g, "") : part.replace(/(^|[^\p{L}\p{N}_*])([*_]{1,3})(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_*])/gu, "$1$3"))).join("");
+/** One of a list: "- this", "2. that", "B) the other". */
+const ITEM = /^\s*(?:[-*+\u2022]|\d{1,2}[.)]|[A-Za-z][.)])\s+/;
+/** What may follow a question without making it less of one: a picture, how to answer it, or a word that it is up to you. */
+const AFTERS = [/[\s\p{Extended_Pictographic}\p{Emoji_Modifier}\u{fe0f}\u{200d}]+$/u, /\s*[([]\s*y(?:es)?\s*\/\s*no?\s*[)\]]$/i, /(?<=[?\uff1f]["\u201d)]?\s+)(?:just )?(?:let me know|say the word|your call|up to you)\b[^.!?]*[.!]?$/i];
+/** Where one sentence ends and the next begins. "e.g. the typos" and "vs. that" go on. */
+const SENTENCE = /(?<=(?<!\b(?:e\.g|i\.e|vs|etc))[.!?]["\u201d)]*)\s+(?=["'\u201c\u2018(]*[\p{Lu}\p{Lo}\p{N}])|(?<=[\u3002\uff01\uff1f])(?=.)/u;
+const OPENING = /^["'\u201c\u2018\u00ab(]+/, CLOSING = /["'\u201d\u2019\u00bb)]+$/;
+
+/** The question a line ends with, or "". */
+function questionIn(line) {
+  if (/^\s*>/.test(line)) return "";   // quoted: a draft for somebody else, say
+  let words = unmarked(line.trim().replace(ITEM, "").replace(/^#+\s+/, "")).trim();
+  for (const after of AFTERS) words = words.replace(after, "").trim();
+  const question = words.split(SENTENCE).pop().trim(), bare = question.replace(OPENING, "").replace(CLOSING, "").trim();
+  if (!/[?\uff1f\u061f]!*$/.test(bare)) return "";
+  if (/["\u201d\u00bb]$/.test(question) && !OPENING.test(question)) return "";   // The button says "Delete all?"
+  return MANNERS.test(bare) ? "" : kept(!OPENING.test(question) && question.includes("(") ? question : bare);
+}
 
 /**
  * The question a reply ends with, or "" if it does not end with one. Only its last line counts: a question further up has
- * been answered since, or was never meant for you.
+ * been answered since, or was never meant for you. Only when that line is one of a list to choose from, the one above the
+ * list does, if it is put to you: "What changed?" is a heading.
  */
 export function lastQuestion(text) {
-  const line = String(text ?? "").trimEnd().split("\n").pop().trim();
-  const words = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^(?:[-*+>]|#+|\d+[.)])\s+/, "").replace(/[*_`]+/g, "").replace(/[)"\u201d\u2019']+$/, "").trim();
-  if (!words.endsWith("?")) return "";
-  const question = words.split(/(?<=[.!?:])\s+/).pop();
-  return MANNERS.test(question) ? "" : kept(question);
+  const lines = String(text ?? "").trimEnd().split("\n"), last = questionIn(lines.at(-1));
+  if (last || !ITEM.test(lines.at(-1))) return last;
+  const above = questionIn(lines.findLast(line => line.trim() && !ITEM.test(line) && !/^\s{2}/.test(line)) ?? "");
+  return /\b(?:you|your|should (?:i|we)|shall (?:i|we)|want me|(?:can|may) i)\b/i.test(above) ? above : "";
 }
 
 /** Tools that behave like another tool, as far as the pet is concerned. */

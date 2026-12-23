@@ -5,6 +5,8 @@
  */
 import { PAPER, WHITE, shade } from "./pen.js";
 
+const { max } = Math;
+
 /** Colours the props share, so that the same thing is always the same colour. */
 export const HUE = Object.freeze({
   text: "#9aa0ad", dark: "#59627c", screen: "#2f3850", dim: "#8d98b5", mint: "#9fe3b4", green: "#62b37c", red: "#d9685f",
@@ -23,9 +25,23 @@ export function bulb(p, on, rays = on) {
 /** A sheet of paper with a cut corner. */
 export function page(p) { p.layer(() => p.poly([[45, 5], [56, 5], [60, 9], [60, 27], [45, 27]], PAPER)); }
 
+/** A sheet of it that is on its way somewhere, its corner at (x, y). `isNew`: it comes off the web. */
+export function sheet(p, x, y, w, h, isNew = false) {
+  p.layer(() => p.box(x, y, w, h, PAPER));
+  if (isNew) { p.box(x + 4, y + 2, 3, 3, HUE.blue); p.art(["XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], x + 2, y + 5, HUE.blue); }
+  else { p.box(x + 2, y + 2, 7, 1, HUE.text); p.box(x + 2, y + 4, 5, 1, HUE.text); }
+}
+
+/** A page being turned over from the bottom up: where it curls, at row `y`. Below that is the next one. */
+export function curl(p, y, x = 45, w = 16) {
+  if (y > 26 || y < 6) return;
+  p.layer(() => p.box(x, y - 1, w, 2, WHITE));
+  p.box(x, y + 2, w, 1, "#e3d9c3");
+}
+
 /** A magnifying glass; (x, y) is the middle of the lens, and the handle runs down towards him. */
 export function magnifier(p, x, y) {
-  p.layer(() => p.line([x - 4, y + 4], [x - 7, y + 7], 2, "#a5714d"));
+  p.layer(() => p.line([x - 4, y + 4], [x - 8, y + 8], 2, "#a5714d"));
   p.layer(() => { p.oval(x, y, 5, 5, "#7d8496", true); p.oval(x, y, 3, 3, HUE.glass, true); });
   p.box(x - 1, y - 2, 2, 1, WHITE);
 }
@@ -36,10 +52,12 @@ export function pencil(p, x, y) {
   p.put(x, y, p.ink);
 }
 
-/** A window with a dark screen, 16 wide and 13 high from (45, 11). */
-export function terminal(p) {
+/** A window with a dark screen, 16 wide and 13 high from (45, 11), and the keyboard in front of it. `key` is the one that is down, or -1. */
+export function terminal(p, key = -1) {
   p.layer(() => { p.round(43, 6, 20, 19, 2, HUE.screen, true); p.inside(() => p.box(43, 6, 20, 3, "#6c7690")); });
   p.put(45, 7, "#e88b77"); p.put(47, 7, "#efc463");
+  p.layer(() => p.round(42, 27, 21, 4, 1, "#dfe2ea", true));
+  for (let i = 0; i < 6; i++) p.box(44 + i * 3, 28, 2, 2, i === key ? HUE.mint : HUE.text);
 }
 
 /** The web: a globe that turns once every `turn` 1. */
@@ -114,9 +132,9 @@ export const THOUGHTS = Object.freeze({
   },
   /** The sun, coming up over a field. */
   sun(p, u) {
-    const y = 17 - Math.min(6, Math.floor(u * 3));
+    const y = 17 - Math.min(6, Math.floor(u * 3), Math.floor((THOUGHT_S - u) * 10));
     p.oval(53, y, 3, 3, HUE.gold, true);
-    if (u > 2) for (const [dx, dy] of [[-5, 0], [5, 0], [0, -5], [-4, -4], [4, -4]]) p.put(53 + dx, y + dy, HUE.orange);
+    if (u > 2 && u < 3.3) for (const [dx, dy] of [[-5, 0], [5, 0], [0, -5], [-4, -4], [4, -4]]) p.put(53 + dx, y + dy, HUE.orange);
     p.box(46, 16, 15, 2, "#8fd08f");
   },
   /** A bug, running about. It does not end well for the bug. */
@@ -133,15 +151,18 @@ export const THOUGHTS = Object.freeze({
   },
 });
 
-/** A mug of something hot, in colour `c` with `mark` on it. The steam above it goes round every 2 seconds. */
-export function mug(p, c, mark, t) {
-  for (const [x, up] of [[48, 0], [53, 1]]) for (let i = 0; i < 7; i++) {
+/** How far the mug has to go to be at his mouth. Who has his face low down gets it at his side, or it would be in front of his eyes. */
+export const sipOf = ({ face: [x, y], edge, nudge }) => (y > 18 ? [edge - 46 - nudge, 0] : [x + 5 - 44 - nudge, y - 15]);
+
+/** A mug of something hot, in colour `c` with `mark` on it. The steam above it goes round every 2 seconds, but not while he drinks. */
+export function mug(p, c, mark, t, isDrunk = false) {
+  if (!isDrunk) for (const [x, up] of [[48, 0], [53, 1]]) for (let i = 0; i < 7; i++) {
     const sway = Math.round(Math.sin((t / 2 + i / 7 + up / 2) * 2 * Math.PI));
-    p.box(x + sway, 4 + i, 2, 1, i < 2 ? "#dfe2ea" : "#b9bfcd");
+    p.box(x + sway, 7 + i, 2, 1, i < 2 ? "#dfe2ea" : "#b9bfcd");
   }
-  p.layer(() => { p.oval(59, 19, 3, 4, c, true); p.cut(() => p.oval(59, 19, 1, 2, c, true)); p.round(44, 13, 14, 14, 2, c); });
-  p.box(45, 14, 12, 2, "#6b4a35");
-  p.art(mark, 48, 18, p.ink);
+  p.layer(() => { p.oval(59, 22, 3, 4, c, true); p.cut(() => p.oval(59, 22, 1, 2, c, true)); p.round(44, 16, 14, 14, 2, c); });
+  p.box(45, 17, 12, 2, "#6b4a35");
+  p.art(mark, 48, 21, p.ink);
 }
 
 /**
@@ -177,11 +198,11 @@ export function question(p, x = 48, y = 4) {
   p.layer(() => p.art(["..XXXXXX..", ".XXXXXXXX.", "XXX....XXX", "XXX....XXX", ".......XXX", ".....XXXX.", "....XXXX..", "....XXX...", "....XXX...", "..........", "..........", "....XXX...", "....XXX..."], x, y, HUE.orange));
 }
 
-/** A board on a stick with a question mark on it, its top at `y`. */
+/** A board on a stick with a question mark on it, its top at `y`. He holds it by the stick, at x 51. */
 export function board(p, y) {
-  p.layer(() => p.box(53, y + 15, 2, 14 - y, "#a5714d"));
-  p.layer(() => p.round(45, y, 18, 17, 2, HUE.orange));
-  p.art(["..XXXX..", ".XX..XX.", ".XX..XX.", ".....XX.", "....XX..", "...XX...", "...XX...", "........", "...XX...", "...XX..."], 50, y + 3, WHITE);
+  p.layer(() => p.box(50, y + 15, 2, Math.min(14, 17 - y), "#a5714d"));
+  p.layer(() => p.round(42, y, 18, 17, 2, HUE.orange));
+  p.art(["..XXXX..", ".XX..XX.", ".XX..XX.", ".....XX.", "....XX..", "...XX...", "...XX...", "........", "...XX...", "...XX..."], 47, y + 3, WHITE);
 }
 
 export function exclamation(p, x, y) {
@@ -209,9 +230,11 @@ export function thermometer(p, level, dx = 0) {
   });
 }
 
+/** A cloud over his head, and what comes out of it. The rain goes round every 2 seconds. */
 export function rainCloud(p, t) {
-  for (let i = 0; i < 5; i++) p.box(44 + i * 4, 15 + Math.floor((t * 14 + i * 5) % 14), 1, 2, HUE.blue);
-  p.layer(() => { p.oval(48, 9, 5, 4, HUE.cloud); p.oval(55, 7, 6, 5, HUE.cloud); p.round(42, 8, 21, 7, 3, HUE.cloud); });
+  const fall = 34, y = -4;
+  for (const [i, x] of [6, 34, 13, 27, 2, 38, 20].entries()) p.box(x, y + Math.floor((t / 2 * fall * 2 + i * 10) % fall), 1, 3, HUE.blue);
+  p.layer(() => { p.oval(13, y - 2, 5, 3, HUE.cloud); p.oval(22, y - 3, 7, 4, HUE.cloud); p.round(5, y - 3, 30, 6, 3, HUE.cloud); });
 }
 
 export function trophy(p) {
@@ -225,26 +248,18 @@ export function trophy(p) {
   p.layer(() => p.round(47, 20, 12, 5, 1, "#8a6a4f", true));
 }
 
-/** A parcel with tape round it. `drop` is how far above it whatever goes in still is; at 0 it is in, and the lid is shut. */
-export function parcel(p, drop) {
-  const card = "#c9925c";
-  if (drop > 0) {
-    p.layer(() => p.box(48, 14 - drop, 10, 8, PAPER));
-    p.box(50, 16 - drop, 6, 1, HUE.text); p.box(50, 18 - drop, 4, 1, HUE.text);
-    p.layer(() => { p.line([46, 13], [42, 9], 2, shade(card)); p.line([60, 13], [64, 9], 2, shade(card)); });   // its lid stands open
-  }
-  p.layer(() => { p.round(45, 13, 17, 14, 1, card); if (drop <= 0) p.box(52, 13, 3, 14, "#ecd2a4"); });
+/** A parcel with tape round it. */
+export function parcel(p) {
+  p.layer(() => { p.round(45, 14, 17, 13, 1, "#c9925c"); p.box(52, 14, 3, 13, "#ecd2a4"); });
 }
 
-/** A cardboard box that stands open, and the sheet that goes into it, `drop` pixels above where it ends up. See parcel for the box when it is shut. */
-export function openBox(p, drop) {
+/** A cardboard box that stands open, its corner at (46, 16). A sheet at (x, y) that is on its way in goes behind its front. See parcel for the box when it is shut. */
+export function openBox(p, x, y) {
   const card = "#c9925c";
-  p.layer(() => { p.line([46, 15], [42, 11], 2, shade(card)); p.line([61, 15], [65, 11], 2, shade(card)); });
-  p.layer(() => { p.box(48, 16 - drop, 11, 9, PAPER); p.cut(() => p.box(40, 17, 30, 20, WHITE)); });
-  if (drop > 2) p.box(50, 18 - drop, 7, 1, HUE.text);
-  if (drop > 4) p.box(50, 20 - drop, 5, 1, HUE.text);
-  p.layer(() => { p.round(45, 16, 17, 11, 1, card); p.box(45, 16, 17, 1, shade(card)); });
-  p.box(49, 21, 5, 1, "#ecd2a4");
+  p.layer(() => { p.line([47, 15], [44, 11], 2, shade(card)); p.line([61, 15], [64, 11], 2, shade(card)); });
+  if (x + 11 > 46 && y < 16) { p.layer(() => { p.box(max(x, 46), y, x + 11 - max(x, 46), 16 - y, PAPER); }); }
+  p.layer(() => { p.round(46, 16, 17, 11, 1, card); p.box(46, 16, 17, 1, shade(card)); });
+  p.box(50, 21, 5, 1, "#ecd2a4");
 }
 
 /** A rocket without its fire. */
@@ -255,16 +270,19 @@ function hull(p) {
   p.put(52, 10, WHITE);
 }
 
-/** A rocket that is about to go. `dx` shakes it, and `smoke` 0..1 is how far its smoke has spread. */
-export function launch(p, dx, smoke) {
-  p.at(dx, 1, () => hull(p));
-  const r = 1.5 + smoke * 2, out = 3 + smoke * 4;
-  p.layer(() => { for (const [x, k] of [[53, 1], [53 - out, 0.9], [54 + out, 0.9]]) p.oval(Math.round(x), 26, r * k + 0.6, r * k, "#e8eaf2", true); });
+/** A rocket that is about to go, and the button that sets it off. `dx` shakes it, `smoke` 0..1 is how far its smoke has spread, and `isDown`: the button is pressed. */
+export function launch(p, dx, smoke, isDown) {
+  p.at(2 + dx, 1, () => hull(p));
+  const r = 1.5 + smoke * 1.5, out = 3 + smoke * 3;
+  p.layer(() => { for (const [x, k] of [[55, 1], [55 - out, 0.9], [56 + out, 0.9]]) p.oval(Math.round(x), 26, r * k + 0.6, r * k, "#e8eaf2", true); });
+  p.layer(() => p.box(41, isDown ? 25 : 23, 4, 4, HUE.red));
+  p.layer(() => p.round(39, 26, 8, 5, 1, HUE.screen, true));
+  p.box(40, 27, 6, 1, HUE.gold);
 }
 
 /** A rocket on its way up, and the air rushing past it. It goes round every 0.8 seconds. */
 export function rocket(p, t) {
-  const y = Math.round(Math.sin(t / 0.8 * 2 * Math.PI)), burn = Math.floor(t / 0.08) % 2, down = Math.floor(t / 0.8 * 28);
+  const y = Math.round(Math.sin(t / 0.8 * 2 * Math.PI)), burn = Math.floor(t / 0.08) % 2, down = Math.floor(t / 0.8 * 28 + 1e-6);
   for (const [x, from] of [[44, 0], [47, 15], [60, 8], [63, 21]]) p.box(x, (from + down) % 28, 1, 4, WHITE);
   p.at(0, y, () => {
     p.layer(() => { p.poly([[50, 20], [57, 20], [55, 27 + burn], [53.5, 29], [52, 27 + burn]], HUE.orange); });
@@ -283,10 +301,10 @@ export function plane(p, x, y) {
   p.layer(() => { p.poly([[x, y], [x - 16, y + 5], [x - 10, y + 8]], WHITE); p.poly([[x, y], [x - 10, y + 8], [x - 8, y + 14], [x - 6, y + 10]], "#cfd6ea"); p.poly([[x, y], [x - 6, y + 9], [x - 1, y + 12]], WHITE); });
 }
 
-/** Two pieces of a puzzle, each `gap` pixels away from where they fit together. */
+/** Two pieces of a puzzle, the left one `gap` pixels away from where it fits the other. */
 export function pieces(p, gap) {
   p.layer(() => { p.round(45 - gap, 9, 8, 13, 1, HUE.blue); p.cut(() => p.oval(52 - gap, 15, 2, 2, WHITE, true)); });
-  p.layer(() => { p.round(54 + gap, 9, 8, 13, 1, HUE.orange); p.oval(52 + gap, 15, 1.6, 1.6, HUE.orange, true); });
+  p.layer(() => { p.round(54, 9, 8, 13, 1, HUE.orange); p.oval(52, 15, 1.6, 1.6, HUE.orange, true); });
 }
 
 /** A top hat standing on its brim's far side, with somebody in it. `out` is how far out each of `xs` has come, in pixels. */
@@ -304,14 +322,18 @@ export function magicHat(p, xs, out) {
   p.layer(() => p.round(43, 17, 21, 2, 1, felt, true));
 }
 
-/** The course of a wall: where each of its ten bricks goes, the lowest first. */
-const COURSES = [[44, 24, 6], [51, 24, 6], [58, 24, 5], [44, 20, 3], [48, 20, 6], [55, 20, 6], [62, 20, 1], [44, 16, 6], [51, 16, 6], [58, 16, 5]];
+/** The courses of a wall: where each of its bricks goes and how wide it is, the lowest first. */
+const COURSES = [[44, 28, 6], [51, 28, 6], [44, 24, 3], [48, 24, 5], [54, 24, 3], [44, 20, 6], [51, 20, 6]];
 export const BRICKS = COURSES.length;
-/** A brick wall with `n` bricks laid, the newest still a little above its place by `drop`. Returns the middle of the newest, for his hand. */
-export function wall(p, n, drop) {
-  COURSES.slice(0, n).forEach(([x, y, w], i) => { const up = i === n - 1 ? drop : 0; p.layer(() => { p.box(x, y - up, w, 3, HUE.cover); if (w > 2) p.box(x + 1, y - up, w - 2, 1, "#dd7d6b"); }); });
+/** Where the middle of the top of brick `i` ends up. */
+export const brickAt = i => { const [x, y, w] = COURSES[Math.min(BRICKS - 1, i)]; return [x + (w >> 1), y]; };
+/** Brick `i` of it, or one like that, with the middle of its top at (x, y). */
+export function brick(p, i, x, y) {
+  const w = COURSES[i][2], left = x - (w >> 1), high = Math.min(3, 31 - y);   // what is below the floor is not seen
+  if (high > 0) p.layer(() => { p.box(left, y, w, high, HUE.cover); p.box(left + 1, y, w - 2, 1, "#dd7d6b"); });
 }
-export const brickAt = n => { const [x, y, w] = COURSES[Math.max(0, Math.min(BRICKS, n) - 1)]; return [x + w / 2, y]; };
+/** The first `n` of them, each in its place, or `down` pixels below it. */
+export function wall(p, n, down = 0) { for (let i = 0; i < n; i++) { const [x, y] = brickAt(i); brick(p, i, x, y + down); } }
 
 /** A cake with a candle; the flame leans one way and the other. */
 export function cake(p, lean) {
@@ -333,11 +355,10 @@ export function suitcase(p) {
   p.box(51, 19, 4, 3, HUE.blue); p.box(54, 22, 3, 3, HUE.gold);
 }
 
-/** A breath let out: a small cloud that drifts off and thins; `u` is 0..1 of the way. */
+/** A breath let out: a small cloud that grows, drifts off and thins; `u` is 0..1 of the way. */
 export function puff(p, u) {
-  const x = 47 + Math.round(u * 8), y = 18 - Math.round(u * 6), n = [3, 3, 4, 5, 5, 4][Math.min(5, Math.floor(u * 6))];
-  p.layer(() => { p.oval(x, y - 1, n, n - 1, WHITE, true); p.oval(x + n, y + 1, n - 1, n - 2, WHITE, true); p.oval(x - n, y + 1, n - 1.5, n - 2, WHITE, true); });
-  if (u > 0.4) p.layer(() => p.oval(45, 21, 1.4, 1.4, WHITE, true));
+  const x = 46 + Math.round(u * 9), y = 18 - Math.round(u * 6), n = [1.6, 3, 4, 5, 5, 4, 3, 1.6][Math.min(7, Math.floor(u * 8))];
+  p.layer(() => { p.oval(x, y - 1, n, max(1.4, n - 1), WHITE, true); if (n > 2) { p.oval(x + n, y + 1, n - 1, n - 2, WHITE, true); p.oval(x - n, y + 1, n - 1.5, n - 2, WHITE, true); } });
 }
 
 /** A drop of sweat, its tip at (x, y). */
@@ -355,17 +376,13 @@ export function zed(p, x, y, n, c) {
   for (let i = 1; i < n - 1; i++) p.put(x + n - 1 - i, y + i, c);
 }
 
-/** A folder; `out` is how many pixels the paper in it sticks out. */
-export function folder(p, out) {
-  p.layer(() => { p.round(44, 8, 9, 5, 1, HUE.folderBack, true); p.round(44, 10, 18, 16, 1, HUE.folderBack, true); });
-  if (out > 0) p.layer(() => { p.box(47, 14 - out, 12, 11, PAPER); });
-  if (out > 3) p.box(49, 16 - out, 8, 1, HUE.text);
-  p.layer(() => p.round(43, 14, 20, 12, 2, HUE.folder));
-}
-
-/** An arrow pointing down, its top at y. */
-export function downArrow(p, x, y, c) {
-  p.layer(() => { p.box(x - 1, y, 3, 5, c); p.art(["XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], x - 3, y + 4, c); });
+/** A folder with files in it; the one he has hold of sticks `out` pixels out. `kind` tells one file from the next. */
+export function folder(p, out, kind) {
+  p.layer(() => { p.round(44, 12, 9, 5, 1, HUE.folderBack, true); p.round(44, 14, 18, 15, 1, HUE.folderBack, true); });
+  p.layer(() => p.box(50, 15, 10, 8, "#e9dfcb"));   // the others stay where they are
+  p.layer(() => { p.box(47, 17 - out, 11, 14, PAPER); p.cut(() => p.box(40, 26, 30, 20, WHITE)); });
+  p.box(50, 19 - out, 6, 1, kind); p.box(50, 21 - out, 4, 1, HUE.text); p.box(50, 23 - out, 6, 1, HUE.text);
+  p.layer(() => p.round(43, 19, 20, 11, 2, HUE.folder));
 }
 
 export function gear(p, x, y, turn) {
@@ -377,14 +394,21 @@ export function gear(p, x, y, turn) {
   });
 }
 
-/** A plug on a cable, and the socket it goes into. `dx` is how far it has moved over; `light` is the colour of the socket's lamp. */
+/** A plug, and the socket it goes into. `dx` is how far it has moved over; `light` is the colour of the socket's lamp. */
 export function plug(p, dx, light) {
   p.layer(() => { p.round(56, 6, 8, 17, 2, HUE.screen, true); });
   p.box(58, 9, 3, 2, light);
   p.box(56, 14, 3, 1, "#10131f"); p.box(56, 18, 3, 1, "#10131f");
-  p.layer(() => p.line([43 + dx, 17], [42, 26], 1, HUE.dark));
   p.box(51 + dx, 14, 4, 1, p.ink); p.box(51 + dx, 18, 4, 1, p.ink);
   p.layer(() => p.round(44 + dx, 12, 7, 9, 2, HUE.orange));
+}
+/** Its cable: down from the plug, and over the floor to x `end`, which is behind him. `flow` 0..1: something comes through it, and is this far; -1 for nothing. */
+export function cable(p, dx, end, flow) {
+  const path = [];
+  for (let y = 20; y <= 28; y++) path.push([47 + dx - Math.round((y - 20) / 8 * (dx + 1) + Math.sin((y - 20) / 8 * Math.PI)), y]);
+  for (let x = path.at(-1)[0] - 1; x >= end; x--) path.push([x, 28]);
+  p.layer(() => { for (const [x, y] of path) p.box(x, y, 2, 2, HUE.dark); });
+  if (flow >= 0) for (const lag of [0, 0.5]) { const [x, y] = path[Math.floor(((flow + lag) % 1) * path.length)]; p.box(x - 1, y - 1, 4, 4, HUE.mint); }
 }
 
 export function clipboard(p) {

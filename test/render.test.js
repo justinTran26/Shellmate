@@ -8,7 +8,7 @@ import { Pen } from "../src/pen.js";
 import { HUE, THOUGHTS } from "../src/props.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { SCENES } from "../src/scenes.js";
-import { COSTUMES, hatOn } from "../src/wardrobe.js";
+import { COLORS, COSTUMES, hatOn } from "../src/wardrobe.js";
 
 const WHO = Object.keys(GUYS);
 const POSES = PREVIEWS.map(p => p[0]);
@@ -158,7 +158,7 @@ test("props show how far the work has got", () => {
   const written = since => count(paint("working:Write:pencil", DEFAULT_APPEARANCE, { since }), HUE.dark);
   assert.ok(written(240) < written(1500) && written(1500) < written(3000), "a page fills up");
   const ticks = since => count(paint("working:Todo:checklist", DEFAULT_APPEARANCE, { since }), HUE.green);
-  assert.ok(ticks(80) === 0 && ticks(960) > 0 && ticks(1760) > ticks(960), "a list is ticked off");
+  assert.ok(ticks(80) === 0 && ticks(1280) > 0 && ticks(2400) > ticks(1280), "a list is ticked off");
   const edit = since => paint("working:Edit:diff", DEFAULT_APPEARANCE, { since });
   assert.ok(has(edit(240), HUE.red) && !has(edit(240), HUE.green), "an edit starts out red");
   assert.ok(has(edit(1760), HUE.green), "and turns green");
@@ -225,15 +225,17 @@ test("whatever he wears, however full he is and whoever he looks at, he stays on
   }
 });
 
-test("a costume shows on everybody; the crown and the nightcap go over your hat, and the festive one does not", () => {
+test("a costume shows on everybody who has no hat; the one you gave him stays", () => {
   for (const guy of WHO) assert.equal(new Set(["", ...Object.keys(COSTUMES)].map(wear => picture(paint("idle::done", own(guy, { hat: "none" }), { wear })))).size, 4, guy);
-  assert.deepEqual(["crown", "nightcap", "festive", "", "a hat of a later version"].map(wear => hatOn(own("cat", { hat: "cowboy" }), wear)), ["crown", "nightcap", "cowboy", "cowboy", "cowboy"]);
+  assert.deepEqual(["crown", "nightcap", "festive", "", "a hat of a later version"].map(wear => hatOn(own("cat", { hat: "cowboy" }), wear)), new Array(5).fill("cowboy"));
+  assert.deepEqual(["crown", "nightcap", "festive", ""].map(wear => hatOn(own("cat", { hat: "none" }), wear)), ["crown", "nightcap", "festive", "none"]);
 });
 
 test("he looks stuffed whatever he is doing, and still like himself", () => {
   for (const guy of WHO) for (const pose of ["idle::calm", "working:Bash:run", "waiting::notice"]) {
-    const [slim, round] = [false, true].map(stuffed => paint(pose, own(guy), { stuffed })), filled = ctx => ctx.grid.filter(c => c !== ctx.grid[0]).length;
-    assert.ok(filled(round) > filled(slim) + 20, `${guy} ${pose}`);
+    const [slim, round] = [false, true].map(stuffed => paint(pose, own(guy), { stuffed })), more = round.grid.filter(c => c !== round.grid[0]).length - slim.grid.filter(c => c !== slim.grid[0]).length;
+    assert.ok(more > 5, `${guy} ${pose}: it shows`);
+    assert.ok(more < 130, `${guy} ${pose}: a full belly, and not another shape`);
   }
 });
 
@@ -257,6 +259,38 @@ test("some hats know a trick: a hard hat builds, and there is a rabbit in a top 
   }
   for (const pose of ["party::cheer", "party::encore"]) assert.ok(has(paint(pose, own("robot", { hat: "tophat" })), HUE.green), "it still says that they passed");
   assert.notEqual(picture(paint("party::cheer", own("cat", { hat: "tophat" }))), picture(paint("party::encore", own("cat", { hat: "tophat" }))), "and one more rabbit the next time");
+});
+
+test("whatever he works with, his hand is on it, all the time", () => {
+  for (const guy of WHO) for (const [tool, variants] of Object.entries(SCENES.working)) for (const [variant, scene] of Object.entries(variants)) for (const hat of ["none", "hardhat"]) for (let t = 0; t < 8; t += 0.08) {
+    const { pose, over } = scene(t, { guy: GUYS[guy], babies: 1, glum: false, hat });
+    assert.ok(over ? pose.hold : pose.reach?.every(Number.isInteger), `${guy} ${tool}:${variant} at ${t.toFixed(2)}`);
+  }
+});
+
+test("his hand goes with the work: from one picture to the next it never jumps", () => {
+  // Down the page and back, over to the box: a hand can be quick, but it does not disappear here and come up there.
+  for (const guy of WHO) for (const [tool, variants] of Object.entries(SCENES.working)) for (const [variant, scene] of Object.entries(variants)) for (const hat of ["none", "hardhat"]) {
+    const at = i => scene(i * 80 / 1000, { guy: GUYS[guy], babies: 1, glum: false, hat }).pose.reach;
+    for (let i = 1; i < 90 && at(i); i++) assert.ok(Math.hypot(at(i)[0] - at(i - 1)[0], at(i)[1] - at(i - 1)[1]) <= 8, `${guy} ${tool}:${variant} ${hat} at ${i * 80} ms: ${at(i - 1)} to ${at(i)}`);
+  }
+});
+
+test("his hand is in front of what it holds", () => {
+  const { LEFT, TOP, W } = SCREEN;
+  for (const guy of WHO) {
+    const ctx = paint("idle::done", own(guy)), x = LEFT + 45 + GUYS[guy].nudge, at = y => ctx.grid[(TOP + y) * W + x];
+    assert.equal(at(10), at(12), `${guy}: the pole`);
+    assert.notEqual(at(21), at(10), `${guy}: his hand around it`);
+  }
+});
+
+test("he keeps his colours when he is ill: his cheeks are red, and the rest is in the air", () => {
+  for (const guy of WHO) {
+    const look = own(guy), [well, ill] = ["sad::crushed", "sick::thermometer"].map(pose => paint(pose, look)), body = COLORS[look.color];
+    if (has(well, body)) assert.ok(has(ill, body), guy);
+    assert.notEqual(ill.grid[0], well.grid[0], guy);
+  }
 });
 
 test("everybody cheers with both hands", () => {

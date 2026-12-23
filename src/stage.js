@@ -35,32 +35,33 @@ const loop = ms => Object.freeze({ ms, once: false });
 const once = ms => Object.freeze({ ms, once: true });
 
 /** Something on its way out of the door looks the same whether a command or a connector does it. */
-const SHIPPING = { commit: loop(2400), push: loop(1200), pr: loop(2400), merge: loop(1800) };
+const SHIPPING = { commit: loop(1600), push: loop(1600), pr: loop(2800), merge: loop(2000) };
 
 /**
  * How long each animation takes, by state (or tool family) and version. These
  * are the lengths of the scenes in scenes.js: change one there, change it here.
+ * A picture is up for 80 ms, so each is a whole number of those.
  */
 export const LENGTHS = Object.freeze({
   egg: { egg: once(0) },   // hatching is what ends it
-  idle: { calm: loop(1400), pondering: loop(1400), puzzling: loop(4000), restless: loop(1600), patient: loop(6000),
+  idle: { calm: loop(1440), pondering: loop(1440), puzzling: loop(4000), restless: loop(3200), patient: loop(6000),
     nod: once(1200), relieved: loop(1600),
-    done: once(800), stopped: once(800), birthday: loop(2000), goodbye: loop(800), still: once(0) },
-  talking: { aside: once(1300), explain: loop(3400), report: once(1600) },
+    done: once(800), stopped: once(800), birthday: loop(2000), goodbye: loop(640), still: once(0) },
+  talking: { aside: once(1280), explain: loop(3200), report: once(1600) },
   swarming: { buzz: loop(1200), hive: loop(1200) },
-  waiting: { notice: once(600), wave: loop(2400), impatient: loop(640), question: once(600) },
-  sad: { wince: once(600), crushed: once(800), raincloud: loop(2000) },
-  dizzy: { woozy: loop(2094), spinning: loop(898) },
-  sick: { thermometer: once(1400), fever: loop(1600) },
+  waiting: { notice: once(560), wave: loop(2400), impatient: loop(640), question: once(560) },
+  sad: { wince: once(560), crushed: once(800), raincloud: loop(2000) },
+  dizzy: { woozy: loop(1920), spinning: loop(960) },
+  sick: { thermometer: once(1440), fever: loop(1600) },
   party: { cheer: loop(2400), encore: loop(2400), committed: loop(2400), opened: loop(2400), shipped: loop(2400), victory: loop(2400) },
-  asleep: { nap: loop(4200), deep: loop(4200), night: loop(4200) },
+  asleep: { nap: loop(4000), deep: loop(4000), night: loop(4000) },
   Read: { code: loop(4000), docs: loop(4000), data: loop(4000) },
-  Edit: { diff: loop(9000) }, Write: { pencil: loop(4400) },
-  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000), friday: loop(3000), ...SHIPPING },
-  Grep: { magnifier: loop(4000) }, Glob: { folders: loop(1800) },
-  WebSearch: { globe: loop(1800) }, WebFetch: { download: loop(1920) },
-  Agent: { helper: once(2600) }, Todo: { checklist: loop(3600) }, Mcp: { plug: once(1700), ...SHIPPING },
-  Other: { busy: loop(1500) },
+  Edit: { diff: loop(6720) }, Write: { pencil: loop(4800) },
+  Bash: { run: loop(3840), test: loop(3840), git: loop(3200), install: loop(6400), friday: loop(3200), ...SHIPPING },
+  Grep: { magnifier: loop(4000) }, Glob: { folders: loop(4800) },
+  WebSearch: { globe: loop(3200) }, WebFetch: { download: loop(3200) },
+  Agent: { helper: once(2560) }, Todo: { checklist: loop(4000) }, Mcp: { plug: once(1680), ...SHIPPING },
+  Other: { busy: loop(1600) },
 });
 
 /** Which animation a view asks for: a group and version in LENGTHS. */

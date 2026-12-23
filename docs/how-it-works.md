@@ -36,8 +36,8 @@ When two apply at once, the order in `STATES` in `src/pet.js` decides which one
 shows.
 
 Three bars go with the pet. **Fullness** is the share of the context window
-in use. From three quarters (`STUFFED_FROM` in `src/rules.js`) he is round and
-stuffed, whatever he is doing; in the plugin that is three quarters of what fits
+in use. From three quarters (`STUFFED_FROM` in `src/rules.js`) he has a
+full belly, whatever he is doing; in the plugin that is three quarters of what fits
 before Claude Code makes room by itself, which can be well before the window is
 full. **Mood** drops with each
 failed call and recovers with each success, faster when tests pass (`MOOD_DROP`,
@@ -71,7 +71,10 @@ below are there).
 | Asleep | nap, deep, night | Just dozed off; still asleep later (`DEEP_SLEEP_AFTER_MS`); the session is over |
 
 Poses that last also move on as they run: a long read turns the page, and a
-test run ticks off its checks.
+test run ticks off its checks. Whatever he works with, he is the one who does it:
+his hand is on the pencil, the keys, the plug or the page he pulls out of the
+globe, and goes with it. His hat and his colour stay the same in all of it, so
+that you always know him.
 
 ### Small moments
 
@@ -81,7 +84,7 @@ test run ticks off its checks.
 | The context was compacted | He lets out a sigh, and is his old size again |
 | A mate in another chat needs you, and yours has nothing to do | He looks over to them, and says who it is. It wakes him |
 | He leaves: you sent him home, you use him in another chat, or this one has been quiet for long | He waves with his suitcase first. The other chats lose him at once, and when you turn Shellmate off he goes without a word |
-| You point at him (the plugin) | He looks up from his work and waves, or only looks up if he has his hands full. A mate in another chat does not: he is a button that takes you there, and lights up |
+| You point at him (the plugin) | He looks up from his work and waves, with the hand that is free, or only looks up if he has both full. A mate in another chat does not: he is a button that takes you there, and lights up |
 
 ### Easter eggs
 
@@ -91,8 +94,8 @@ streaks, no levels and nothing to look after.
 | What | When |
 |---|---|
 | A cake | On his birthday, the day of the year you designed him, he waits for you with it in a new chat |
-| A crown | From every tenth passing test run in a session (`CROWN_EVERY`) until you write again |
-| A nightcap | When he falls asleep between ten at night and six in the morning |
+| A crown | From every tenth passing test run in a session (`CROWN_EVERY`) until you write again, if he has no hat of his own |
+| A nightcap | When he falls asleep between ten at night and six in the morning, if he has no hat of his own |
 | A festive hat | In December, if he has no hat of his own |
 | A drop of sweat | While pushing on a Friday afternoon |
 | A brick wall | While something is being installed, if he has the hard hat |

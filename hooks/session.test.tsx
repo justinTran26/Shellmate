@@ -107,6 +107,34 @@ describe('the session', () => {
     expect(kept['out:back']).toBeDefined()
   })
 
+  test('a card this version cannot read is left alone for as long as it is kept up', async ($, on) => {
+    const later = (at: number) => ({ from: 'a later version', at }), { clock, kept } = engine(on, { store: { ...WELCOME, 'out:newer': later(STALE_MS), 'out:gone': later(0), 'out:odd': 7 } })
+    await clock.advance(STALE_MS + 1000)
+    await $.session.start(START)
+    await clock.advance(3000)
+    expect(Object.keys(kept).filter(key => key.startsWith('out:')).sort()).toEqual(['out:me', 'out:newer'])
+  })
+
+  test('when the computer wakes up, nobody is taken to be gone before he has had time to say that he is there', async ($, on) => {
+    const trouble = { slept: 0 }, { clock, kept } = engine(on, { store: { ...WELCOME }, trouble })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), isZedHere = async () => Boolean(await ui.find({ type: 'Text', text: /blog/ }))
+    kept['out:a'] = card('Zed', { at: clock.now() })
+    await clock.advance(1500)
+    expect(await isZedHere()).toBe(true)
+    trouble.slept = 8 * 3_600_000
+    for (let i = 0; i < 8; i++) {
+      await clock.advance(250)
+      expect(await isZedHere()).toBe(true)
+      expect(kept['out:a']).toBeDefined()
+    }
+    kept['out:a'] = card('Zed', { at: clock.now() + trouble.slept })
+    await clock.advance(4000)
+    expect(await isZedHere()).toBe(true)
+    await ui.unmount()
+  })
+
   test('a name of which nothing can be kept leaves him the one he had', async ($, on) => {
     const { clock, kept } = engine(on, { store: { ...WELCOME } })
     await $.session.start(START)

@@ -136,9 +136,10 @@ ends a turn with a question, he shows it in that chat only, until you write agai
 **Does it work in the terminal?** Not yet. A terminal cannot show his picture, so
 Shellmate does not offer itself there.
 
-**Why does a cloud chat not ask me?** A cloud chat runs on another computer, and
-plugins you installed on yours do not run there. Shellmate asks in the chats that run
-on your own computer.
+**Why does a chat not know `/shellmate`?** Either it runs in the cloud (it says
+**Cloud** next to the message box): that is another computer, and plugins you
+installed on yours do not run there. Or it was open before you installed Shellmate:
+type `/reload-plugins` there.
 
 **Does he use up my tokens?** No. He listens to what the session is doing already
 and asks the model nothing.

@@ -213,6 +213,21 @@ describe('/shellmate', () => {
     await ui.unmount()
   })
 
+  test('leaves the mate you are designing as he is', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await say($, 'design')
+    await ui.press({ key: 'part:color' })
+    await ui.press({ key: 'color:mint' })
+    const picture = (await ui.find({ type: 'Svg' }))?.props['source']
+    expect(await say($, '')).toMatch(/above the message box/)
+    expect(await ui.find({ key: 'done' })).toBeDefined()
+    expect((await ui.find({ type: 'Svg' }))?.props['source']).toBe(picture)
+    await ui.unmount()
+  })
+
   test('sending nobody home says so', async ($, on) => {
     const { clock } = engine(on, { store: { mates: WELCOME.mates } })
     await $.session.start(START)
@@ -262,6 +277,18 @@ describe('his name in the middle of a reply', () => {
     expect(kept['when']).toBe('never')
     expect((await write($, ' /SHELLMATE ')).drop).toMatch(/above the message box/)
     expect(kept['when']).toBe('always')
+  })
+
+  test('is not taken for a message to Claude when another session has the store', async ($, on) => {
+    const reached: string[] = [], trouble = { isStoreHeld: false }
+    on('prompt.submit', (_, e) => { reached.push(e.text); return { text: e.text } })
+    const { clock } = engine(on, { store: { ...WELCOME }, trouble })
+    await $.session.start(START)
+    await clock.settle()
+    trouble.isStoreHeld = true
+    expect((await write($, 'shellmate')).drop).toMatch(/could not do that just now\. Try it once more/)
+    expect((await write($, '/Shellmate-off')).drop).toMatch(/Try it once more/)
+    expect(reached).toEqual([])
   })
 
   test('every other message goes to Claude as it is', async ($, on) => {

@@ -35,16 +35,13 @@ test("the lengths are those of the scenes: once round, the picture is back where
     return seen;
   };
   const apart = (a, b) => { let n = 0; for (const key of new Set([...a.keys(), ...b.keys()])) if (a.get(key) !== b.get(key)) n++; return n; };
-  // These only turn or flow, evenly and without a beginning, so there is no picture to be back at.
-  const endless = ["woozy", "spinning", "globe", "download", "busy"];
   const tools = { Todo: "TodoWrite", Other: "SomethingNew" };
   for (const [group, variants] of Object.entries(LENGTHS)) for (const [variant, { ms, once }] of Object.entries(variants)) {
-    if (once || endless.includes(variant)) continue;
+    assert.equal(ms % 80, 0, `${group}:${variant} is a whole number of pictures`);
+    if (once) continue;
     const at = since => picture(STATES.includes(group) ? group : "working", tools[group] || group, variant, since), first = at(0);
-    const most = Math.max(...[0.2, 0.35, 0.5, 0.65, 0.8].map(part => apart(first, at(ms * part))));
-    const back = Math.min(apart(first, at(ms)), apart(first, at(ms + 80)));   // pictures change every 80 ms, so the turn can fall on the next
-    // A hand tapping keys, or a pencil's wobble, keeps a rhythm of its own.
-    assert.ok(back <= most * 0.3 + (group === "Bash" ? 24 : 0), `${group}:${variant} is not back at its start after ${ms} ms (${back} pixels off, ${most} at most)`);
+    assert.equal(apart(first, at(ms)), 0, `${group}:${variant} is not back at its start after ${ms} ms`);
+    assert.ok([0.2, 0.35, 0.5, 0.65, 0.8].some(part => apart(first, at(ms * part))), `${group}:${variant} moves`);
   }
 });
 

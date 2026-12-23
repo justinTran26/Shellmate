@@ -31,6 +31,8 @@ import type { Card, Choice, Crowd, Look, Mate, Pose, Scene, Shown, View } from '
 const LOOK_MS = 250
 /** How often to look at what the other sessions' mates are doing, and at most how often to tell them about ours. */
 const CROWD_MS = 1000
+/** No look around for this long: the computer was asleep. Everybody's card is old then, so for WAKING_MS nobody is taken to be gone. */
+const SLEPT_MS = 20000, WAKING_MS = 2500
 /** The end of a transcript, in bytes, that has the chat's name in it: Claude Code writes it there again whenever it gets far from the end. */
 const TAIL = 65536
 /** Screen pixels to one of his. */
@@ -89,21 +91,27 @@ let link = ''                  // the app's id for it, for the other sessions to
 let windowSize = 0             // of the model he was last measured against
 let isOver = false             // the session has ended: nothing more to tell the others
 let isHatching = false         // the designer is being finished: a second click on the button changes nothing
+let lastRound = 0              // when it last looked around, to tell whether the computer has been asleep
+let awake = -Infinity          // when it was found to have been
 let typed = ''                 // the name as it is being typed: kept out of the state, so that typing does not redraw the field
 
 const setView = ($: EngineInterface, next: View) => update($, view, () => next)
 
+/** Which chat this is: the app's id for it, or where the app gives none its session's. */
+const thisChat = async ($: EngineInterface) => link || $.session.id()
+
 /** Remember the answer with the conversation, so that coming back to it does not ask again. */
 async function decide($: EngineInterface, answer: Choice) {
   answered = answer
-  await update($, chosenIn, () => link, { lasts: 'transcript' })
+  const here = await thisChat($)
+  await update($, chosenIn, () => here, { lasts: 'transcript' })
   await update($, choice, () => answer, { lasts: 'transcript' })
 }
 
 /** What you said in this chat. One that began as a copy of another brings the answer you gave there: that was about the other one, so here you are asked. */
 async function answerHere($: EngineInterface) {
   const where = await read($, chosenIn)
-  if (where && link && where !== link) await decide($, '')
+  if (where && where !== (await thisChat($))) await decide($, '')
 
   return read($, choice)
 }
@@ -129,9 +137,13 @@ async function changeMates($: EngineInterface, change: (mates: Mate[]) => Mate[]
 
 /** Clear something away that nobody keeps up any more. It may just have been written again, since every session wakes at once after a night's sleep: so look once more, and leave it if it has moved on. */
 async function drop($: EngineInterface, key: string, isOld: (value: unknown) => boolean) {
-  const { value, version } = await $.store.get(key, { isVersioned: true })
-  if (isOld(value)) await $.store.delete(key, { ifVersion: version })
+  try {
+    const { value, version } = await $.store.get(key, { isVersioned: true })
+    if (isOld(value)) await $.store.delete(key, { ifVersion: version })
+  } catch { /* another session is at it: it can wait */ }
 }
+
+const writtenAt = (card: unknown) => (card as { at?: unknown } | null | undefined)?.at
 
 /** The cards of every session, this one's too, but for those you have sent home. Those left behind by a session that is long gone are cleared away. */
 async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
@@ -149,7 +161,7 @@ async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
     }
     const card = readCard(id, value) as Card | null
     if (card && !isOld(card.at)) cards.push(card)
-    else await drop($, key, latest => isOld((readCard(id, latest) as Card | null)?.at))
+    else if (isOld(writtenAt(value))) await drop($, key, latest => isOld(writtenAt(latest)))   // a newer version may write cards that this one cannot read: those stay
   }
 
   return stillOut(cards, sent) as Card[]
@@ -395,6 +407,7 @@ async function summon($: EngineInterface, who: { id: string; look: Look }, isDes
 async function sendHome($: EngineInterface) {
   const look = drawn ? mate?.look : undefined
   mate = null
+  drawn = ''   // at once, or the next look would take him away before he has waved
   sentAt = await $.clock.now()
   await decide($, 'no')
   if (look) {
@@ -497,6 +510,7 @@ async function obey($: EngineInterface, what: string): Promise<{ text: string }>
   if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: isOn || (!what && wasOff) ? said : PLUGIN.desktopOnly }
 
   greeted = true
+  if (!what && (await read($, view)).mode === 'design') return { text: PLUGIN.look }   // you are at it already: your work stays
   const mates = await loadMates($), before = await read($, choice), [who] = offers(mates, homeOf(await project($)), await loadTaken($)), had = mates.find(one => one.id === before)
   if (what === 'design' || (!mate && !who)) await design($, null)
   else if (mate) {
@@ -515,6 +529,11 @@ async function obey($: EngineInterface, what: string): Promise<{ text: string }>
   return { text: isOn && (mate || who) ? said : PLUGIN.look }
 }
 
+/** The same, whatever happens: a message for him never goes to Claude because the store was held by another session. */
+const answer = async ($: EngineInterface, what: string) => {
+  try { return await obey($, what) } catch { return { text: PLUGIN.tryAgain } }
+}
+
 /**
  * What a message asks of him, as `obey` takes it, or undefined where it is for Claude. A slash command typed while
  * Claude is at work waits until the reply is over, and no hook hears of it before that. An ordinary message goes in as
@@ -531,8 +550,16 @@ function askedOf(text: string): { what: string; isCommand: boolean } | undefined
 /** The start of a session somebody is looking at. While Shellmate is on you are always asked, unless you have answered in this very chat before or have said that he can always come. */
 async function greet($: EngineInterface) {
   // A terminal cannot show his picture yet, and with nothing attached there is nobody to ask.
-  if (greeted || !(await $.session.surfaces()).some(surface => surface === 'desktop')) return
+  if (greeted || isOver || !(await $.session.surfaces()).some(surface => surface === 'desktop')) return
   greeted = true
+  try { await meet($) } catch {
+    // The store was held by another session, as it can be when you open several chats at once. You are asked all the same, a moment later.
+    greeted = false
+    $.clock.after(CROWD_MS, () => greet($))
+  }
+}
+
+async function meet($: EngineInterface) {
   passed = 0
   if ((await read($, view)).mode === 'design') return   // reloaded while you were at it: leave your work alone
   const before = answered = await answerHere($), mates = await loadMates($), home = homeOf(await project($))
@@ -669,7 +696,7 @@ function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: Vi
       <Box alignItems="center" gap="sm" flexWrap="wrap">
         <Text weight="semibold">{PLUGIN.swapping}</Text>
         <Button key="design" label={PLUGIN.designNew} onPress={() => design($, null)} />
-        <Button key="keep" label={mate ? PLUGIN.keep(mate.look.name) : PLUGIN.back} onPress={() => goBack($)} />
+        <Button key="keep" label={mate ? PLUGIN.keep(mate.look.name) : PLUGIN.back} onPress={() => (mate && isAway ? summon($, mate) : goBack($))} />
       </Box>
       {offered.length > 0 && (
         <Box alignItems="stretch" gap="xs" flexWrap="wrap">
@@ -917,6 +944,7 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    link = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''   // first of all: the app may join before the rest is done
     await $.command.register({
       name: 'shellmate',
       description: PLUGIN.command,
@@ -932,10 +960,14 @@ export const register: Register = on => {
       await look()
       if (pet.left < LOOK_MS) $.clock.after(Math.ceil(pet.left), look)
     })
-    $.clock.every(CROWD_MS, alone(() => lookAround($)))
+    $.clock.every(CROWD_MS, alone(async () => {
+      const now = await $.clock.now()
+      if (lastRound && now - lastRound > SLEPT_MS) awake = now
+      lastRound = now
+      if (now - awake >= WAKING_MS) await lookAround($)
+    }))
     $.clock.every(CROWD_MS, alone(() => readTitle($)))
     const started = await next(e)
-    link = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''
     greeted = false
     isOver = false
     void greet($)   // not waited for: the session does not stand still for a pet
@@ -951,9 +983,9 @@ export const register: Register = on => {
     return attached
   })
 
-  on('command.run', { command: 'shellmate' }, ($, e) => obey($, e.args.trim().toLowerCase()))
-  on('command.run', { command: 'shellmate-on' }, $ => obey($, 'on'))
-  on('command.run', { command: 'shellmate-off' }, $ => obey($, 'off'))
+  on('command.run', { command: 'shellmate' }, ($, e) => answer($, e.args.trim().toLowerCase()))
+  on('command.run', { command: 'shellmate-on' }, $ => answer($, 'on'))
+  on('command.run', { command: 'shellmate-off' }, $ => answer($, 'off'))
 
   // The one message that is his and not Claude's. Claude does not see it, and goes on with what it was doing.
   on('prompt.submit', async ($, e, next) => {
@@ -961,7 +993,7 @@ export const register: Register = on => {
     // His name alone means him only where he can be shown.
     if (!asked || !(asked.isCommand || (await $.session.surfaces()).includes('desktop'))) return next(e)
 
-    return { drop: PLUGIN.taken((await obey($, asked.what)).text) }
+    return { drop: PLUGIN.taken((await answer($, asked.what)).text) }
   })
 
   /* ---- what the session is doing: heard, and passed on as it was ---- */

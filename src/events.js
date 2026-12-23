@@ -18,11 +18,13 @@
  *     ok: true,               // tool_end only: whether it worked. For a test run that means the tests passed, going by what it printed too
  *     result: "9x8y7z",       // tool_end, optional: a fingerprint of the answer (see resultKey)
  *     rejected: true,         // tool_end, optional: the user said no to the call. Not a failure.
+ *     later: true,            // tool_end, optional: it goes on in the background, so what comes of it is not known
+ *     blame: "push",          // tool_end, optional: what a call that failed has failed at: "tests", what it was to ship, or "" (see blameFor in rules.js)
  *     cancelled: true,        // tool_end, optional: the call was cut short and never answered. Not a failure.
  *     tokens: 1200,           // tokens spent by this step, when known
  *     out: 80,                // assistant_text only: roughly how many tokens were said to the user
  *     final: true,            // assistant_text only: the last word of a turn, a report back to the user
- *     from: "agent",          // prompt, optional: sent by another agent rather than typed by the user
+ *     from: "agent",          // prompt, optional: sent by another agent ("agent"), or by something in the background that has news ("task"), rather than typed by the user
  *     command: true,          // prompt, optional: a slash command
  *     queued: true,           // prompt, optional: typed while the agent was busy, delivered mid-turn
  *     interrupted: true,      // turn_end, optional: the user stopped the turn
@@ -196,7 +198,7 @@ export function finalize(events) {
     if (isStart) toolHold = clock + TOOL_MIN;
     else if (e.type === "assistant_text" && e.out > 0) hold = Math.max(hold, clock + talkMs(e.out));
     else if (isEnd && e.rejected && !ASK_TOOLS.includes(e.tool)) hold = Math.max(hold, clock + NOD_MS);
-    else if (isEnd && !e.cancelled && !ASK_TOOLS.includes(e.tool)) {
+    else if (isEnd && !e.cancelled && !e.later && !ASK_TOOLS.includes(e.tool)) {
       if (e.ok === false) hold = Math.max(hold, clock + SAD_MS);
       else if (e.ships || isTestRun(e.tool, e.target, e.kind)) hold = Math.max(hold, clock + PARTY_MS);
     }

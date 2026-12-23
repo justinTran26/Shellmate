@@ -21,6 +21,9 @@ export const NAME_MAX = 12;
 
 export const DEFAULT_APPEARANCE = Object.freeze({ name: "Pip", guy: "robot", color: "silver", eyes: "blocks", hat: "none" });
 
+/** Guys there were once, and who came in their place: a mate that was saved as one looks like that now. */
+const RETIRED_GUYS = Object.freeze({ gopher: "meerkat" });
+
 const STORAGE_KEY = "shellmate.pet.v2";
 
 /** A name as it can be kept: letters with their marks, digits, spaces and a little punctuation, and nothing that needs escaping. "" if that leaves nothing. */
@@ -38,7 +41,8 @@ export function partLabel(key, id) {
 
 /** Any input -> a complete, valid appearance. Unknown or missing choices fall back to the default. */
 export function normalizeAppearance(input) {
-  const src = input && typeof input === "object" ? input : {};
+  const src = input && typeof input === "object" ? { ...input } : {};
+  if (Object.hasOwn(RETIRED_GUYS, src.guy)) src.guy = RETIRED_GUYS[src.guy];
   const out = { name: cleanName(src.name) || DEFAULT_APPEARANCE.name };
   for (const [key, , choices] of PARTS) {
     out[key] = choices.some(([id]) => id === src[key]) ? src[key] : DEFAULT_APPEARANCE[key];

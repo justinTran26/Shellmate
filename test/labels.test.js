@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { ASK_FAILED, COMMAND_WORDS, DETAIL_MAX, PLUGIN, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
+import { ASK_FAILED, COMMAND_WORDS, DETAIL_MAX, PLUGIN, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, masked, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
 import { STATES } from "../src/pet.js";
 
 test("every state has a label, and every preview is a real state", () => {
@@ -242,4 +242,16 @@ test("a question is said in its own words, and the app's cards say what they are
   assert.deepEqual(["chat", "app", "site", "folder"].map(kind => card(kind)), ["Asked if this should be a new chat", "Wants your OK to use an app", "Wants your OK to use a website", "Wants you to pick a folder"]);
   assert.equal(card("app", "impatient"), "Wants your OK to use an app");
   assert.equal(describeEvent({ type: "turn_end", question: "Commit this work?" }), "Asked you: Commit this work?");
+});
+
+test("a password or a key in a command, a question or a link is not shown to whoever looks over your shoulder", () => {
+  for (const [text, shown] of [
+    ["OPENAI_API_KEY=sk-proj-abc123 node x.js", "OPENAI_API_KEY=… node x.js"], ["curl -H 'Authorization: Bearer ghp_abcdefghijk' https://x.y", "curl -H 'Authorization: Bearer …' https://x.y"],
+    ["https://bob:hunter2@host.com/p", "https://host.com/p"], ["mysql --password hunter2 db", "mysql --password … db"], ["mysql --password=hunter2 db", "mysql --password=… db"], ['export TOKEN="a b c" && x', "export TOKEN=… && x"], ["PASSWORD='x y' go", "PASSWORD=… go"],
+  ]) assert.equal(masked(text), shown);
+  for (const text of ["git log --author=key", "src/tokens.js", "npm test -- --grep key", "Fix basic authentication flow", "echo $API_KEY", "a=1 b=2", "git clone https://github.com/a/b@v1"]) assert.equal(masked(text), text);
+  for (const full of [false, true]) {
+    assert.ok(!shortTarget("Bash", "DB_PASSWORD=hunter2 npm start", full).includes("hunter2"));
+    assert.ok(!shortTarget("WebFetch", "https://example.test/a?token=hunter2", full).includes("hunter2"));
+  }
 });

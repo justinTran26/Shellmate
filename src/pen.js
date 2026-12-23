@@ -46,8 +46,12 @@ const yOf = key => Math.floor(key / ROW) - MARGIN;
 const NEIGHBOURS = [-1, 1, -ROW, ROW];
 
 export class Pen {
-  /** @param {string} colour the main colour: outlines and dark details are a deep version of it */
-  constructor(colour) {
+  /**
+   * @param {string} colour the main colour: outlines and dark details are a deep version of it
+   * @param {Pen} [back] what is already in the picture behind this: a soft layer blends into that
+   */
+  constructor(colour, back = null) {
+    this.back = back;
     this.edge = mix(colour, "#1b1930", 0.76);
     this.ink = mix(colour, "#14122a", 0.9);
     this.out = new Map();      // everything drawn so far
@@ -86,7 +90,7 @@ export class Pen {
     const own = this.#apart(fn), line = new Map();
     for (const key of own.keys()) for (const step of NEIGHBOURS) {
       if (own.has(key + step)) continue;
-      const under = this.out.get(key + step);
+      const under = this.back ? (this.out.has(key + step) ? undefined : this.back.out.get(key + step)) : this.out.get(key + step);
       line.set(key + step, soft && under && under !== this.edge ? mix(under, "#2a2148", 0.3) : this.edge);
     }
     for (const part of [line, own]) for (const [key, c] of part) this.out.set(key, c);

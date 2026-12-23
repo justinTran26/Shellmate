@@ -430,3 +430,14 @@ test("a failure says what was not shipped", () => {
   const failed = ships => petAfter(start, { ...tool(100, "Bash", "x"), ships }, { ...done(200, "Bash", "x", false), ...(ships && { ships }) }).facts(201).sadCause;
   assert.deepEqual([failed("push"), failed("pr"), failed("")], ["push", "pr", "tool"]);
 });
+
+test("what goes on in the background is no reason to celebrate yet, nor to be sad", () => {
+  const pet = petAfter(start, { t: 1, type: "prompt" }, { ...tool(100, "Bash", "npm test"), kind: "test" }, { ...done(200, "Bash", "npm test"), kind: "test", later: true });
+  assert.notEqual(pet.stateAt(201), "party");
+  assert.equal(pet.passed + pet.failed, 0);
+});
+
+test("he is sad about what failed, not about what the command is known for", () => {
+  const cause = blame => petAfter(start, { ...tool(100, "Bash", "x"), kind: "test", ships: "push" }, { ...done(200, "Bash", "x", false), kind: "test", blame }).facts(201).sadCause;
+  assert.deepEqual([cause("tests"), cause("push"), cause("")], ["tests", "push", "tool"]);
+});

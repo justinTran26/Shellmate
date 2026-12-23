@@ -102,3 +102,8 @@ test("broken or missing storage is survivable", () => {
   assert.equal(loadAppearance(null), null);
   assert.equal(saveAppearance(null, DEFAULT_APPEARANCE), false);
 });
+
+test("a mate saved as a guy there no longer is comes back as the one who took his place", () => {
+  assert.deepEqual(normalizeAppearance({ name: "Bo", guy: "gopher", color: "tan", eyes: "round", hat: "cap" }), { ...normalizeAppearance({ name: "Bo", guy: "meerkat", color: "tan", eyes: "round", hat: "cap" }) });
+  assert.equal(normalizeAppearance({ guy: "gopher" }).guy, "meerkat");
+});

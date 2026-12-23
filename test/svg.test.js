@@ -50,7 +50,7 @@ test("frame by frame, the picture is what the renderer draws", () => {
   for (const scene of scenes.filter(s => s.state !== "egg" && !lengthOf({ ...s, act: s }).once)) {
     const svg = animatedSvg(scene, DEFAULT_APPEARANCE), ms = Number(/dur="(\d+)ms"/.exec(svg)[1]), count = Math.round(ms / 80);
     for (const i of [0, 7, Math.floor(count / 2), count - 1]) {
-      const { t, body } = momentsOf(scene).moments[i], got = readFrame(svg, i, count), want = render({ ...scene, hatch: Infinity }, DEFAULT_APPEARANCE, t, body);
+      const { t, body } = momentsOf(scene, ms).moments[i], got = readFrame(svg, i, count), want = render({ ...scene, hatch: Infinity }, DEFAULT_APPEARANCE, t, body);
       assert.equal(got.findIndex((colour, at) => colour !== want[at]), -1, `${scene.state} ${scene.variant} frame ${i}: first pixel that differs`);
     }
   }
@@ -103,7 +103,7 @@ test("each showing of a picture is one of its own, and can go on from the middle
   assert.equal(playing(svg, 1), playing(svg, 1, 30), "a moment too short to see");
   assert.equal(playing(svg, 1, 415).split(' begin="-400ms" dur="').length - 1, drawings);
   assert.equal(playing(svg, 3).replace(' id="t3"', ""), svg);
-  assert.match(playing(svg, 1, 5000), /begin="-520ms"/, "and one that is over holds its last frame");
+  assert.match(playing(svg, 1, 5000), /begin="-480ms"/, "and one that is over holds its last frame");
   for (const room of [2, 10, 100]) assert.ok(playing(svg + " ".repeat(SVG_MAX - svg.length - room), 1, 400).length <= SVG_MAX, "a mark never makes it too long to show");
 });
 
