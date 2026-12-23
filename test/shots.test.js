@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { PREVIEWS } from "../src/labels.js";
-import { SCREEN } from "../src/render.js";
-import { HELP, UsageError, contactSheet, encodePng, main, matchPoses, parseArgs, pixelCanvas, renderPose } from "../scripts/shots.js";
+import { ICON, SCREEN } from "../src/render.js";
+import { HELP, UsageError, contactSheet, encodePng, main, matchPoses, parseArgs, pixelCanvas, renderIcon, renderPose } from "../scripts/shots.js";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/shots.js", import.meta.url));
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -128,6 +128,8 @@ test("a command line it cannot read is refused with advice, never guessed at", (
     [["--look", "hat", "sad"], /hat cannot be ""/],
     [["--look", "guy=dino"], /--look needs --all or pose names/],
     [["--all", "sad"], /either --all or pose names/],
+    [["--icon", "sad"], /--icon is always the same picture\. .* --out/],
+    [["--icon", "--look", "guy=cat"], /--icon is always the same picture/],
     [["--all=yes"], /--all does not take a value/],
     [["nonsense"], /Unknown pose "nonsense"\. Run with --list/],
     [["sad::crushd"], /Unknown pose "sad::crushd"\. Closest: sad::crushed, sad::wince\. Run with --list/],
@@ -143,7 +145,7 @@ test("--help and --list print and stop; mistakes print one line and exit 2", () 
   assert.deepEqual([help.code, help.err], [0, ""]);
   assert.equal(help.out, HELP);
   for (const word of ["--out", "--scale", "--cols", "--frames", "--step", "--now", "--since", "--look", "--mood", "--energy",
-    "--all", "--list", "--raw", "--help", "Exit codes"]) assert.ok(HELP.includes(word), "help mentions " + word);
+    "--all", "--icon", "--list", "--raw", "--help", "Exit codes"]) assert.ok(HELP.includes(word), "help mentions " + word);
   assert.equal(run("sad", "--scale", "99", "-h").out, HELP);
 
   const list = run("--list");
@@ -174,6 +176,28 @@ test("it writes the picture it was asked for, and says where", t => {
   const blocked = run("--out", join(file, "inside-a-file.png"), "idle::calm");
   assert.equal(blocked.code, 1);
   assert.match(blocked.err, /^Could not save the picture: /);
+});
+
+/** The pixels of a PNG that encodePng wrote. */
+function readBack(png) {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20), idat = png.indexOf("IDAT"), row = width * 4 + 1;
+  const rows = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4))), data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) rows.copy(data, y * width * 4, y * row + 1, (y + 1) * row);
+  return { width, height, data };
+}
+
+test("the plugin's icon is one the plugin directory takes, and is drawn as he looks today", t => {
+  const file = fileURLToPath(new URL("../.claude-plugin/icon.png", import.meta.url)), png = readFileSync(file), icon = readBack(png);
+  assert.ok(icon.width === icon.height && icon.width >= 512 && icon.width <= 2048 && icon.width % ICON.W === 0, `${icon.width} x ${icon.height}`);
+  assert.ok(png.length < 2_000_000);
+  assert.ok(icon.data.equals(Buffer.from(renderIcon().data)), "his looks have changed: npm run shots -- --icon");
+
+  const dir = mkdtempSync(join(tmpdir(), "shellmate-icon-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const done = run("--icon", "--out", join(dir, "icon.png"));
+  assert.deepEqual([done.code, done.err], [0, ""]);
+  assert.match(done.out, /^Wrote .*icon\.png {2}\(1008 x 1008\) {2}the plugin's icon$/);
+  assert.ok(readBack(readFileSync(join(dir, "icon.png"))).data.equals(icon.data));
 });
 
 test("run as a script, it sets the exit code and keeps errors off standard output", t => {

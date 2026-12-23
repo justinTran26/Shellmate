@@ -90,8 +90,8 @@ export function draftFor(mates) {
  * was last busy, or 0 while it is or while it needs you.
  */
 export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, scene }, now) {
-  const { state, tool, variant, settled, hatching, babies, mood, energy, label, needsYou } = scene;
-  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, label, needsYou } };
+  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", label, needsYou } = scene;
+  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, label, needsYou } };
 }
 
 /** The app's own id for a session, which is all it takes to open it there. Nothing else is ever opened. */
@@ -108,6 +108,7 @@ export function readCard(id, card) {
     scene: {
       state: scene.state, tool: text(scene.tool, 80), variant: text(scene.variant, 40), settled: scene.settled === true, hatching: scene.hatching === true,
       babies: Number.isInteger(scene.babies) ? Math.max(0, Math.min(9, scene.babies)) : 0, mood: share(scene.mood), energy: share(scene.energy),
+      stuffed: scene.stuffed === true, wear: text(scene.wear, 20),
       label: text(scene.label, 60), needsYou: scene.needsYou === true,
     },
   };
@@ -149,6 +150,9 @@ export function crowd(cards, me, now) {
 }
 
 const needy = cards => cards.filter(card => card.scene.needsYou).length;
+
+/** The names of the mates that need you, from crowd(): those that are shown, and as many more as are only counted. */
+export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.scene.needsYou).map(card => card.look.name), ...new Array(needing).fill("")];
 
 /**
  * How to fit them in one row: with their words beside them if there is room

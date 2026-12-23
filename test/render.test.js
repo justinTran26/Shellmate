@@ -4,9 +4,10 @@ import { DEFAULT_APPEARANCE, PARTS, normalizeAppearance } from "../src/appearanc
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
 import { GUYS } from "../src/guys.js";
 import { PREVIEWS } from "../src/labels.js";
-import { HUE } from "../src/props.js";
+import { HUE, THOUGHTS } from "../src/props.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { SCENES } from "../src/scenes.js";
+import { COSTUMES, hatOn } from "../src/wardrobe.js";
 
 const WHO = Object.keys(GUYS);
 const POSES = PREVIEWS.map(p => p[0]);
@@ -30,9 +31,9 @@ function fakeContext({ W, H } = SCREEN) {
 }
 
 /** Draw one moment of one pose; returns the context. */
-function paint(pose, look = DEFAULT_APPEARANCE, { now = 5944, hatch = Infinity, since = 3000, mood = 1, energy = 1, babies } = {}) {
+function paint(pose, look = DEFAULT_APPEARANCE, { now = 5944, hatch = Infinity, since = 3000, mood = 1, energy = 1, babies, ...more } = {}) {
   const ctx = fakeContext(), [state, tool = "", variant = ""] = pose.split(":");
-  createRenderer(ctx).draw(state, { tool, act: { variant, since }, babies: babies ?? (tool === "Agent" ? 1 : 0), hatch, mood, energy }, now, look);
+  createRenderer(ctx).draw(state, { tool, act: { variant, since }, babies: babies ?? (tool === "Agent" ? 1 : 0), hatch, mood, energy, ...more }, now, look);
   return ctx;
 }
 const picture = ctx => ctx.grid.join("");
@@ -125,6 +126,20 @@ test("thinking is a bulb: off while the prompt sinks in, lit once he is working 
   assert.ok(lit.includes(true) && lit.includes(false), "restless: it flickers");
 });
 
+test("each guy thinks of something of his own, and has his own mug", () => {
+  const white = guy => paint("idle::puzzling", own(guy, { color: "silver" }), { since: 2000 });
+  for (const pose of ["thought", "mark"]) assert.equal(new Set(WHO.map(guy => JSON.stringify(GUYS[guy][pose]))).size, WHO.length, pose);
+  for (const guy of WHO) assert.ok(Object.hasOwn(THOUGHTS, GUYS[guy].thought), guy);
+  assert.ok(has(white("cat"), HUE.red) && !has(white("robot"), HUE.red), "yarn, and no yarn");
+});
+
+test("your turn is a flag: green with a tick when he finished, another colour when you stopped him", () => {
+  for (const guy of WHO) {
+    assert.ok(has(paint("idle::done", own(guy)), HUE.green), guy);
+    assert.ok(!has(paint("idle::stopped", own(guy)), HUE.green), guy);
+  }
+});
+
 test("each kind of news has its colour: green for passed, red for failed", () => {
   for (const pose of ["party::cheer", "party::encore", "talking::report"]) assert.ok(has(paint(pose), HUE.green), pose);
   for (const pose of ["sad::wince", "sad::crushed"]) assert.ok(has(paint(pose), HUE.red), pose);
@@ -194,4 +209,45 @@ test("the builder's small pictures draw cleanly and tell the choices apart", () 
     }));
     assert.equal(pictures.size, PARTS.find(p => p[0] === key)[2].length, key);
   }
+});
+
+test("whatever he wears, however full he is and whoever he looks at, he stays on the screen", () => {
+  const ways = [...Object.keys(COSTUMES).map(wear => ({ wear })), { stuffed: true }, { stuffed: true, wear: "crown" }, { greet: 1 }, { greet: 0, stuffed: true }];
+  for (const guy of WHO) for (const pose of POSES) for (const way of ways) for (const since of [0, 1040, 3000]) {
+    clean(paint(pose, own(guy), { since, babies: 1, ...way }), `${pose} ${guy} ${JSON.stringify(way)} since=${since}`);
+  }
+});
+
+test("a costume shows on everybody; the crown and the nightcap go over your hat, and the festive one does not", () => {
+  for (const guy of WHO) assert.equal(new Set(["", ...Object.keys(COSTUMES)].map(wear => picture(paint("idle::done", own(guy, { hat: "none" }), { wear })))).size, 4, guy);
+  assert.deepEqual(["crown", "nightcap", "festive", "", "a hat of a later version"].map(wear => hatOn(own("cat", { hat: "cowboy" }), wear)), ["crown", "nightcap", "cowboy", "cowboy", "cowboy"]);
+});
+
+test("he looks stuffed whatever he is doing, and still like himself", () => {
+  for (const guy of WHO) for (const pose of ["idle::calm", "working:Bash:run", "waiting::notice"]) {
+    const [slim, round] = [false, true].map(stuffed => paint(pose, own(guy), { stuffed })), filled = ctx => ctx.grid.filter(c => c !== ctx.grid[0]).length;
+    assert.ok(filled(round) > filled(slim) + 20, `${guy} ${pose}`);
+  }
+});
+
+test("he looks over to the others and back, and up at you when you point at him", () => {
+  for (const guy of WHO) {
+    const looks = [0, 2000, 4000].map(now => picture(paint("idle::done", own(guy, { eyes: "dots" }), { now, glance: true })));
+    assert.notEqual(looks[0], looks[1], guy);
+    const [down, up] = [0, 1].map(greet => picture(paint("working:Read:code", own(guy), { greet })));
+    assert.notEqual(down, up, `${guy}: his hand`);
+    assert.notEqual(down, picture(paint("working:Read:code", own(guy))), `${guy}: his eyes`);
+  }
+});
+
+test("some hats know a trick: a hard hat builds, and there is a rabbit in a top hat", () => {
+  for (const [pose, hat] of [["working:Bash:install", "hardhat"], ["party::cheer", "tophat"], ["party::encore", "tophat"]]) {
+    const [plain, other, trick] = ["none", "cowboy", hat].map(one => paint(pose, own("robot", { hat: one })));
+    // Below his hat and to his right, where the prop is: the same for every hat but that one.
+    const prop = ctx => ctx.grid.filter((_, at) => at % SCREEN.W >= 52 && at >= 12 * SCREEN.W).join("");
+    assert.equal(prop(plain), prop(other), pose);
+    assert.notEqual(prop(plain), prop(trick), `${pose} in a ${hat}`);
+  }
+  for (const pose of ["party::cheer", "party::encore"]) assert.ok(has(paint(pose, own("robot", { hat: "tophat" })), HUE.green), "it still says that they passed");
+  assert.notEqual(picture(paint("party::cheer", own("cat", { hat: "tophat" }))), picture(paint("party::encore", own("cat", { hat: "tophat" }))), "and one more rabbit the next time");
 });

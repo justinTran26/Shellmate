@@ -42,6 +42,7 @@ your machine:
   mates you designed, each with codes made from the names of the projects he
   comes to. While a session is in use, it also
   keeps a card there so that your other sessions can show its mate: his look,
+  and whether he is stuffed or has a costume on,
   the name of the project's folder, the chat's title as the app shows it, the
   app's id for the chat, when you last used it and it was last busy, and what he is doing in a few
   words, such as "Running the tests", with the name of the tool. Never a prompt,
@@ -49,7 +50,7 @@ your machine:
   asked. The card is removed when the session ends or has been quiet for 15
   minutes; one left by a session that was cut off is removed by the next session
   with a mate, once it is an hour old.
-- The plugin runs one program, and only when you click another chat's name: the
+- The plugin runs one program, and only when you click another chat's mate: the
   system's own command for opening a link (`open`, `explorer.exe` or
   `xdg-open`), with a link to that chat in the Claude app. The link is built
   from the app's id for the chat, and an id of any other shape is ignored.

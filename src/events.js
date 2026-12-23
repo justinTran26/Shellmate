@@ -10,6 +10,8 @@
  *     target: "npm test",     // file path, command or query: what the pet says it is working on (cut to 200 characters)
  *     kind: "test",           // optional, shell commands: what the command is for ("test", "git", "install", "run"; see
  *                             // commandKind in rules.js), judged on the whole command where the target is only its start
+ *     ships: "push",          // optional: what the call ships: "commit", "push", "pr" or "merge" (see shipKind in rules.js). On a
+ *                             // tool_end only if it did
  *     id: 7,                  // optional: pairs a tool_end (or a permission request) with its tool_start
  *     key: "1k2j3h",          // optional: identifies the exact call, so repeats can be spotted (see callKey)
  *     reply: 12,              // optional: which reply from the model this belongs to; calls in one reply run back to back
@@ -35,7 +37,7 @@
  *   }
  */
 
-import { ASK_TOOLS, PARTY_MS, SAD_MS, TALK_MIN_MS, isTestRun, talkMs } from "./rules.js";
+import { ASK_TOOLS, NOD_MS, PARTY_MS, SAD_MS, TALK_MIN_MS, isTestRun, talkMs } from "./rules.js";
 
 export const EVENT_TYPES = Object.freeze([
   "session_start", "prompt", "tool_start", "tool_end", "assistant_text",
@@ -54,7 +56,8 @@ export const EVENT_TYPES = Object.freeze([
  *     compressed harder, up to REST_MAX. See restGap().
  *  4. A tool call shows for at least TOOL_MIN.
  *  5. Reactions play in full: the next thing waits until the pet has finished
- *     talking (1.2 to 4 s), wincing at a failure (3 s) or celebrating (4 s).
+ *     talking (1.2 to 4 s), wincing at a failure (3 s), celebrating (4 s) or
+ *     nodding at your no (2.5 s).
  *  6. Calls the model made in one reply run back to back, with no thinking
  *     shown between them, and calls made at once start (and, if they finished
  *     within GAP_MIN of each other, end) together.
@@ -187,9 +190,10 @@ export function finalize(events) {
 
     if (isStart) toolHold = clock + TOOL_MIN;
     else if (e.type === "assistant_text" && e.out > 0) hold = Math.max(hold, clock + talkMs(e.out));
-    else if (isEnd && !e.rejected && !e.cancelled && !ASK_TOOLS.includes(e.tool)) {
+    else if (isEnd && e.rejected && !ASK_TOOLS.includes(e.tool)) hold = Math.max(hold, clock + NOD_MS);
+    else if (isEnd && !e.cancelled && !ASK_TOOLS.includes(e.tool)) {
       if (e.ok === false) hold = Math.max(hold, clock + SAD_MS);
-      else if (isTestRun(e.tool, e.target, e.kind)) hold = Math.max(hold, clock + PARTY_MS);
+      else if (e.ships || isTestRun(e.tool, e.target, e.kind)) hold = Math.max(hold, clock + PARTY_MS);
     }
     before = e;
   });

@@ -17,8 +17,12 @@ const STEP_MS = 80;
  * a twitch. The shorter lengths are for a picture with so much going on that it would not fit otherwise.
  */
 const LOOP_MIN_MS = Object.freeze([4000, 2000, 1]);
-/** How long the egg takes to crack as far as it goes, and then to rock from side to side and back. */
-const EGG_MS = 3200, EGG_ROCK_MS = 2800;
+/** Under the pointer he waves: his hand is up for this long, and then down. */
+const WAVE_MS = 240;
+/** How long the egg takes to crack as far as it goes, */
+export const EGG_MS = 3200;
+/** and then to rock from side to side and back. */
+const EGG_ROCK_MS = 2800;
 /** How long the bits of shell fly when he hatches (HATCH_MS in render.js), rounded up. */
 export const HATCH_SHOW_MS = 960;
 
@@ -54,9 +58,10 @@ function raster({ W, H }, draw) {
   return pixels;
 }
 
-/** One frame of an animation. */
-function paint(scene, look, t) {
-  const info = { tool: scene.tool, act: { variant: scene.variant, since: t }, babies: scene.babies, mood: scene.mood, energy: scene.energy, hatch: scene.hatching ? t : Infinity };
+/** One frame of an animation. `greet`: he looks up at you and waves instead, with his hand up (1) or down (0). */
+function paint(scene, look, t, greet) {
+  const { tool, variant, babies, mood, energy, stuffed, wear, glance } = scene;
+  const info = { tool, act: { variant, since: t }, babies, mood, energy, stuffed, wear, glance, greet, hatch: scene.hatching ? t : Infinity };
   return raster(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, t, look));
 }
 
@@ -131,20 +136,38 @@ function usualOf(frames, cells) {
   return usual;
 }
 
+const drawCells = cells => paths([...cells.keys()], cell => cells.get(cell));
+
+/**
+ * What takes the picture's place while the pointer is on it: he looks up from whatever he is doing, at this moment of it,
+ * and waves. The app shows the drawing in a frame of its own, where a style can tell that the pointer is there. "" for an
+ * egg, and while he hatches.
+ */
+function hello(scene, look, t, sky) {
+  if (scene.state === "egg" || scene.hatching) return "";
+  const [down, up] = [0, 1].map(greet => paint(scene, look, t, greet)), cells = [...down.keys()];
+  const still = new Map(cells.filter(cell => down[cell] !== sky).map(cell => [cell, down[cell]])), moved = new Map(cells.filter(cell => up[cell] !== down[cell]).map(cell => [cell, up[cell]]));
+  return `<g class="h" transform="translate(0 .5)">${drawCells(still)}<g opacity="0">${drawCells(moved)}` +
+    `<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g></g>`;
+}
+
 function compose(scene, look, scale, least) {
   const { W, H } = SCREEN, { from, ms, loop } = stretchOf(scene, least), count = Math.max(1, Math.round(ms / STEP_MS));
   const frames = Array.from({ length: count }, (_, i) => paint(scene, look, from + i * STEP_MS)), sky = frames[0][0];
-  const moves = movingCells(frames), usual = usualOf(frames, moves), draw = cells => paths([...cells.keys()], cell => cells.get(cell));
+  const moves = movingCells(frames), usual = usualOf(frames, moves);
   // For someone who asked for less motion: one picture, from the middle of a loop or the end of the rest.
   const rest = loop ? Math.floor(count / 2) : count - 1, repeat = loop ? "repeatCount=\"indefinite\"" : "fill=\"freeze\"";
   const moving = [byRhythm, byFrame].map(cut => cut(frames, usual, moves).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
-    `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${draw(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
+    `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${drawCells(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
     .sort((p, q) => p.length - q.length)[0];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W * scale}" height="${H * scale}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">` +
-    (moving ? "<style>@media (prefers-reduced-motion:reduce){g g{opacity:0!important}g .r{opacity:1!important}}</style>" : "") +
+  const picture = (greeting, styles) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W * scale}" height="${H * scale}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">` +
+    (styles ? `<style>${styles}</style>` : "") +
     // A line is drawn around its middle, so everything moves down half a pixel to land on the grid.
-    `<rect width="${W}" height="${H}" rx="3" fill="${sky}"/><g transform="translate(0 .5)">` +
-    `${draw(new Map([...usual.entries()].filter(([, colour]) => colour !== sky)))}${moving}</g></svg>`;
+    `<rect width="${W}" height="${H}" rx="3" fill="${sky}"/><g class="n" transform="translate(0 .5)">` +
+    `${drawCells(new Map([...usual.entries()].filter(([, colour]) => colour !== sky)))}${moving}</g>${greeting}</svg>`;
+  const calm = moving ? "@media (prefers-reduced-motion:reduce){g g{opacity:0!important}g .r{opacity:1!important}}" : "";
+  const greeting = hello(scene, look, from + rest * STEP_MS, sky), whole = greeting && picture(greeting, calm + ".h,svg:hover .n{display:none}svg:hover .h{display:inline}");
+  return whole && whole.length <= SVG_MAX ? whole : picture("", calm);   // with too much going on there is no room to wave
 }
 
 /**

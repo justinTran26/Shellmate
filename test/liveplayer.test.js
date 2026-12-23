@@ -108,7 +108,7 @@ test("after a turn the pet rests for a while, then dozes off, then sleeps deeply
   assert.equal(live.state(), "idle", "still up");
   let view = live.player.snapshot();
   assert.equal(view.facts.resting, true);
-  assert.equal(view.act.variant, "calm");
+  assert.equal(view.act.variant, "done");
   assert.deepEqual(caption(view), { label: "Your turn", detail: "Finished its turn", full: "" });
   assert.equal(live.at(1000 + LIVE_DOZE_MS - 1).snapshot().state, "idle");
   view = live.at(1000 + LIVE_DOZE_MS).snapshot();
@@ -120,6 +120,15 @@ test("after a turn the pet rests for a while, then dozes off, then sleeps deeply
   live.push(2_001_000, { type: "session_end" });
   assert.equal(live.at(2_010_000).snapshot().state, "asleep", "a session that is over goes straight to night");
   assert.equal(live.variant(), "night");
+});
+
+test("a turn you stopped does not claim to be finished", () => {
+  const live = liveAt();
+  live.push(0, { type: "prompt" });
+  live.push(1000, { type: "turn_end", interrupted: true });
+  const view = live.player.snapshot();
+  assert.equal(view.act.variant, "stopped");
+  assert.deepEqual(caption(view), { label: "Your turn", detail: "You stopped it", full: "" });
 });
 
 test("a replay still dozes off at once: resting is live only", () => {
@@ -152,8 +161,10 @@ test("live thresholds are real-time ones: seconds of waiting are nothing, a minu
   thinking.push(0, { type: "prompt" });
   thinking.push(100, { type: "tool_start", tool: "Read", target: "a.js", id: 1 });
   thinking.push(2000, { type: "tool_end", tool: "Read", target: "a.js", id: 1, ok: true });
-  assert.equal(thinking.at(2000 + LIVE_TIMING.restless - 1).snapshot().act.variant, "calm");
-  assert.equal(thinking.at(2000 + LIVE_TIMING.restless).snapshot().act.variant, "restless");
+  for (const [after, variant] of [[LIVE_TIMING.puzzling - 1, "calm"], [LIVE_TIMING.puzzling, "puzzling"], [LIVE_TIMING.restless - 1, "puzzling"],
+    [LIVE_TIMING.restless, "restless"], [LIVE_TIMING.patient - 1, "restless"], [LIVE_TIMING.patient, "patient"]]) {
+    assert.equal(thinking.at(2000 + after).snapshot().act.variant, variant, String(after));
+  }
   // The same view, judged by replay rules, would have been restless long before.
   assert.equal(direct({ state: "idle", facts: { since: 5000, turnTools: 1 } }).variant, "restless");
   assert.equal(direct({ state: "idle", facts: { since: 5000, turnTools: 1 } }, LIVE_TIMING).variant, "calm");

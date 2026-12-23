@@ -16,7 +16,7 @@
  *  - A prompt typed while the agent is busy arrives as an "attachment" line.
  */
 import { callKey, finalize, resultKey, targetOf } from "./events.js";
-import { commandKind, testsFailed } from "./rules.js";
+import { commandFacts, shipKind, testsFailed, wasShipped } from "./rules.js";
 
 /**
  * Context window sizes, in tokens, smallest first. Transcripts do not say which
@@ -154,13 +154,14 @@ export function parseTranscript(text, { contextLimit } = {}) {
       // The user was asked before this call could run. The transcript does not record when they
       // answered, so the wait is shown from the request up to the result.
       call.start.type = "waiting";
-      if (!rejected) ev.push({ t, type: "tool_start", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, agentId, ...(call.kind && { kind: call.kind }) });
+      if (!rejected) ev.push({ t, type: "tool_start", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, agentId, ...(call.kind && { kind: call.kind }), ...(call.ships && { ships: call.ships }) });
     }
     // A test run is judged by what it printed as well: piped through "tail", the command succeeds whatever the tests did.
     const ok = !b.is_error && !(call.kind === "test" && testsFailed(allText(b.content)));
     const end = { t, type: "tool_end", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, ok, result: resultKey(b.content), agentId };
     if (rejected) end.rejected = true;
     if (call.kind) end.kind = call.kind;
+    if (ok && !rejected && call.ships && wasShipped(allText(b.content))) end.ships = call.ships;
     ev.push(end);
     if (o.toolEndsTurn && !agentId) ev.push({ t, type: "turn_end" });
   };
@@ -199,9 +200,11 @@ export function parseTranscript(text, { contextLimit } = {}) {
         if (b.type === "tool_use") {
           const call = { id: ++seq, tool: String(b.name || "Tool"), target: targetOf(b.input), key: callKey(b.input), reply: r.n, keyed: r.keyed, done: false };
           // A shell command is judged whole here: the target keeps only its first 200 characters, and real commands are often long scripts.
-          if (call.tool === "Bash" && b.input && typeof b.input.command === "string") call.kind = commandKind(b.input.command);
+          if (call.tool === "Bash" && b.input && typeof b.input.command === "string") Object.assign(call, commandFacts(b.input));
+          else call.ships = shipKind(call.tool);
           call.start = add({ t, type: "tool_start", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: r.n, agentId });
           if (call.kind) call.start.kind = call.kind;
+          if (call.ships) call.start.ships = call.ships;
           if (b.id) { calls.set(b.id, call); if (!sub) open.set(b.id, call); }
         } else if (b.type === "text" && String(b.text || "").trim()) {
           // About four characters to a token; the pet talks for longer when more was said.

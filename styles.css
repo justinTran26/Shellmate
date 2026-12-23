@@ -98,9 +98,10 @@ canvas {
 .who { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .who strong { flex: none; font-size: 14px; }
 .who .project { font-size: 12px; }
-/* What he is doing, and to what: on one line where there is room for both. */
-.doing { display: block; min-height: 1.45em; font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail:not(:empty)::before { content: " · "; }
+/* What he is doing, and under it to what. Three lines, always, so that no card changes size: the longest detail (DETAIL_MAX in labels.js) takes two. */
+.doing { display: block; height: 4.35em; font-size: 12px; color: var(--ink); overflow: hidden; }
+.state, .detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.detail { color: var(--muted); }
 /* The same in a small window of its own (popout.js): as many side by side as fit, and only what you need at a glance. */
 .mini { padding: 6px; }
 .mini .mates { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
@@ -114,11 +115,8 @@ canvas {
 .mini .who { margin-top: 4px; gap: 6px; }
 .mini .who strong { font-size: 12px; }
 .mini .who .project, .mini .doing { font-size: 11px; }
-/* A narrow card has two lines for it, always: the state whole, then the detail as far as it fits. (The same for #mates below.) */
-.mini .doing { height: 2.9em; white-space: normal; }
-.mini .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mini .detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mini .detail::before { content: none; }
+.mini .doing { height: 2.9em; }   /* two lines here: the state whole, then the detail as far as it fits */
+.mini .detail { -webkit-line-clamp: 1; }
 @media (max-width: 600px) { #popOut { display: none !important; } }   /* no room, and a phone has no windows to float over */
 /* Someone is waiting for you: said in words on his screen, and with a ring that shows from across the room. */
 .mate.calling { box-shadow: 0 0 0 4px var(--ink); }
@@ -128,10 +126,6 @@ canvas {
   #mates li { width: auto; }
   #mates .who { display: block; }
   #mates .who > * { display: block; }
-  #mates .doing { height: 2.9em; white-space: normal; }
-  #mates .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  #mates .detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #mates .detail::before { content: none; }
 }
 
 /* What Claude Code is asking, under the pet, when it can be answered here. */

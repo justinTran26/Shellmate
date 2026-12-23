@@ -2,13 +2,13 @@
  * The pet's brain: consumes normalized events and answers "what state at time t?".
  * Pure logic, no drawing and no DOM. See PLAN.md section 5 for the rules.
  */
-import { ASK_TOOLS, LoopDetector, PARTY_MS, SAD_MS, isTestRun, talkMs, toolFamily } from "./rules.js";
+import { ASK_TOOLS, CROWN_EVERY, LoopDetector, NOD_MS, PARTY_MS, RELIEF_MS, SAD_MS, isTestRun, talkMs, toolFamily } from "./rules.js";
 
 export { PARTY_MS, SAD_MS, TALK_MAX_MS, TALK_MIN_MS, TALK_MS_PER_TOKEN } from "./rules.js";
 
 /** Every state the pet can be in. Earlier entries win when several apply. */
 export const STATES = Object.freeze([
-  "egg", "party", "waiting", "sick", "dizzy", "sad", "working", "talking", "swarming", "idle", "asleep",
+  "egg", "waiting", "party", "sick", "dizzy", "sad", "working", "talking", "swarming", "idle", "asleep",
 ]);
 
 /** Mood starts full. Each failed call knocks this much off, */
@@ -32,7 +32,7 @@ export class Pet {
     if (budget !== undefined) this.budget = budget;
     this.hatchedAt = -1; this.ended = false; this.turnActive = false;
     this.sick = false; this.dizzy = false;
-    this.partyUntil = -1; this.sadUntil = -1; this.talkUntil = -1; this.talkSince = 0; this.lastTurnEnd = 0;
+    this.partyUntil = -1; this.sadUntil = -1; this.talkUntil = -1; this.talkSince = 0; this.lastTurnEnd = 0; this.stopped = false;
     this.stack = []; this.asks = []; this.loops = new LoopDetector(); this.mood = 1;
     this.fullness = 0; this.spent = 0; this.babies = 0;
     this.swarm = 0; this.swarmSince = 0; this.swarmEnd = 0;   // helpers still at work in the background, whose turn it is or not
@@ -41,6 +41,8 @@ export class Pet {
     this.lastEventAt = 0; this.quietSince = 0; this.waitingSince = 0; this.sickSince = 0; this.dizzySince = 0;
     this.failStreak = 0; this.errors = 0; this.turnTools = 0; this.said = 0; this.reporting = false;
     this.sadCause = ""; this.partyCause = ""; this.sickCause = "";
+    this.refusedAt = -Infinity; this.compactedAt = -Infinity;   // when you last said no, and when room was last made in the context
+    this.crowned = false;   // that last test run was a round number of them: until you write again he wears a crown
   }
 
   get hatched() { return this.hatchedAt >= 0; }
@@ -78,7 +80,7 @@ export class Pet {
       case "prompt":
         this.#wake(t);
         this.sick = false; this.asks = []; this.dizzy = false;
-        this.loops.reset(); this.turnTools = 0;
+        this.loops.reset(); this.turnTools = 0; this.crowned = false; this.refusedAt = -Infinity;
         this.talkUntil = Math.min(this.talkUntil, t);   // the user has the floor now
         break;
       case "tool_start": {
@@ -87,7 +89,7 @@ export class Pet {
         this.asks = this.asks.filter(a => a.id !== undefined && a.id !== e.id);
         this.talkUntil = Math.min(this.talkUntil, t);   // done talking, on with the work
         const tool = e.tool || "Tool", target = e.target || "";
-        this.stack.push({ tool, target, t, id: e.id, key: e.key, kind: e.kind });
+        this.stack.push({ tool, target, t, id: e.id, key: e.key, kind: e.kind, ships: e.ships });
         this.turnTools++;
         // A question or a plan put to the user: nothing moves until they answer.
         if (ASK_TOOLS.includes(tool)) { this.#ask(t, { id: e.id, tool, target }); break; }
@@ -103,6 +105,7 @@ export class Pet {
         if (ASK_TOOLS.includes(done.tool)) break;   // an answer, whatever it was, is not a failure
         if (toolFamily(done.tool) === "Agent" && this.babies > 0) this.babies--;
         // The user said no, or the call was cut short: nothing went wrong, and nothing was learned.
+        if (e.rejected) this.refusedAt = t;
         if (e.rejected || e.cancelled) break;
         // The same call came back with a different answer: it was checking on something, not going in circles.
         if (this.loops.answer(done.tool, done.target, done.key, e.result)) this.dizzy = false;
@@ -113,7 +116,9 @@ export class Pet {
         } else {
           this.failStreak = 0;
           this.mood = Math.min(1, this.mood + (tests ? MOOD_CHEER : MOOD_LIFT));
-          if (tests) { this.partyUntil = t + PARTY_MS; this.passed++; this.partyCause = "tests"; }
+          if (tests) { this.partyUntil = t + PARTY_MS; this.passed++; this.partyCause = "tests"; this.crowned ||= this.passed % CROWN_EVERY === 0; }
+          // Tests that passed on the way to a commit are part of it: what he celebrates is that it is out of the door.
+          if (e.ships) { this.partyUntil = t + PARTY_MS; this.partyCause = e.ships; }
         }
         break;
       }
@@ -124,9 +129,10 @@ export class Pet {
         if (e.done) this.asks = this.asks.filter(a => a.id !== e.id);
         else this.#ask(t, { id: e.id, tool: e.tool || "", target: e.target || "" });
         break;
-      case "compact": if (typeof e.contextUsed !== "number") this.fullness *= 0.3; seen = false; break;
+      case "compact": if (typeof e.contextUsed !== "number") this.fullness *= 0.3; this.compactedAt = t; seen = false; break;
       case "turn_end":
         this.#rest(t);
+        this.stopped = Boolean(e.interrupted);
         // Live says how many helpers are still out. A replay does not know, and the count stands as it was.
         if (e.helpers !== undefined) this.#send(t, e.helpers);
         break;
@@ -187,9 +193,9 @@ export class Pet {
 
   stateAt(t) {
     if (!this.hatched) return "egg";
-    if (t < this.partyUntil) return "party";
-    // Being stuck until you answer matters more than how it feels: dizzy and sick can last, and would hide it.
+    // Being stuck until you answer comes before how it feels, good or bad: a party would hide it for seconds, and dizzy and sick can last.
     if (this.waiting) return "waiting";
+    if (t < this.partyUntil) return "party";
     if (this.sick) return "sick";
     if (this.dizzy) return "dizzy";
     if (t < this.sadUntil) return "sad";
@@ -233,7 +239,8 @@ export class Pet {
     return {
       since: Math.max(0, this.sinceAt(t)), ended: this.ended, failStreak: this.failStreak, errors: this.errors,
       turnTools: this.turnTools, said: this.said, reporting: this.reporting, passed: this.passed, dizzyCount: this.dizzyCount,
-      sadCause: this.sadCause, partyCause: this.partyCause, sickCause: this.sickCause, resting: this.restingAt(t),
+      sadCause: this.sadCause, partyCause: this.partyCause, sickCause: this.sickCause, resting: this.restingAt(t), stopped: this.stopped,
+      refused: t - this.refusedAt < NOD_MS, relieved: t - this.compactedAt < RELIEF_MS, crowned: this.crowned,
     };
   }
 

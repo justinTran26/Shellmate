@@ -147,14 +147,14 @@ function currentView() {
   let view = player.snapshot();
   if (building || posing) stage.reset();
   if (building) {
-    return { ...view, state: "idle", tool: "", target: "", babies: 0, hatch: Infinity, act: { variant: "still", since: 0 },   // just standing there, so the look is what you see
+    return { ...view, state: "idle", tool: "", target: "", babies: 0, hatch: Infinity, stuffed: false, wear: "", act: { variant: "still", since: 0 },   // just standing there, so the look is what you see
       stats: { fullness: 0, mood: 1, energy: 1 }, label: "Your pet", detail: "Updates as you choose", fullDetail: "" };
   }
   if (posing) {
     // A previewed pose runs on its own clock, so time-based touches (pages turning, tests ticking) still show.
     const [state, tool, variant] = $("preview").value.split(":");
     Object.assign(view, { state, tool, target: "", babies: state === "swarming" ? (variant === "hive" ? SWARM_HIVE : 1) : tool === "Agent" ? 1 : 0, hatch: Infinity,
-      act: { variant, since: 0 } });
+      stuffed: false, wear: "", facts: {}, act: { variant, since: 0 } });
     view.act.since = previewTime(view, clock - poseStarted, POSE_LOOP_MS);
   } else view = staged(stage, view);
   const text = caption(view);
@@ -223,7 +223,7 @@ function tick(now) {
   if (following) drawCrew();
   if (boardShown) return;
   const view = currentView();
-  renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, ...view.stats }, drawnAt(), look);
+  renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, stuffed: view.stuffed, wear: view.wear, ...view.stats }, drawnAt(), look);
 
   setText($("stateLabel"), view.label);
   if ($("stateDetail").textContent !== view.detail) { $("stateDetail").textContent = view.detail; $("stateDetail").title = view.fullDetail || view.detail; }

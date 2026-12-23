@@ -9,7 +9,9 @@ file needs fixing.
 
 - Make a session fun to watch, and readable at a glance: is it working, stuck,
   failing or done?
-- Every animation maps to a real session event. Nothing is random decoration.
+- Every animation maps to a real fact: something that happened in the session,
+  or now and then the date or the hour. Never chance, and never something to keep
+  up: no hunger, no streaks, no levels.
 - No state looks the same every time. Each has several versions, and which one
   plays is decided by session facts (the tool, the file or command, how long
   it has lasted, how many failures in a row), never by chance.
@@ -314,8 +316,8 @@ they run out. The durations are constants in the same file.
 | Priority | State | Trigger | Lasts |
 |---|---|---|---|
 | 0 | Egg | The session has not started | Until the first event |
-| 1 | Party | A test command succeeded, or the session ended cleanly | `PARTY_MS` |
-| 2 | Waiting for you | A permission request, or a tool that asks the user (`ASK_TOOLS` in `src/rules.js`) | Until answered |
+| 1 | Waiting for you | A permission request, or a tool that asks the user (`ASK_TOOLS` in `src/rules.js`) | Until answered |
+| 2 | Party | A test command succeeded, or the session ended cleanly | `PARTY_MS` |
 | 3 | Feeling sick | An API error ended the turn | Until the next prompt |
 | 4 | Dizzy | A loop (5.3) | Until a different call, or the turn ends |
 | 5 | Oops | A tool call failed | `SAD_MS` |
@@ -381,7 +383,7 @@ yardstick (5.5).
 - **Time.** Replay rules assume squeezed time. Live, the thresholds in
   `src/direct.js` have real-time values (`LIVE_TIMING`: a minute of waiting
   before the pet gets impatient, not a few seconds), and after a turn the
-  pet rests for `LIVE_DOZE_MS` before it falls asleep. A tool call that took
+  pet holds up a flag for `LIVE_DOZE_MS` ("Your turn") before it falls asleep. A tool call that took
   a few milliseconds still shows for `LIVE_TOOL_MIN`, and the pet is never
   more than `LIVE_LAG_MAX` behind.
 - **Energy** drains towards a fixed budget of `LIVE_BUDGET_WINDOWS` context

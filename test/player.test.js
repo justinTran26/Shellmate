@@ -111,7 +111,7 @@ test("the snapshot adds what only a replay knows: time to the next event, and ho
   ]);
   player.seek(2000);
   const thinking = player.snapshot();
-  assert.deepEqual([thinking.state, thinking.facts.left, thinking.facts.pause, thinking.act.variant], ["idle", 4000, 45000, "restless"]);
+  assert.deepEqual([thinking.state, thinking.facts.left, thinking.facts.pause, thinking.act.variant], ["idle", 4000, 45000, "patient"]);
   player.seek(8000);
   assert.equal(player.snapshot().facts.pause, undefined, "time spent waiting for the user is not thinking time");
   player.seek(11000);

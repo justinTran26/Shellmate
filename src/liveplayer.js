@@ -14,7 +14,8 @@
  *  - energy cannot drain towards the session's total, which nobody knows yet:
  *    it drains towards LIVE_BUDGET_WINDOWS context windows' worth of tokens.
  */
-import { LIVE_TIMING, direct } from "./direct.js";
+import { dayFacts } from "./calendar.js";
+import { LIVE_TIMING, direct, wearing } from "./direct.js";
 import { Pet } from "./pet.js";
 import { viewOf } from "./player.js";
 
@@ -112,7 +113,9 @@ export class LivePlayer {
   /** Everything a view needs to draw the current moment. */
   snapshot() {
     const view = viewOf(this.pet, this.cur);
+    Object.assign(view.facts, dayFacts(this.now()));   // a replay shows another day, so it has no use for today's date
     view.act = direct(view, LIVE_TIMING);
+    view.wear = wearing(view);
     return view;
   }
 }

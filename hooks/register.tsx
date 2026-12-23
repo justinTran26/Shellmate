@@ -17,10 +17,10 @@ import type { ElementTable, EngineInterface, Register, RenderChildren } from 'cl
 import { NAME_MAX, PARTS, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
 import { PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
-import { BEAT_MS, REST_MS, ROOM, STALE_MS, asTheyAre, cardOf, crowd, draftFor, hasLeft, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from '../src/mates.js'
-import { PanelPet } from '../src/panel.js'
+import { BEAT_MS, REST_MS, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, hasLeft, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from '../src/mates.js'
+import { GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { SCREEN } from '../src/render.js'
-import { animatedSvg, stillSvg, swatchSvg } from '../src/svg.js'
+import { EGG_MS, animatedSvg, stillSvg, swatchSvg } from '../src/svg.js'
 import { COLORS } from '../src/wardrobe.js'
 import type { Card, Choice, Crowd, Look, Mate, Pose, Scene, Shown, View } from '../types'
 
@@ -47,8 +47,8 @@ const MATES_KEY = 'mates'
 const CARD = 'out:'
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
-const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-2' })
-const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-5' })
+const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-3' })
+const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-6' })
 const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-4' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
 
@@ -61,11 +61,13 @@ let used = 0                   // when you last wrote here, or brought him in
 let isAway = false             // used in another chat since: he is there until this one is used again
 let isOff = false              // turned off, here or in another session
 let drawn = ''                 // what is on screen, to tell whether anything changed
+let leaving = 0                // when he has finished waving goodbye; 0 when nobody is going
 let told = { id: '', key: '', at: 0 }   // the card the other sessions see
 let greeted = false
 let passed = 0                 // prompts sent while the question was up
 let title = ''                 // what the app calls this chat
 let link = ''                  // the app's id for it, for the other sessions to open it by
+let windowSize = 0             // of the model he was last measured against
 let isOver = false             // the session has ended: nothing more to tell the others
 let isHatching = false         // the designer is being finished: a second click on the button changes nothing
 let typed = ''                 // the name as it is being typed: kept out of the state, so that typing does not redraw the field
@@ -166,26 +168,47 @@ async function lookAround($: EngineInterface) {
   const taker = isAway && !isQuiet(pet.scene() as Scene) && asked.mode === 'mate' ? standIn(mates, home, uses) as Mate | undefined : undefined
   if (taker) return bring($, taker, false, false)
   const next = crowd(cards, me, now) as Crowd
+  pet.callers = callersIn(next)
   const strip = (all: Crowd) => JSON.stringify({ ...all, cards: all.cards.map(card => ({ ...card, at: 0 })) })
   if (strip(next) !== strip(await read($, others))) await update($, others, () => next)
 }
 
 const isQuiet = (scene: Scene) => !pet.isBusy && !scene.needsYou
 
+/** He goes: he waves goodbye first, and refresh() takes him away. The other chats' rows lose him at once. */
+async function leave($: EngineInterface, look: Look, why: 'home' | 'away' | 'quiet') {
+  drawn = ''
+  leaving = (await $.clock.now()) + GOODBYE_MS
+  await update($, shown, () => ({ scene: goodbye(why) as Scene, look }))
+  await untell($)
+}
+
+/** He is gone from the screen, and with nobody else to come so is the row he stood in. */
+async function clear($: EngineInterface) {
+  drawn = ''
+  leaving = 0
+  await update($, shown, () => null)
+  if (!mate) await update($, view, (now): View => (now.mode === 'mate' ? { mode: 'off' } : now))
+}
+
 /** Put what he is doing now on screen, if that is any different from what is there. He goes when nobody uses the chat, or when you use him in another one, and is back when it is used again. */
 async function refresh($: EngineInterface) {
+  const time = await $.clock.now()
+  if (leaving && (isOff || time >= leaving)) await clear($)   // turned off: he does not stay for goodbyes
   if (!mate) return
-  const scene = pet.scene() as Scene, time = await $.clock.now()
+  const scene = pet.scene() as Scene
   if (!isQuiet(scene)) lastBusy = time
   if (isOff || isAway || time - lastBusy >= REST_MS) {
-    if (!drawn) return
-    drawn = ''
-    await update($, shown, () => null)
-    await untell($)
+    if (drawn && !isOff) return leave($, mate.look, isAway ? 'away' : 'quiet')
+    if (drawn) {
+      await clear($)
+      await untell($)
+    }
 
     return
   }
   if (!mate) return
+  leaving = 0
   const now = { scene, look: mate.look }, key = JSON.stringify(now)
   if (key !== drawn) {
     drawn = key
@@ -205,29 +228,46 @@ function alone(job: () => Promise<void>) {
   }
 }
 
+/** How full the context window is, and what was newly spent. Another model can have a window of another size, and then there is another amount of room in it. */
+async function measure($: EngineInterface, spent = 0) {
+  const { context } = await $.session.usage()
+  pet.measure({ context: context.tokens, window: context.window, spent })
+  if (context.window === windowSize) return
+  windowSize = context.window
+  void findRoom($)   // not waited for: it is counted, which takes a moment
+}
+
+/** How full it can get before Claude Code makes room by itself, which can be well before the window's end. The estimate is made on this computer. */
+async function findRoom($: EngineInterface) {
+  try {
+    const { context } = await $.session.usage({ breakdown: 'summary' })
+    pet.measure({ window: context.window, room: context.breakdown?.rawMaxTokens })
+  } catch { /* not known: then the window's end it is */ }
+}
+
 /* ---- who is here ---- */
 
 /**
  * A mate comes into this session, in place of whoever was here. `isNews`: he was not known in this project, or he looks
  * different now. `isYou`: it is you who brought him, so he leaves the chat he was in. If not (you only opened this chat,
- * or he takes over from another) and he is in another, he comes once you write here.
+ * or he takes over from another) and he is in another, he comes once you write here. `isBorn`: you have just designed him.
  */
-async function bring($: EngineInterface, who: { id: string; look: Look }, isNews: boolean, isYou = true) {
+async function bring($: EngineInterface, who: { id: string; look: Look }, isNews: boolean, isYou = true, isBorn = false) {
   const leaving = mate && mate.id !== who.id ? mate.id : '', isNew = mate?.id !== who.id, home = homeOf(await project($))
   if (isNews) await changeMates($, mates => moveIn(mates, who, home, leaving))
   const now = await $.clock.now(), isElsewhere = !isYou && hasLeft({ id: await $.session.id(), mate: who.id, used: 0 }, lastUses(await loadCards($, now), now))
   mate = { id: who.id, look: who.look, homes: [home] }
+  pet.id = who.id
   lastBusy = now
   used = isYou ? now : 0
   isAway = isElsewhere
   const isStandIn = isNew && Boolean(leaving) && !isYou   // he goes on with what the other one was doing, in his place in the row
   if (isNew && !isStandIn) since = lastBusy
-  // A new one hatches, but not while the chat needs you: he would not know that it does.
+  // A new one hatches, and one you have just designed takes his time over it. But not while the chat needs you: he would not know that it does.
   if (isNew && !isStandIn && !(pet.scene() as Scene).needsYou) {
-    pet.lay()
-    pet.hatch()
-    const { context } = await $.session.usage()
-    pet.measure({ context: context.tokens, window: context.window })
+    pet.lay(isBorn ? EGG_MS : 0)
+    if (!isBorn) pet.hatch()
+    await measure($)
   }
   await decide($, who.id)
   await refresh($)
@@ -257,20 +297,27 @@ async function turnBackOn($: EngineInterface): Promise<When> {
 /**
  * You asked for him, so Shellmate is on, whatever it was. The button you pressed may have been there for hours, and he
  * may have been given another look in another chat since: he comes as he is now. `isDesigned`: this look is the new one.
+ * `isBorn`: and so is he.
  */
-async function summon($: EngineInterface, who: { id: string; look: Look }, isDesigned = false) {
+async function summon($: EngineInterface, who: { id: string; look: Look }, isDesigned = false, isBorn = false) {
   if (isOff) await turnBackOn($)
   const saved = isDesigned ? undefined : (await loadMates($)).find(one => one.id === who.id)
-  await bring($, saved ?? who, true)
+  await bring($, saved ?? who, true, true, isBorn)
 }
 
 /** Send him home from this chat, or turn the offer down. */
 async function sendHome($: EngineInterface) {
+  const look = drawn ? mate?.look : undefined
   mate = null
-  drawn = ''
   await decide($, 'no')
+  if (look) {
+    await leave($, look, 'home')
+    await showMates($)
+
+    return
+  }
   await setView($, { mode: 'off' })
-  await update($, shown, () => null)
+  await clear($)
   await untell($)
 }
 
@@ -312,7 +359,7 @@ async function finish($: EngineInterface) {
     if (now.mode !== 'design') return
     const look = normalizeAppearance({ ...now.look, name: typed.trim() || now.look.name }) as Look
     const id = now.id || (await $.clock.now()).toString(36) + Math.random().toString(36).slice(2, 8)
-    await summon($, { id, look }, true)
+    await summon($, { id, look }, true, !now.id)
   } finally { isHatching = false }
 }
 
@@ -347,7 +394,7 @@ async function greet($: EngineInterface) {
 
 type Table = Pick<ElementTable<'desktop'>, 'Box' | 'Button' | 'Input' | 'Progress' | 'Svg' | 'Text'>
 
-const EGG: Pose = { state: 'egg', tool: '', variant: '', settled: true, hatching: false, babies: 0, mood: 1, energy: 1, label: '', needsYou: false }
+const EGG: Pose = { state: 'egg', tool: '', variant: '', settled: true, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: '', label: '', needsYou: false }
 const STANDING: Pose = { ...EGG, state: 'idle', variant: 'still' }
 
 // The same pictures are asked for again and again, and making one takes a moment.
@@ -362,8 +409,8 @@ function remembered(key: string, make: () => string) {
   return svg
 }
 
-function moving(scene: Pose, { name, ...body }: Look) {
-  const { state, tool, variant, settled, hatching, babies, mood, energy } = scene, pose = { state, tool, variant, settled, hatching, babies, mood, energy }
+function moving(scene: Pose & { glance?: boolean }, { name, ...body }: Look) {
+  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance } = scene, pose = { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance }
 
   return remembered(JSON.stringify([pose, body]), () => animatedSvg(pose, body, 1))
 }
@@ -506,51 +553,53 @@ const mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
 /** Room around the words of a button without a frame, in cells: the app lights up all of it under the pointer, and leaves no room itself. */
 const LIT = { across: 0.75, down: 0.4 }
 
-/** Words that are a button. The Box around it takes the room back, so that the words are in line with whatever is above and below them. */
-function drawWords({ Box, Button }: Table, button: { key: string; label: string; onPress: () => unknown }, words: RenderChildren) {
+/** Something that is a button without a frame. The Box around it takes the room back, so that it is in line with whatever is above and below it. */
+function drawPlain({ Box, Button }: Table, button: { key: string; label: string; onPress: () => unknown }, inside: RenderChildren) {
   return (
     <Box marginX={-LIT.across} marginY={-LIT.down}>
-      <Button {...button} plain><Box paddingX={LIT.across} paddingY={LIT.down}>{words}</Box></Button>
+      <Button {...button} plain><Box paddingX={LIT.across} paddingY={LIT.down}>{inside}</Box></Button>
     </Box>
   )
 }
 
 /**
- * Another chat's mate: the chat, who is in it, and what he is doing. The words are a button that takes you to that chat. `each` is all the room he has.
+ * Another chat's mate: the chat, who is in it, and what he is doing. All of it is one button that takes you to that chat. `each` is all the room he has.
  * Every width is fixed, so nobody moves when somebody's words change. When it is tight his name is left to the picture's description.
  */
 function drawOther($: EngineInterface, table: Table, card: Card, isCompact: boolean, each: number) {
   const { Box, Svg, Text } = table
   const { scene, look } = card, where = card.title || card.project, doing = scene.needsYou ? PLUGIN.needsYou : scene.label
-  const words = (
-    <Box flexDirection="column" width={each - (isCompact ? 2 : 13)}>
-      <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
-      <Box columnGap={0.5}>
-        {!isCompact && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(look.name)}</Text>}
-        <Text size="caption" color={mood(scene)} dimColor={!scene.needsYou} wrap="truncate-end" maxLines={1}>{doing}</Text>
+  // The app takes only a plain image in a button. That moves by itself just the same, but does not know when you point at it: the button lights up instead.
+  const whole = (
+    <Box flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
+      <Svg source={moving(scene, look)} {...sized(SCALE.other)} alt={look.name} isInteractive={!card.link} />
+      <Box flexDirection="column" width={each - (isCompact ? 2 : 13)}>
+        <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
+        <Box columnGap={0.5}>
+          {!isCompact && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(look.name)}</Text>}
+          <Text size="caption" color={mood(scene)} dimColor={!scene.needsYou} wrap="truncate-end" maxLines={1}>{doing}</Text>
+        </Box>
       </Box>
     </Box>
   )
 
-  return (
-    <Box key={card.id} flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
-      <Svg source={moving(scene, look)} {...sized(SCALE.other)} alt={look.name} isInteractive />
-      {card.link ? drawWords(table, { key: `go:${card.id}`, label: PLUGIN.goTo(where, look.name, doing), onPress: () => goTo($, card) }, words) : words}
-    </Box>
-  )
+  return <Box key={card.id}>{card.link ? drawPlain(table, { key: `go:${card.id}`, label: PLUGIN.goTo(where, look.name, doing), onPress: () => goTo($, card) }, whole) : whole}</Box>
 }
+
+/** Whether he is only waving goodbye: there is nothing more to do with him. */
+const isGoing = (mine: Shown) => mine?.scene.variant === 'goodbye'
 
 /**
  * This chat's mate, with his menu in his name. `words` is how wide what he says may be.
  */
-function drawMine($: EngineInterface, table: Table, { scene, look }: NonNullable<Shown>, isOpen: boolean, words: number) {
-  const { Box, Svg, Text } = table
+function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, isOpen: boolean, words: number) {
+  const { Box, Svg, Text } = table, { scene, look } = mine
 
   return (
     <Box alignItems="center" gap="sm">
       <Svg source={moving(scene, look)} {...sized(SCALE.mine)} alt={PLUGIN.mine(look.name, scene.needsYou)} isInteractive />
       <Box flexDirection="column" alignItems="flex-start" width={words}>
-        {drawWords(table, { key: 'menu', label: PLUGIN.menu(look.name, isOpen), onPress: () => showMates($, !isOpen) }, (
+        {isGoing(mine) ? <Text weight="semibold">{look.name}</Text> : drawPlain(table, { key: 'menu', label: PLUGIN.menu(look.name, isOpen), onPress: () => showMates($, !isOpen) }, (
           <Box alignItems="center" columnGap={0.5}>
             <Text weight="semibold">{look.name}</Text>
             <Text dimColor>{isOpen ? '▴' : '▾'}</Text>
@@ -604,7 +653,7 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
           )}
         </Box>
       )}
-      {now.mode === 'swap' ? drawSwap($, table, now, others.busy) : mine && isOpen && drawMenu($, table, mine)}
+      {now.mode === 'swap' ? drawSwap($, table, now, others.busy) : mine && isOpen && !isGoing(mine) && drawMenu($, table, mine)}
     </Box>
   )
 }
@@ -703,7 +752,8 @@ export const register: Register = on => {
   on('classic.PermissionRequest', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.PostToolUse', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.PostToolUseFailure', ($, e, next) => { pet.hear(e); return next(e) })
-  on('classic.PostToolBatch', ($, e, next) => { pet.hear(e); return next(e) })
+  // Also the moment to see how full it is getting: a long turn can fill the context long before it ends.
+  on('classic.PostToolBatch', ($, e, next) => { pet.hear(e); void measure($).catch(() => {}); return next(e) })
   on('classic.Notification', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.PostCompact', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.Stop', ($, e, next) => { pet.hear(e); return next(e) })
@@ -723,10 +773,8 @@ export const register: Register = on => {
   /** How full the context window is, and what was newly spent on this turn (not what the cache served again). */
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    const { context } = await $.session.usage()
     const usage = e.agentId ? undefined : e.usage
-    const spent = usage ? usage.input_tokens + usage.cache_creation_input_tokens + usage.output_tokens : 0
-    pet.measure({ context: context.tokens, window: context.window, spent })
+    await measure($, usage ? usage.input_tokens + usage.cache_creation_input_tokens + usage.output_tokens : 0)
 
     return done
   })

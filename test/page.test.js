@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { POP_OUT } from "../src/labels.js";
+import { DETAIL_MAX, POP_OUT } from "../src/labels.js";
 import { COLORS } from "../src/wardrobe.js";
 
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8");
@@ -48,4 +48,11 @@ test("text can be read: small print on every background it is on, and a button i
     assert.ok(contrast(colour("accent-ink"), pet) >= 4.5, "a button in " + name);
     for (const ground of ["bg", "panel"]) assert.ok(contrast(pet, colour(ground)) >= 3, "the focus ring in " + name + " on " + ground);
   }
+});
+
+test("on the dashboard there is room for the longest thing a pet can be working on", () => {
+  const number = pattern => Number(pattern.exec(css)[1]);
+  const inside = number(/\.mates li \{ width: (\d+)px/) - 2 * (number(/\.mate \{[^}]*padding: \d+px (\d+)px/) + number(/\.mate \{[^}]*border: (\d+)px/));
+  const letters = Math.floor(inside / (number(/\.doing \{[^}]*font-size: (\d+)px/) * 0.61));   // the letters of a monospaced font are about this wide
+  assert.ok(letters * number(/\.state, \.detail \{[^}]*line-clamp: (\d+)/) >= DETAIL_MAX, `${letters} letters on a line`);
 });

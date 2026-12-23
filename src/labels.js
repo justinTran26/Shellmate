@@ -13,7 +13,7 @@ export const VERBS = Object.freeze({
 });
 
 /** Shell commands are named for what they are for (see commandKind in rules.js). */
-const COMMAND_VERBS = Object.freeze({ run: VERBS.Bash, test: "Running the tests", git: "Using git", install: "Installing packages" });
+const COMMAND_VERBS = Object.freeze({ run: VERBS.Bash, test: "Running the tests", git: "Using git", install: "Installing packages", friday: "Pushing on a Friday" });
 
 /** Tools with no pose of their own that still deserve plain words. Anything else is "Using <its name>". */
 const OTHER_VERBS = Object.freeze({
@@ -64,25 +64,53 @@ export const helpersOut = count => (count === 1 ? "1 helper still at work" : cou
 /** For a mate who has just come, before anything has happened. */
 export const NEWCOMER = Object.freeze({ label: "Ready", detail: "Waiting for your next prompt" });
 
+/** For one you have just designed, while his egg cracks. */
+export const HATCHING = Object.freeze({ label: "Hatching", detail: "Something is moving in there" });
+
+/** For one whose birthday it is: he waits for your next prompt with a cake. `age` is in years. */
+export const birthdayNote = age => (age === 1 ? "1 year old today" : age + " years old today");
+
+export const GOODBYE = "Bye";
+/** What he says while he waves goodbye, by why he goes: you sent him home, you use him in another chat now, or this one has gone quiet. */
+export const GOODBYES = Object.freeze({ home: "Off home", away: "Off to your other chat", quiet: "Back when you write here" });
+
+/** For under what he is doing, when another chat needs you: he looks that way. `who` are the names of the mates there. */
+export const lookOver = who => (who.length === 1 ? who[0] + " needs you" : who.length + " others need you");
+
 /** In the plugin, a turn that ended a while ago: what you want to know from another chat is that it is done, not that he sleeps. */
 export const DONE = "Done";
 
 /** What a particular version of a state means, in words. Falls back to STATE_DETAILS. */
 export const VARIANT_DETAILS = Object.freeze({
-  calm: "Working out the next step", pondering: "Taking in your prompt", restless: "Thinking hard about this one",
+  calm: "Working out the next step", pondering: "Taking in your prompt", puzzling: "Piecing it together", restless: "Thinking hard about this one",
+  patient: "Settled in for a long think", done: "Finished its turn", stopped: "You stopped it",
+  nod: "You said no to that", relieved: "Made room in its context", birthday: "A year older today", goodbye: "Off home",
   aside: "A quick word on what it is doing", explain: "Explaining what it found", report: "Reporting back to you",
   wave: "Still waiting for you", impatient: "Really needs you now",
   wince: "That one failed", crushed: "The tests failed", raincloud: "Several failures in a row",
   spinning: "Still going in circles",
   fever: "Another API error",
-  cheer: "The tests passed", encore: "The tests passed again", victory: "Session finished cleanly",
+  cheer: "The tests passed", encore: "The tests passed again", committed: "Committed the changes", shipped: "Pushed the changes", victory: "Session finished cleanly",
   deep: "Fast asleep", night: "Session over",
 });
+
+/** The versions of idle that are not thinking, by what they are called instead. After the first two, the next move is the user's. */
+const NOT_THINKING = Object.freeze({ done: "Your turn", stopped: "Your turn", nod: "OK", relieved: "Phew", birthday: NEWCOMER.label, goodbye: GOODBYE });
+
+/** What was shipped, where it was more than the pose says. */
+const SHIPPED = Object.freeze({ pr: "Opened a pull request", merge: "Merged a pull request" });
+
+/** For your turn when the context is nearly full: that he finished, you can see. */
+const STUFFED = "The context is nearly full";
 
 const PREVIEW_NAMES = Object.freeze({
   egg: "Egg", idle: "Thinking", talking: "Talking", swarming: "Swarming", waiting: "Waiting", sad: "Oops",
   dizzy: "Dizzy", sick: "Sick", party: "Party", asleep: "Asleep",
 });
+
+/** Where the Preview menu puts the versions that are not what their state is called. */
+const PREVIEW_GROUPS = Object.freeze({ done: "Your turn", stopped: "Your turn", nod: "Small moments", relieved: "Small moments", goodbye: "Small moments", birthday: "Easter eggs" });
+const previewOf = state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_GROUPS[v] || PREVIEW_NAMES[state]}: ${v}`]);
 
 const PREVIEW_TOOLS = Object.freeze({ Todo: "To-do list", Mcp: "Connector" });
 
@@ -91,10 +119,10 @@ const PREVIEW_TOOLS = Object.freeze({ Todo: "To-do list", Mcp: "Connector" });
  * "state:tool:variant", with an empty tool for everything but working.
  */
 export const PREVIEWS = Object.freeze([
-  ...["egg", "idle", "talking"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
+  ...["egg", "idle", "talking"].flatMap(previewOf),
   ...Object.entries(TOOL_VARIANTS).flatMap(([tool, variants]) => variants.map(v => [`working:${tool}:${v}`, `${PREVIEW_TOOLS[tool] || tool}: ${v}`])),
   ["working:Other:busy", "Other tool: busy"],
-  ...["swarming", "waiting", "sad", "dizzy", "sick", "party", "asleep"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
+  ...["swarming", "waiting", "sad", "dizzy", "sick", "party", "asleep"].flatMap(previewOf),
 ]);
 
 /** The longest "what it is working on" text, in characters: it has one line under the pet. */
@@ -192,8 +220,11 @@ export function caption(view) {
     }
   }
   if (view.state === "swarming" && view.babies > 0) return { label: STATE_LABELS.swarming, detail: helpersOut(view.babies), full: "" };
-  // Live only: the turn is over and it has not dozed off yet.
-  if (view.state === "idle" && facts.resting) return { label: "Your turn", detail: STATE_DETAILS.asleep, full: "" };
+  if (view.state === "idle" && NOT_THINKING[variant]) return { label: NOT_THINKING[variant], detail: variant === "done" && view.stuffed ? STUFFED : VARIANT_DETAILS[variant], full: "" };
+  if (view.state === "party") {
+    const tests = facts.partyCause === "tests" && facts.crowned ? facts.passed + " test runs passed in this session" : "";
+    return { label: STATE_LABELS.party, detail: tests || (variant === "shipped" && SHIPPED[facts.partyCause]) || VARIANT_DETAILS[variant] || STATE_DETAILS.party, full: "" };
+  }
   if (view.state === "sick" && facts.sickCause === "rate_limit") {
     return { label: STATE_LABELS.sick, detail: variant === "fever" ? "Hit the rate limit again" : "Hit a rate limit, so the turn stopped", full: "" };
   }
@@ -201,7 +232,7 @@ export function caption(view) {
 }
 
 /**
- * The caption for a small screen, in two parts, since they share a line only where there is room (see .doing in
+ * The caption for a small screen, in two parts, since each has a line of its own there (see .doing in
  * styles.css). There, a pet who waits for you has a flag that says so, so what he wants is all there is to add.
  */
 export function tileCaption(view) {

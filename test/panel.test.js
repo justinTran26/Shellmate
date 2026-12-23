@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PanelPet } from "../src/panel.js";
+import { GOODBYES, birthdayNote } from "../src/labels.js";
+import { PanelPet, goodbye } from "../src/panel.js";
+import { EGG_MS } from "../src/svg.js";
 
 function setup() {
   const clock = { ms: 1_000_000 }, pet = new PanelPet({ now: () => clock.ms });
@@ -96,6 +98,66 @@ test("with no turn going on he hatches all the same, and stands ready until some
   assert.equal(after(3000).label, "Thinking");
 });
 
+test("one you have just designed cracks his egg first, and comes out by himself", () => {
+  const { pet, after } = setup();
+  pet.lay(EGG_MS);
+  const egg = pet.scene();
+  assert.deepEqual([egg.state, egg.label, egg.needsYou], ["egg", "Hatching", false]);
+  assert.equal(after(EGG_MS - 100).state, "egg");
+  const born = after(100);
+  assert.deepEqual([born.state, born.variant, born.hatching, born.label], ["idle", "still", true, "Ready"]);
+  assert.equal(after(1000).hatching, false);
+});
+
+test("what happens while the egg cracks does not break it, and he knows of it when he is out", () => {
+  const { pet, after, hear, call } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  pet.lay(EGG_MS);
+  pet.measure({ context: 100000, window: 200000 });
+  after(500);
+  hear("PreToolUse", call);
+  assert.equal(after(EGG_MS - 750).state, "egg");
+  const out = after(3000);
+  assert.deepEqual([out.state, out.variant, out.fullness], ["working", "test", 0.5]);
+
+  // The turn ended before he was out: it is your turn, and he is no newcomer.
+  const late = setup();
+  late.hear("UserPromptSubmit"); late.after(3000);
+  late.pet.lay(EGG_MS); late.after(500);
+  late.hear("Stop", {});
+  assert.deepEqual([late.after(1000).state, late.after(6000).label], ["egg", "Your turn"]);
+  // And one that began before he was out.
+  const early = setup();
+  early.pet.lay(EGG_MS); early.after(500);
+  early.hear("UserPromptSubmit");
+  assert.deepEqual([early.after(1000).state, early.after(4000).label], ["egg", "Thinking"]);
+});
+
+test("an egg never hides that the session needs you: he hatches at once", () => {
+  for (const ask of [h => { h("PreToolUse", { tool_name: "Bash", tool_input: { command: "git push" }, tool_use_id: "b" }); h("PermissionRequest", { tool_name: "Bash", tool_input: { command: "git push" }, tool_use_id: "b" }); },
+    h => h("PreToolUse", { tool_name: "AskUserQuestion", tool_input: {}, tool_use_id: "b" })]) {
+    const { pet, after, hear } = setup();
+    hear("UserPromptSubmit"); after(3000);
+    pet.lay(EGG_MS); after(500);
+    ask(hear);
+    assert.equal(after(250).needsYou, true);
+    assert.equal(after(2000).state, "waiting");
+  }
+});
+
+test("a new mate who comes while only helpers are at work swarms with them, and is done when they are", () => {
+  for (const ms of [0, EGG_MS]) {
+    const { pet, after, hear } = setup();
+    hear("UserPromptSubmit"); after(3000);
+    hear("Stop", { background_tasks: [{ id: "a", type: "subagent" }] }); after(3000);
+    pet.lay(ms);
+    if (!ms) pet.hatch();
+    assert.equal(after(ms + 2000).state, "swarming");
+    hear("SubagentStop", { agent_id: "a" });
+    assert.deepEqual([after(3000).label, after(600000).label], ["Your turn", "Done"]);
+  }
+});
+
 test("somebody who is already out does not hatch twice", () => {
   const { pet, after, hear } = setup();
   hear("UserPromptSubmit"); after(3000);
@@ -132,4 +194,62 @@ test("a scene says what to draw and never what you wrote", () => {
   hear("UserPromptSubmit", { prompt: "my secret plan" });
   hear("Stop", { last_assistant_message: "the secret answer" });
   assert.doesNotMatch(JSON.stringify(after(3000)), /secret/);
+});
+
+test("with nothing to do he looks over to the one who needs you, and at work he does not", () => {
+  const { pet, after, hear, call } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  pet.callers = ["Zed"];
+  hear("PreToolUse", call);
+  assert.equal(after(3000).glance, false);
+  hear("PostToolUse", { ...call, tool_response: { stdout: "ok", stderr: "" } });
+  hear("Stop", {});
+  const free = after(8000);
+  assert.deepEqual([free.label, free.detail, free.glance, free.needsYou], ["Your turn", "Zed needs you", true, false]);
+  pet.callers = ["Zed", "Bo"];
+  assert.equal(pet.scene().detail, "2 others need you");
+  pet.callers = [];
+  assert.equal(after(900000).state, "asleep");
+  pet.callers = ["Zed"];
+  const woken = pet.scene();
+  assert.deepEqual([woken.state, woken.variant, woken.settled, woken.glance], ["idle", "done", true, true], "it wakes him");
+});
+
+test("he is stuffed from three quarters of the room there is, and relieved when it is made", () => {
+  const { pet, after, hear } = setup(), stuffedAt = usage => { pet.measure(usage); return pet.scene().stuffed; };
+  hear("UserPromptSubmit"); after(3000);
+  assert.equal(pet.scene().stuffed, false, "nothing is known yet");
+  assert.deepEqual([149000, 150000].map(context => stuffedAt({ context, window: 200000 })), [false, true]);
+  assert.equal(stuffedAt({ context: 90000, window: 200000 }), false);
+  assert.equal(stuffedAt({ window: 200000, room: 120000 }), true, "room is made at 120,000 here");
+  assert.equal(stuffedAt({ context: 90000, window: 1000000 }), false, "another model: how much room it has is not known yet");
+  pet.measure({ context: 90000, window: 200000, room: 120000 });
+  hear("PostCompact", { trigger: "auto" });
+  pet.measure({ context: 20000, window: 200000 });
+  const relieved = after(2000);
+  assert.deepEqual([relieved.stuffed, relieved.variant, relieved.label], [false, "relieved", "Phew"]);
+});
+
+test("on his birthday he stands ready with a cake, and gets to work like any other day", () => {
+  const noon = (year, day) => new Date(year, 6, day, 12).getTime(), clock = { ms: noon(2028, 8) }, pet = new PanelPet({ now: () => clock.ms });
+  pet.id = noon(2026, 8).toString(36) + "abc";
+  pet.hatch();
+  clock.ms += 3000;
+  const scene = pet.scene();
+  assert.deepEqual([scene.variant, scene.label, scene.detail], ["birthday", "Ready", birthdayNote(2)]);
+  pet.hear({ hook_event_name: "UserPromptSubmit" });
+  clock.ms += 3000;
+  assert.equal(pet.scene().label, "Thinking");
+  const other = new PanelPet({ now: () => noon(2028, 9) });
+  other.id = pet.id; other.hatch();
+  assert.equal(other.scene().variant, "still");
+});
+
+test("how he says goodbye is a scene like any other", () => {
+  const { after } = setup(), usual = Object.keys(after(100)).sort();
+  for (const why of Object.keys(GOODBYES)) {
+    const scene = goodbye(why);
+    assert.deepEqual(Object.keys(scene).sort(), usual);
+    assert.deepEqual([scene.state, scene.detail, scene.needsYou], ["idle", GOODBYES[why], false]);
+  }
 });

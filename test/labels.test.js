@@ -68,6 +68,14 @@ test("caption: a command is named for what the whole of it does, and a previewed
   }
 });
 
+test("your turn is called that, in the Preview menu too, and is not thinking", () => {
+  const names = Object.fromEntries(PREVIEWS);
+  assert.deepEqual([names["idle::done"], names["idle::stopped"], names["idle::calm"]], ["Your turn: done", "Your turn: stopped", "Thinking: calm"]);
+  assert.deepEqual(caption({ state: "idle", act: { variant: "done" } }), { label: "Your turn", detail: "Finished its turn", full: "" });
+  assert.equal(caption({ state: "idle", act: { variant: "stopped" } }).detail, "You stopped it");
+  assert.equal(caption({ state: "idle", act: { variant: "patient" } }).label, "Thinking");
+});
+
 test("caption: calls running at once are counted, and a permission request says what it is for", () => {
   assert.equal(caption({ state: "working", tool: "Read", target: "a.js", others: 2 }).detail, "a.js (+2 more at once)");
   assert.equal(caption({ state: "working", tool: "TodoWrite", target: "", others: 1 }).detail, "+1 more at once");

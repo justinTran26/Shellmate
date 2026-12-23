@@ -1,11 +1,14 @@
 # How Shellmate works
 
-Every animation stands for something that happened in the session, and nothing
-is random. This page says what each pose means, what decides which version of it
-you see, and how the code is laid out.
+Every animation stands for something that happened in the session, or for
+another plain fact such as the date, and nothing is random. This page says what
+each pose means, what decides which version of it you see, and how the code is
+laid out.
 
 - [What each pose means](#what-each-pose-means)
 - [Versions of each state](#versions-of-each-state)
+- [Small moments](#small-moments)
+- [Easter eggs](#easter-eggs)
 - [How it is put together](#how-it-is-put-together)
 
 ## What each pose means
@@ -26,14 +29,17 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 | Oops | A tool call failed |
 | Dizzy | The very same call repeated (`LOOP_REPEATS` times within the last `LOOP_WINDOW` calls, in `src/rules.js`) and getting the same answer each time, with no edit in between. Fixing and re-running is not a loop; neither is reading different parts of one file. |
 | Feeling sick | An API error ended the turn |
-| Party | A test run passed (judged by what it printed as well as its exit status), or the session ended cleanly |
+| Party | A test run passed, or something was committed, pushed, opened as a pull request or merged (judged by what it printed as well as its exit status), or the session ended cleanly |
 | Asleep | The turn ended, so the next move is yours |
 
 When two apply at once, the order in `STATES` in `src/pet.js` decides which one
 shows.
 
 Three bars go with the pet. **Fullness** is the share of the context window
-in use. **Mood** drops with each
+in use. From three quarters (`STUFFED_FROM` in `src/rules.js`) he is round and
+stuffed, whatever he is doing; in the plugin that is three quarters of what fits
+before Claude Code makes room by itself, which can be well before the window is
+full. **Mood** drops with each
 failed call and recovers with each success, faster when tests pass (`MOOD_DROP`,
 `MOOD_LIFT`, `MOOD_CHEER` in `src/pet.js`); when it is low the pet stops smiling. **Energy** drains as
 the session spends tokens (new input and output, not re-read cache), and the
@@ -49,22 +55,52 @@ below are there).
 
 | State | Versions | Chosen by |
 |---|---|---|
-| Thinking | pondering, calm, restless | Nothing done yet this turn; in the middle of one; a pause that really was long (`LONG_THINK_MS`) |
+| Thinking | pondering, calm, puzzling, restless, patient | Nothing done yet this turn; in the middle of one; and then how long the pause really is (`PUZZLE_MS`, `LONG_THINK_MS`, `SETTLE_IN_MS`). What he puzzles over, and what is on his mug, is different for each guy |
+| Your turn | done, stopped | Live only, for a while after a turn: he finished it; you stopped it |
 | Swarming | buzz, hive | One or two helpers still at work; three or more (`SWARM_HIVE`) |
 | Talking | aside, explain, report | A short remark mid-turn; a long one (`LONG_REPLY_TOKENS`); the last word of a turn, reporting back to you |
 | Reading | code, docs, data | The file's extension |
-| Running a command | run, test, git, install | The command |
+| Running a command | run, test, git, install, friday | The command; for the last one, see [Easter eggs](#easter-eggs) |
 | Searching | magnifier, folders | Looking inside files (Grep); looking for files (Glob) |
 | Web | globe, download | A search; fetching a page |
 | Waiting for you | notice, wave, impatient | How long you have kept him waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`) |
 | Oops | wince, crushed, raincloud | One failure; failing tests; several failures in a row (`RAINCLOUD_STREAK`) |
 | Dizzy | woozy, spinning | The first loop; a repeat loop, or one that goes on (`SPINNING_AFTER_MS`) |
 | Feeling sick | thermometer, fever | The first API error; any after that |
-| Party | cheer, encore, victory | The first test pass; later passes; a clean end to the session |
+| Party | cheer, encore, committed, shipped, victory | The first test pass; later passes; a commit; a push, or a pull request opened or merged (`shipKind` in `src/rules.js`); a clean end to the session |
 | Asleep | nap, deep, night | Just dozed off; still asleep later (`DEEP_SLEEP_AFTER_MS`); the session is over |
 
 Poses that last also move on as they run: a long read turns the page, and a
 test run ticks off its checks.
+
+### Small moments
+
+| Moment | What he does |
+|---|---|
+| You say no to a request | He nods: OK |
+| The context was compacted | He lets out a sigh, and is his old size again |
+| A mate in another chat needs you, and yours has nothing to do | He looks over to them, and says who it is. It wakes him |
+| He leaves: you sent him home, you use him in another chat, or this one has been quiet for long | He waves with his suitcase first. The other chats lose him at once, and when you turn Shellmate off he goes without a word |
+| You point at him (the plugin) | He looks up from his work and waves, or only looks up if he has his hands full. A mate in another chat does not: he is a button that takes you there, and lights up |
+
+### Easter eggs
+
+These follow from facts too: the same ones always give the same picture. No
+streaks, no levels and nothing to look after.
+
+| What | When |
+|---|---|
+| A cake | On his birthday, the day of the year you designed him, he waits for you with it in a new chat |
+| A crown | From every tenth passing test run in a session (`CROWN_EVERY`) until you write again |
+| A nightcap | When he falls asleep between ten at night and six in the morning |
+| A festive hat | In December, if he has no hat of his own |
+| A drop of sweat | While pushing on a Friday afternoon |
+| A brick wall | While something is being installed, if he has the hard hat |
+| A rabbit | When the tests pass, if he has the top hat, and one more the next time |
+
+What the date and the hour mean is in `src/calendar.js`, in your own time zone.
+A replay leaves them out, since they would be today's and not the session's. The
+Preview menu on the page shows most of these at any time.
 
 ## How it is put together
 
@@ -76,9 +112,10 @@ index.html, styles.css   the page
 src/
   events.js      the one event format every source is converted to, and replay timing
   parser.js      Claude Code transcript -> events (the only file that knows the raw format)
-  rules.js       test-command patterns, tool families, loop detection
+  rules.js       test-command patterns, what counts as shipping, tool families, loop detection
   pet.js         the state machine and the stats
-  direct.js      picks which version of an animation plays, from session facts
+  calendar.js    what the date and the hour say: Friday afternoon, night, December, a birthday
+  direct.js      picks which version of an animation plays, and what he wears, from facts
   player.js      replay clock: play, pause, speed, scrub
   live.js        Claude Code hook posts -> events (the only file that knows a hook payload)
   liveplayer.js  live clock: real time, no pause, no scrub
@@ -88,7 +125,7 @@ src/
   labels.js      all user-facing wording
   appearance.js  the builder's options: validate, randomise, save
   guys.js        the four guys, drawn in any pose
-  wardrobe.js    their colours, eyes and hats
+  wardrobe.js    their colours, eyes and hats, and the costumes that are not in the builder
   scenes.js      what he does in each state: a pose and one prop
   props.js       the props: bulb, book, terminal and so on
   pen.js         the drawing kit all of that is made with
@@ -104,7 +141,7 @@ src/
 hooks/           the plugin: register.tsx connects Claude Code to the engine in src/, and
                  *.test.tsx, with testkit.ts, are its tests
 types/           what the plugin keeps while a session runs
-.claude-plugin/  the plugin's name, and the listing it is installed from
+.claude-plugin/  the plugin's name, its icon, made by scripts/shots.js, and the listing it is installed from
 scripts/
   serve.js       the local server behind npm start, standard library only
   live.js        live mode's part of that server: takes hook posts, streams events, holds a question for an answer

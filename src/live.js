@@ -20,7 +20,7 @@
  * the agent wrote becomes a length.
  */
 import { TARGET_KEYS, callKey, resultKey, targetOf } from "./events.js";
-import { ASK_TOOLS, commandKind, testsFailed } from "./rules.js";
+import { ASK_TOOLS, commandFacts, shipKind, testsFailed, wasShipped } from "./rules.js";
 
 /**
  * The hook events live mode listens to. SessionStart is not among them: it
@@ -176,11 +176,13 @@ export class HookMapper {
     const input = payload.tool_input;
     const call = { id: ++this.seq, tool, target: targetOf(input), key: callKey(input), agentId, asked: false, waiting: false };
     // A shell command is judged whole here: the target keeps only its first 200 characters.
-    if (tool === "Bash" && input && typeof input.command === "string") call.kind = commandKind(input.command);
+    if (tool === "Bash" && input && typeof input.command === "string") Object.assign(call, commandFacts(input));
+    else call.ships = shipKind(tool);
     this.calls.set(useId, call);
     if (!agentId) this.busy = true;   // a helper at work in the background does not make it this session's turn
     const start = { type: "tool_start", tool, target: call.target, key: call.key, id: call.id, agentId };
     if (call.kind) start.kind = call.kind;
+    if (call.ships) start.ships = call.ships;
     return { events: [...(agentId ? this.#moveOn(agentId) : []), start], ...(ASK_TOOLS.includes(tool) && { waitId: call.id }) };
   }
 
@@ -213,6 +215,7 @@ export class HookMapper {
     end.ok = worked && !(call.kind === "test" && testsFailed(text));
     if (!worked && payload.is_interrupt === true) end.cancelled = true;   // cut short, which is not a failure
     if (call.kind) end.kind = call.kind;
+    if (end.ok && call.ships && wasShipped(text)) end.ships = call.ships;
     return [...(call.agentId ? this.#moveOn(call.agentId) : []), end];
   }
 

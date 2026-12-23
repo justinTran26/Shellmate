@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Draws the pet to a PNG without a browser: the README picture, and contact
- * sheets for checking poses by eye. Standard library only. The renderer needs
+ * Draws the pet to a PNG without a browser: the README picture, the plugin's
+ * icon, and contact sheets for checking poses by eye. Standard library only. The renderer needs
  * nothing but fillRect, so a plain pixel buffer stands in for the canvas.
  *
  *   npm run shots -- --help        every option, with examples
  *   npm run shots -- --all         every pose in the Preview menu -> shots.png
  *   npm run shots                  the README picture -> docs/lineup.png
+ *   npm run shots -- --icon        the plugin's icon -> .claude-plugin/icon.png
  *
  * Exit codes: 0 done, 1 something went wrong while drawing or saving,
  * 2 the command line was not understood (nothing is drawn or written).
@@ -17,7 +18,8 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { DEFAULT_APPEARANCE, PARTS, normalizeAppearance } from "../src/appearance.js";
 import { PREVIEWS } from "../src/labels.js";
-import { SCREEN, createRenderer } from "../src/render.js";
+import { ICON, SCREEN, createRenderer, drawIcon } from "../src/render.js";
+import { COLORS } from "../src/wardrobe.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -103,6 +105,16 @@ const LINEUP = [
   ["talking::report", { guy: "dino", color: "violet", hat: "tophat" }],
 ];
 const LINEUP_FILE = "docs/lineup.png";
+
+/** The plugin's icon: 1008 pixels square, where the plugin directory takes 512 to 2048. */
+export function renderIcon({ scale = 28 } = {}) {
+  const { W, H } = ICON, big = pixelCanvas(W * scale, H * scale);
+  // Every rectangle goes straight to its size: there is nothing to smooth.
+  drawIcon({ set fillStyle(colour) { big.ctx.fillStyle = colour; }, fillRect(x, y, w, h) { big.ctx.fillRect(x * scale, y * scale, w * scale, h * scale); } },
+    normalizeAppearance({ guy: "dino", color: "sky", eyes: "blocks", hat: "none" }), COLORS.gold);
+  return big;
+}
+const ICON_FILE = ".claude-plugin/icon.png";
 const SHEET_FILE = "shots.png";
 /** Bigger than this and the picture is almost certainly a typo, not a wish. */
 const MAX_PIXELS = 40_000_000;
@@ -124,11 +136,11 @@ const NUMBERS = Object.freeze({
   energy: [0, 1, false, "share of the token budget left"],
 });
 const TEXTS = ["out", "look"];
-const FLAGS = ["all", "list", "raw", "help"];
+const FLAGS = ["all", "icon", "list", "raw", "help"];
 
 const DEFAULTS = Object.freeze({
   scale: 4, cols: 0, frames: 1, step: 150, now: 2300, since: 3000, mood: 1, energy: 1,
-  out: "", look: {}, all: false, list: false, raw: false, help: false, poses: [],
+  out: "", look: {}, all: false, icon: false, list: false, raw: false, help: false, poses: [],
 });
 
 export const HELP = `Draw the pet to a PNG, with no browser.
@@ -139,6 +151,7 @@ Usage
 
 What gets drawn
   (nothing named)      the README picture: six pets, written to ${LINEUP_FILE}
+  --icon               the plugin's icon, written to ${ICON_FILE}
   --all                every pose in the page's Preview menu
   pose ...             just those. A pose is state:tool:variant, as --list shows them.
                        Part of a pose draws everything under it:
@@ -284,6 +297,8 @@ export function parseArgs(argv, previews = PREVIEWS) {
   if (opt.list) return opt;
 
   if (opt.out && !/\.png$/i.test(opt.out)) throw new UsageError(`--out must name a .png file, got "${opt.out}".`);
+  if (opt.icon && (opt.all || opt.raw || typed.length || named.some(name => name !== "out"))) throw new UsageError("--icon is always the same picture. The only option that goes with it is --out.");
+  if (opt.icon) return opt;
   if (opt.all && typed.length) throw new UsageError("Give either --all or pose names, not both.");
   for (const pose of typed) {
     if (opt.raw) { opt.poses.push(pose); continue; }
@@ -301,6 +316,7 @@ export function parseArgs(argv, previews = PREVIEWS) {
 
 /** Settings -> what to draw and how to lay it out, without drawing anything yet. */
 function plan(opt) {
+  if (opt.icon) return { out: opt.out ? resolve(opt.out) : resolve(ROOT, ICON_FILE) };
   const lineup = opt.poses.length === 0;
   const jobs = lineup ? LINEUP : opt.poses.map(pose => [pose, opt.look]);
   const cols = opt.cols || (opt.frames > 1 ? opt.frames : lineup ? 3 : Math.min(6, jobs.length));
@@ -337,6 +353,14 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
 
   const { lineup, jobs, cols, out } = todo;
   try {
+    const shown = relative(process.cwd(), out), where = shown && !shown.startsWith("..") ? shown : out;
+    mkdirSync(dirname(out), { recursive: true });
+    if (opt.icon) {
+      const icon = renderIcon();
+      writeFileSync(out, encodePng(icon.data, icon.width, icon.height));
+      log(`Wrote ${where}  (${icon.width} x ${icon.height})  the plugin's icon`);
+      return 0;
+    }
     const cells = [];
     for (const [pose, look] of jobs) {
       for (let f = 0; f < opt.frames; f++) {
@@ -344,10 +368,8 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
       }
     }
     const sheet = contactSheet(cells, { cols, scale: opt.scale });
-    mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, encodePng(sheet.data, sheet.width, sheet.height));
-    const shown = relative(process.cwd(), out);
-    log(`Wrote ${shown && !shown.startsWith("..") ? shown : out}  (${sheet.width} x ${sheet.height}, ${cols} per row)${lineup ? "  the README picture" : ""}`);
+    log(`Wrote ${where}  (${sheet.width} x ${sheet.height}, ${cols} per row)${lineup ? "  the README picture" : ""}`);
     if (!lineup) jobs.forEach(([pose], k) => log(opt.frames > 1 ? `  row ${k + 1}: ${pose}` : `  ${Math.floor(k / cols) + 1},${(k % cols) + 1}: ${pose}`));
     return 0;
   } catch (err) {

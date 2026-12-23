@@ -2,13 +2,24 @@
 
 /* ---- how long the pet's reactions last ---- */
 
-/** A party (tests passed, or a clean session end) and an oops (a failed call) last this long, in ms. */
+/** A party (tests passed, work shipped, or a clean session end) and an oops (a failed call) last this long, in ms. */
 export const PARTY_MS = 4000;
 export const SAD_MS = 3000;
+/** He nods for this long when you say no, long enough to be seen after whatever he was doing; */
+export const NOD_MS = 2500;
+/** and is relieved for this long when the context was compacted. */
+export const RELIEF_MS = 3200;
 /** Talking lasts 1.2 to 4 seconds, by how much was said. */
 export const TALK_MIN_MS = 1200;      // a few words
 export const TALK_MAX_MS = 4000;      // a long reply; it does not hold the floor for longer than this
 export const TALK_MS_PER_TOKEN = 3;
+
+/* ---- how full he is, and how proud ---- */
+
+/** With this much of the context window in use he is stuffed. Claude Code makes room by itself at about 0.84, so much later than this would never be seen. */
+export const STUFFED_FROM = 0.75;
+/** Every this many passing test runs in one session earn him a crown. */
+export const CROWN_EVERY = 10;
 
 /** How long the pet talks for something `size` tokens long. */
 export function talkMs(size) {
@@ -147,6 +158,41 @@ export function commandKind(command) {
   if (steps.some(step => GIT_STEP.test(step))) return "git";
   if (steps.some(step => INSTALL_STEP.test(step))) return "install";
   return "run";
+}
+
+/* ---- shipping ---- */
+
+/** Where git's own options may stand: "git -C app --no-pager commit". */
+const GIT = "^git(?:\\s+(?:-[Cc]\\s+\\S+|-\\S+))*\\s+";
+/** The ways to ship something, the biggest first: what a step of a command has to look like, and what makes it only a rehearsal. */
+const SHIPPING = [
+  ["merge", /^gh\s+pr\s+merge\b/, /\s--(?:auto|disable-auto|help)\b/],
+  ["pr", /^gh\s+pr\s+create\b/, /\s--(?:dry-run|help)\b/],
+  ["push", new RegExp(GIT + "push(?:\\s|$)"), /\s(?:-[nd]|--dry-run|--delete|--help)(?:\s|$)/],
+  ["commit", new RegExp(GIT + "commit(?:\\s|$)"), /\s(?:--dry-run|--help)(?:\s|$)/],
+];
+/** The same through a connector: the end of the tool's name. */
+const SHIPPING_TOOLS = [["merge", /merge_pull_request$/], ["pr", /create_pull_request$/], ["push", /push_files$/]];
+
+/** What a call ships if it works: "commit", "push", "pr" (opens a pull request), "merge" (merges one), or "" for nothing. */
+export function shipKind(tool, command) {
+  if (toolFamily(tool) === "Mcp") return SHIPPING_TOOLS.find(([, re]) => re.test(tool))?.[0] ?? "";
+  if (tool !== "Bash") return "";
+  const steps = commandSteps(command);
+  return SHIPPING.find(([, re, not]) => steps.some(step => re.test(step) && !not.test(step)))?.[0] ?? "";
+}
+
+/** What git and gh print when nothing was shipped after all. The exit status alone does not say, for the same reasons as with tests. */
+const NOT_SHIPPED = /^Everything up-to-date|\bnothing (?:added )?to commit\b|\bno changes added to commit\b|^\s*! \[(?:remote )?rejected\]|^(?:error|fatal): /m;
+export const wasShipped = output => !NOT_SHIPPED.test(String(output || "").slice(-20000));
+
+/**
+ * What a shell call is for, from its whole input: { kind, ships } (see commandKind and shipKind). One started in the
+ * background comes back at once, before it has done anything, so it is not known to have passed or shipped.
+ */
+export function commandFacts(input) {
+  const kind = commandKind(input.command), isLater = input.run_in_background === true;
+  return { kind: isLater && kind === "test" ? "run" : kind, ships: isLater ? "" : shipKind("Bash", input.command) };
 }
 
 /* ---- files ---- */

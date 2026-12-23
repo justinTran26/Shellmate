@@ -29,6 +29,14 @@ describe('the mates', () => {
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await ui.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()
     expect(await ui.find({ key: 'go:b' })).toBeUndefined()   // there is no such chat
+    // His picture is part of the button, which takes no other than a plain one; that one still moves.
+    const inside = async (key: string) => JSON.stringify((await ui.find({ key }))?.children ?? '')
+    expect(await inside('go:a')).toMatch(/"type":"Svg"/)
+    expect(await inside('go:a')).toMatch(/<animate /)
+    expect(await inside('go:a')).not.toMatch(/"isInteractive":true/)
+    const [mine, ...others] = (await ui.findAll({ type: 'Svg' })).map(svg => [svg.props['alt'], Boolean(svg.props['isInteractive'])])
+    expect(mine![1]).toBe(true)   // yours looks up when you point at him, and so does one there is no way to
+    expect(others.sort()).toEqual([['Fig', true], ['Zed', false]])
     await ui.press({ key: 'go:a' })
     expect(seen.ran).toEqual([['open', 'claude://code/continue?session=' + THERE]])
     expect(kept['out:me']).toMatchObject({ link: HERE })
@@ -142,8 +150,11 @@ describe('the mates', () => {
     await clock.advance(REST_MS - 1000)
     expect(await ui.find({ key: 'menu' })).toBeDefined()
     await clock.advance(1500)
-    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()
     expect(kept['out:me']).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^Back when you write here$/ })).toBeDefined()
+    await clock.advance(2500)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
 
     kept['out:a'] = { ...card('Zed'), at: clock.now() }   // another chat is at work: that is still worth seeing
     await clock.advance(1000)
@@ -363,9 +374,61 @@ describe('the mates', () => {
     await ui.press({ key: 'keep' })
     await ui.press({ key: 'menu' })
     await ui.press({ key: 'hide' })
+    expect(kept['out:me']).toBeUndefined()   // the other chats need not see him go
+    await clock.advance(2500)
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
-    expect(kept['out:me']).toBeUndefined()
     await ui.unmount()
+  })
+
+  test('yours waves goodbye when he is sent home, unless Shellmate is turned off or he is asked back', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), isWaving = async () => Boolean(await ui.find({ type: 'Text', text: /^Off home$/ }))
+    const say = (args: string) => $.command.run({ command: 'shellmate', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as never)
+    await say('hide')
+    expect(await isWaving()).toBe(true)
+    expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)   // there is nothing more to do with him
+    await clock.advance(2500)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+
+    await say('')
+    await say('hide')
+    await say('')   // no, come back
+    expect(await isWaving()).toBe(false)
+    await clock.advance(2500)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+
+    await say('hide')
+    await say('off')
+    await clock.advance(300)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('yours looks over to one in another chat who needs you, until he does not', async ($, on) => {
+    const zed = (doing: object) => ({ ...card('Zed', {}, doing), at: clock.now() }), { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), isLooking = async () => Boolean(await ui.find({ type: 'Text', text: /^Zed needs you$/ }))
+    kept['out:a'] = zed({})
+    await clock.advance(1500)
+    expect(await isLooking()).toBe(false)
+    kept['out:a'] = zed({ state: 'waiting', tool: '', variant: 'notice', needsYou: true })
+    await clock.advance(1500)
+    expect(await isLooking()).toBe(true)
+    expect(kept['out:me']).toMatchObject({ scene: { needsYou: false } })   // it is not he who needs you
+    kept['out:a'] = zed({})
+    await clock.advance(1500)
+    expect(await isLooking()).toBe(false)
+    await ui.unmount()
+  })
+
+  test('yours is stuffed when there is hardly any room left, which can be well before the window is full', async ($, on) => {
+    const breakdown = { rawMaxTokens: 120000 }, { clock, kept } = engine(on, { store: { ...WELCOME }, context: { breakdown } })
+    await $.session.start(START)
+    await clock.advance(1500)
+    expect(kept['out:me']).toMatchObject({ scene: { stuffed: true } })   // 100,000 of 200,000 is half, but he has room for 120,000
   })
 
   test('every screen can be drawn on every surface', async ($, on) => {

@@ -48,7 +48,7 @@ export function createDashboard(list, onOpen) {
       setText(tile.state, text.state);
       setText(tile.detail, text.detail);
       if (tile.project.title !== project) tile.project.title = project;   // on the name it explains, not on the button, which would read it out twice
-      tile.renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, ...view.stats }, clock, look);
+      tile.renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, stuffed: view.stuffed, wear: view.wear, ...view.stats }, clock, look);
     },
     /** Take away the screens of everyone not in `ids`. */
     keep(ids) {

@@ -1,10 +1,11 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
+import { EGG_MS } from '../src/svg.js'
 import { BAND, BO, START, engine } from './testkit'
 
 describe('the first time', () => {
-  test('you are asked, you design him, and he hatches: no pane, no dialog', async ($, on) => {
+  test('you are asked, you design him, and he hatches: no pane, no dialog', { timeoutMs: 15000 }, async ($, on) => {
     const { seen, clock, kept } = engine(on)
     await $.session.start(START)
     await clock.settle()
@@ -22,7 +23,10 @@ describe('the first time', () => {
 
     expect(await ui.find({ type: 'Text', text: /Mochi/ })).toBeDefined()
     expect(kept['mates']).toMatchObject([{ look: { name: 'Mochi', guy: 'cat', hat: 'cowboy' } }])
-    expect(kept['out:me']).toMatchObject({ project: 'shop', scene: { state: 'idle' } })   // hatched, not an egg
+    expect(kept['out:me']).toMatchObject({ project: 'shop', scene: { state: 'egg' } })   // the other chats see the egg too
+    for (const out = Date.now() + EGG_MS; Date.now() < out;) await clock.settle()   // the pet himself goes by the real time, not by the test's clock
+    await clock.advance(1000)
+    expect(kept['out:me']).toMatchObject({ scene: { state: 'idle', variant: 'still' } })   // and out he comes, with nobody touching anything
     expect(seen).toMatchObject({ panes: 0, asked: 0 })
     await ui.unmount()
   })

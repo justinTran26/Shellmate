@@ -21,10 +21,13 @@ test("a picture is plain shapes: no script, no link, nothing from elsewhere", ()
   }
 });
 
+/** One of the drawings in it: what he does by himself ("n"), or while the pointer is on him ("h"). */
+const drawing = (svg, which) => svg.split(/(?=<g class="[nh]")/).find(part => part.startsWith(`<g class="${which}"`)) ?? "";
+
 /** What the SVG shows in frame `i` of `count`, read back from its markup: a list of colours. */
 function readFrame(svg, i, count) {
   const { W, H } = SCREEN, pixels = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
-  const inner = svg.slice(svg.indexOf("<g transform"));
+  const inner = drawing(svg, "n");
   const draw = shapes => {
     for (const [, colour, d] of shapes.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
       for (const [, x, y, n] of d.matchAll(/M(\d+) (\d+)h(\d+)/g)) pixels.fill(colour, y * W + +x, y * W + +x + +n);
@@ -60,7 +63,7 @@ test("a loop goes round; an ending plays once and holds", () => {
   assert.match(loop, /repeatCount="indefinite"/);
   const once = animatedSvg({ ...base, state: "talking", variant: "report" }, DEFAULT_APPEARANCE);
   assert.match(once, /fill="freeze"/);
-  assert.doesNotMatch(once, /indefinite/);
+  assert.doesNotMatch(drawing(once, "n"), /indefinite/);
 });
 
 test("the same scene is always the same picture", () => {
@@ -79,4 +82,30 @@ test("the designer's pictures are what the renderer draws, for every choice ther
       assert.equal(got.findIndex((colour, at) => colour !== want[at]), -1, `${key} ${id}: first pixel that differs`);
     }
   }
+});
+
+test("under the pointer he looks up and waves, and is drawn once either way", () => {
+  const scene = { ...base, state: "working", tool: "Read", variant: "code" }, svg = animatedSvg(scene, DEFAULT_APPEARANCE), hello = drawing(svg, "h");
+  assert.match(svg, /svg:hover \.n\{display:none\}svg:hover \.h\{display:inline\}/);
+  assert.match(svg, /\.h,svg:hover \.n\{display:none\}/, "and only then");
+  const frame = greet => {
+    const { W, H } = SCREEN, pixels = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
+    for (const shapes of greet ? [hello] : [hello.replace(/<g opacity.*?<\/g>/, "")]) for (const [, colour, d] of shapes.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
+      for (const [, x, y, n] of d.matchAll(/M(\d+) (\d+)h(\d+)/g)) pixels.fill(colour, y * W + +x, y * W + +x + +n);
+    return pixels;
+  };
+  assert.notDeepEqual(frame(1), frame(0), "his hand goes up and down");
+  // Which moment of his work that is does not matter: it is one of them, with his hand down and with it up.
+  const moments = Array.from({ length: 200 }, (_, i) => i * 40);
+  for (const greet of [0, 1]) assert.ok(moments.some(t => String(render({ ...scene, hatch: Infinity, greet }, DEFAULT_APPEARANCE, t)) === String(frame(greet))), `greet ${greet}`);
+});
+
+test("an egg does not wave, nor does he while he comes out of it", () => {
+  for (const scene of [{ ...base, state: "egg", variant: "" }, { ...base, state: "idle", variant: "calm", hatching: true }]) assert.doesNotMatch(animatedSvg(scene, DEFAULT_APPEARANCE), /hover/);
+});
+
+test("what he wears, how full he is and where he looks are in the picture", () => {
+  const scene = { ...base, state: "idle", variant: "done", settled: true }, plain = animatedSvg(scene, DEFAULT_APPEARANCE);
+  for (const extra of [{ stuffed: true }, { wear: "crown" }, { wear: "festive" }, { glance: true }]) assert.notEqual(animatedSvg({ ...scene, ...extra }, DEFAULT_APPEARANCE), plain, JSON.stringify(extra));
+  assert.equal(animatedSvg({ ...scene, stuffed: false, wear: "", glance: false }, DEFAULT_APPEARANCE), plain);
 });

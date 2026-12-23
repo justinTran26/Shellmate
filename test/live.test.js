@@ -82,6 +82,20 @@ test("a shell command is judged whole, and a test run by what it printed", () =>
   assert.equal(pet.stateAt(pet.lastEventAt + 1), "party");
 });
 
+test("a call that ships something says so at its end only if it did", () => {
+  const ran = (command, stdout, more = {}) => mapAll(new HookMapper(), [pre("t1", "Bash", { command, ...more }), done("t1", "Bash", { command, ...more }, { stdout, stderr: "" })]).map(e => e.ships ?? "");
+  assert.deepEqual(ran("git commit -am 'Fix the till'", "[main 1a2b3c4] Fix the till"), ["commit", "commit"]);
+  assert.deepEqual(ran("git push", "To example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main"), ["push", "push"]);
+  assert.deepEqual(ran("git push", "Everything up-to-date"), ["push", ""]);
+  assert.deepEqual(ran("git commit -m x; true", "nothing to commit, working tree clean"), ["commit", ""]);
+  assert.deepEqual(ran("ls", "a.js"), ["", ""]);
+  assert.deepEqual(ran("git push", "", { run_in_background: true }), ["", ""], "it has only just begun");
+  const tests = mapAll(new HookMapper(), [pre("t1", "Bash", { command: "npm test", run_in_background: true }), done("t1", "Bash", { command: "npm test", run_in_background: true }, { stdout: "", stderr: "" })]);
+  assert.equal(petAfter([{ type: "prompt" }, ...tests]).passed, 0, "nor have tests passed that have only just begun");
+  const [opened, closed] = mapAll(new HookMapper(), [pre("t1", "mcp__github__create_pull_request", {}), done("t1", "mcp__github__create_pull_request", {}, "Opened")]);
+  assert.deepEqual([opened.ships, closed.ships], ["pr", "pr"], "through a connector too");
+});
+
 test("a failed call is an oops; one that was cut short is not", () => {
   const mapper = new HookMapper();
   const failure = extra => post("PostToolUseFailure", { tool_name: "Bash", tool_input: { command: "make build" }, error: "Exit code 2\nno rule to make target", ...extra });

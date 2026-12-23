@@ -10,7 +10,7 @@ import { GUYS } from "./guys.js";
 import { CREAM, Pen, WHITE, mix, near } from "./pen.js";
 import { toolFamily } from "./rules.js";
 import { helper, sceneFor } from "./scenes.js";
-import { COLORS, HATS, isBareheaded } from "./wardrobe.js";
+import { COLORS, drawHat, hatOn, isBareheaded } from "./wardrobe.js";
 
 /** The screen, in the guy's own pixels. LEFT and TOP are where his (0, 0) is. */
 export const SCREEN = Object.freeze({ W: 78, H: 52, LEFT: 12, TOP: 12 });
@@ -18,6 +18,8 @@ export const SCREEN = Object.freeze({ W: 78, H: 52, LEFT: 12, TOP: 12 });
 export const PORTRAIT = Object.freeze({ W: 48, H: 48, LEFT: 4, TOP: 11 });
 /** The size of a picture of just his face (see drawFace). */
 export const FACE = Object.freeze({ W: 30, H: 30 });
+/** The size of the plugin's icon (see drawIcon). */
+export const ICON = Object.freeze({ W: 36, H: 36 });
 
 const FRAME_MS = 80;        // pictures change this often: crisp steps, like the pixels
 const FLOOR = 32;           // the row just under his feet
@@ -27,6 +29,12 @@ const GLUM_BELOW = 0.5;     // mood under this and he stops smiling
 const NIGHT = "#1f1d3a";
 const SICKLY = "#a3b76a";
 const HELPER_X = -7;        // where a helper waits while he does something else
+const GLANCE_S = 2;         // how long he looks at whoever needs you, and then at you
+
+/** Whatever he was doing, he looks up at you and waves. With his hands on something he only looks up. `raised`: his hand is at the top of the wave. */
+const greeting = ({ pose, over }, raised) => ({ ...pose, mood: "happy", look: [0, 0], mouth: "smile", up: false, head: [0, raised ? -1 : 0], reach: over ? undefined : [40, raised ? 9 : 13] });
+/** He looks to his side, where the other chats' mates are, and then at you: one of them needs you. */
+const glancing = (pose, t) => (Math.floor(t / GLANCE_S) % 2 ? pose : { ...pose, mood: undefined, look: [1, 0], head: [1, 0], awake: true });
 
 /** A time cut to whole frames. */
 const framed = ms => (Number.isFinite(ms) ? Math.floor(ms / FRAME_MS) * FRAME_MS : ms);
@@ -43,8 +51,7 @@ function drawGuy(look, pose, time, { a, b }) {
   if (full.reach) full.reach = [full.reach[0] + guy.nudge, full.reach[1]];
   const eyes = { style: look.eyes, mood: full.mood, look: full.look, awake: full.awake, blink: ((time % 4.3) + 4.3) % 4.3 < 0.13 };
   guy.draw(p, { a, b, bare: isBareheaded(look.hat), eyes, pose: full, time });
-  const hat = HATS[look.hat];
-  if (hat) p.at(guy.hat[0] + full.head[0], guy.hat[1] + full.head[1], () => hat(p, guy.hat[2], guy.hat[3]));
+  p.at(guy.hat[0] + full.head[0], guy.hat[1] + full.head[1], () => drawHat(p, look.hat, guy.hat[2], guy.hat[3]));
   return p;
 }
 
@@ -95,21 +102,22 @@ export function createRenderer(ctx) {
   /**
    * @param {string} state one of STATES in pet.js
    * @param {{ tool?: string, act?: { variant: string, since: number }, babies?: number,
-   *           hatch?: number, mood?: number, energy?: number }} info
-   *        act is the director's choice (direct.js); low mood stops him smiling, low energy slows his breathing
+   *           hatch?: number, mood?: number, energy?: number, stuffed?: boolean, wear?: string, glance?: boolean, greet?: number }} info
+   *        act and wear are the director's choice (direct.js); low mood stops him smiling, low energy slows his breathing.
+   *        glance: another chat needs you. greet: the pointer is on him, and he waves: 1 with his hand up, 0 with it down
    * @param {number} now animation clock, ms
    * @param {object} look a normalized appearance (see appearance.js)
    */
   function draw(state, info, now, look) {
     const variant = (info.act && info.act.variant) || "", since = framed(Math.max(0, (info.act && info.act.since) || 0));
     const clock = framed(now), hatch = framed(info.hatch ?? Infinity), babies = info.babies || 0, energy = info.energy ?? 1;
-    const glum = (info.mood ?? 1) < GLUM_BELOW, pace = energy < 0.15 ? 0.5 : energy < 0.4 ? 0.75 : 1;
+    const stuffed = info.stuffed === true, hat = hatOn(look, info.wear), glum = (info.mood ?? 1) < GLUM_BELOW, pace = energy < 0.15 ? 0.5 : energy < 0.4 ? 0.75 : 1;
     const poseKey = [state, info.tool, variant].join(":");
     if (poseKey !== lastPose) { if (lastPose !== null) poseChangedAt = now; lastPose = poseKey; }
     const landing = now - poseChangedAt < LAND_MS && state !== "party";
 
     // Nothing is redrawn until something in the picture has changed.
-    const key = [poseKey, since, clock, hatch, babies, glum, pace, landing, look.guy, look.color, look.eyes, look.hat].join("|");
+    const key = [poseKey, since, clock, hatch, babies, glum, pace, landing, stuffed, info.glance, info.greet, look.guy, look.color, look.eyes, hat].join("|");
     if (key === shown) return;
     shown = key;
 
@@ -120,7 +128,9 @@ export function createRenderer(ctx) {
       return;
     }
 
-    const scene = sceneFor(state, toolFamily(info.tool), variant)(since / 1000, { guy, babies, glum });
+    const scene = sceneFor(state, toolFamily(info.tool), variant)(since / 1000, { guy, babies, glum, hat });
+    if (info.greet !== undefined) scene.pose = greeting(scene, info.greet > 0);
+    else if (info.glance) scene.pose = glancing(scene.pose, since / 1000);
     const a = scene.sick ? mix(colours.a, SICKLY, 0.6) : colours.a, tones = { a, b: colours.b }, light = scene.night ? NIGHT : WHITE;
     const shift = state === "idle" && variant === "still" ? STILL_SHIFT : 0, left = SCREEN.LEFT + shift;
     drawBackdrop(ctx, SCREEN, mix(a, light, scene.night ? 0.88 : 0.78), mix(a, light, scene.night ? 0.7 : 0.58), guy.floats, shift);
@@ -134,7 +144,7 @@ export function createRenderer(ctx) {
       helper(mini, guy, HELPER_X, -(Math.floor(time / 0.6) % 2), a, tones.b);
       stamp(ctx, mini, left, SCREEN.TOP);
     }
-    stamp(ctx, drawGuy(look, { ...scene.pose, busy: Boolean(scene.prop) && !scene.over }, time, tones), left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
+    stamp(ctx, drawGuy({ ...look, hat: scene.hat ?? hat }, { ...scene.pose, stuffed, busy: Boolean(scene.prop) && !scene.over }, time, tones), left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
     if (scene.prop) {
       const p = new Pen(a);
       p.at(scene.over || scene.pose.up ? 0 : guy.nudge, 0, () => scene.prop(p, tones, time));
@@ -157,6 +167,21 @@ export function drawFace(ctx, look) {
   ctx.fillStyle = mix(colours.a, WHITE, 0.78);
   ctx.fillRect(0, 0, FACE.W, FACE.H);
   stamp(ctx, drawGuy(look, {}, 100.6, colours), FACE.W / 2 - x, FACE.H / 2 - y);
+}
+
+/** The plugin's icon, ICON.W by ICON.H: a mate looking out of the egg he has just hatched from. Of him there is no more than fits in the shell: no tail, no hands. */
+export function drawIcon(ctx, look, background) {
+  const colours = coloursOf(look), { a } = colours, middle = ICON.W / 2, [faceX] = GUYS[look.guy].face, him = new Pen(a), shell = new Pen(a);
+  drawGuy(look, { mood: "happy", mouth: "smile" }, 100.6, colours).each((x, y, c) => { if (y < 27 && Math.abs(x - faceX) < (y < 19 ? 15 : 12)) him.put(x, y, c); });
+  shell.layer(() => {
+    shell.oval(middle, 22, 13, 11, CREAM);
+    shell.cut(() => { for (let x = 0; x < ICON.W; x++) shell.box(x, 0, 1, 23 + [3, 2, 1, 0, 1, 2][x % 6], CREAM); });   // where it broke
+    shell.inside(() => { shell.oval(9, 29, 2.4, 2, a, true); shell.oval(25, 27, 2.6, 2, a, true); shell.oval(middle, 32, 2, 1.4, a, true); });
+  });
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, ICON.W, ICON.H);
+  stamp(ctx, him, middle - faceX, 2);
+  stamp(ctx, shell, 0, 0);
 }
 
 /** A small still picture of him on his own, PORTRAIT.W by PORTRAIT.H: what the builder's buttons show. */

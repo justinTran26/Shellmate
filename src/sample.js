@@ -20,10 +20,10 @@ export function sampleSession() {
   run(1300, "TodoWrite", "", 600, 0.02, 2600);
   run(1600, "Read", "src/cart.js", 14000, 0.08, 3400);
   run(1600, "Grep", "applyDiscount", 5400, 0.11, 3200);
-  run(1600, "Edit", "src/discount.js", 10800, 0.18, 3600);
+  run(4000, "Edit", "src/discount.js", 10800, 0.18, 3600, true, { real: 14000 });     // pieces it together first
   run(1600, "Bash", "npm test", 3600, 0.22, 3600, false);     // the tests fail
   // Stuck: the same file, three times, nothing changed.
-  run(4200, "Read", "src/discount.js", 7200, 0.27, 1800);
+  run(4200, "Read", "src/discount.js", 7200, 0.27, 1800, true, { real: 32000 });
   run(1200, "Read", "src/discount.js", 4800, 0.30, 1800);
   run(1200, "Read", "src/discount.js", 4800, 0.33, 2400);
   run(1200, "WebSearch", "js floating point rounding", 4200, 0.36, 3400);

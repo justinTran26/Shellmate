@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ASK_TOOLS, LOOP_REPEATS, LOOP_WINDOW, LoopDetector, TALK_MAX_MS, TALK_MIN_MS, TEST_COMMAND_PATTERNS,
-  commandKind, commandSteps, fileKind, isTestCommand, isTestRun, talkMs, testsFailed, toolFamily,
+  commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped,
 } from "../src/rules.js";
 
 test("isTestCommand recognises common test runners", () => {
@@ -198,4 +198,31 @@ test("fileKind goes by extension", () => {
   for (const path of ["src/main.js", "Makefile", "", undefined, "a.b/c", "index.html", "styles.css", "query.sql"]) assert.equal(fileKind(path), "code", String(path));
   for (const path of ["shot.png", "photo.JPEG", "paper.pdf"]) assert.equal(fileKind(path), "docs", path + ": looked at, not read as code");
   for (const path of [".env", ".gitignore", "server.log", "app.conf", "rows.tsv"]) assert.equal(fileKind(path), "data", path);
+});
+
+test("shipKind knows what a command puts out of the door, and the biggest of them counts", () => {
+  const kinds = {
+    commit: ["git commit -m x", "git add . && git commit -am 'Fix the till'", "git -C app --no-pager commit --amend", "npm test && git commit -m x"],
+    push: ["git push", "git push -u origin main", "git commit -am x && git push", "git -c core.pager=cat push"],
+    pr: ["gh pr create --fill", "git push && gh pr create --title x --body y"],
+    merge: ["gh pr merge 12 --squash"],
+    "": ["git status", "git log --grep commit", "echo git push", "grep -rn 'git push' docs", "git push --dry-run", "git push -n", "git push origin --delete old", "git commit --dry-run",
+      "gh pr merge 12 --auto", "gh pr view 12", "git commit-graph write", "git stash push -m x", "git push --help", undefined],
+  };
+  for (const [kind, commands] of Object.entries(kinds)) for (const command of commands) assert.equal(shipKind("Bash", command), kind, String(command));
+  assert.deepEqual(["create_pull_request", "merge_pull_request", "push_files", "list_pull_requests"].map(name => shipKind("mcp__github__" + name)), ["pr", "merge", "push", ""]);
+  assert.equal(shipKind("Read", "git push"), "");
+});
+
+test("wasShipped goes by what git and gh print", () => {
+  for (const said of ["", undefined, "[main 1a2b3c4] Fix error: the till\n 1 file changed", "To example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main", "https://example.test/pull/1"]) assert.equal(wasShipped(said), true, String(said));
+  for (const said of ["Everything up-to-date", "On branch main\nnothing to commit, working tree clean", "nothing added to commit but untracked files present", "no changes added to commit",
+    "To example.test:shop.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs", "fatal: not a git repository"]) assert.equal(wasShipped(said), false, said);
+});
+
+test("a command that runs in the background has neither passed nor shipped when it comes back", () => {
+  assert.deepEqual(commandFacts({ command: "npm test" }), { kind: "test", ships: "" });
+  assert.deepEqual(commandFacts({ command: "npm test", run_in_background: true }), { kind: "run", ships: "" });
+  assert.deepEqual(commandFacts({ command: "git push" }), { kind: "git", ships: "push" });
+  assert.deepEqual(commandFacts({ command: "git push", run_in_background: true }), { kind: "git", ships: "" });
 });

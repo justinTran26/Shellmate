@@ -8,19 +8,21 @@
  * - He looks at what he is working on, and at you when he wants something.
  * - Nothing is random. A scene depends only on how long it has been going on.
  *
- * A scene is a function of (t, { guy, babies, glum }), t in seconds since the
- * state began, that returns:
+ * A scene is a function of (t, { guy, babies, glum, hat }), t in seconds since
+ * the state began, that returns:
  *   pose    see guys.js
  *   prop    (pen, colours, time) => void, drawn after him
  *   over    true: the prop is in front of him, with his hands on it
  *   dy      how far off the ground he is (negative is up)
  *   dx      how far he has moved sideways
+ *   hat     what he has on his head, where that is not what he came with
  *   sick, night   change the colours of the whole picture
  */
 import { PAPER, WHITE } from "./pen.js";
 import {
-  HUE, bubble, bulb, clipboard, cross, downArrow, exclamation, folder, gear, globe, loopArrow, magnifier, page, pencil, plug, question,
-  rainCloud, terminal, thermometer, tick, trophy, zed,
+  BRICKS, HUE, SIGNS, THOUGHTS, THOUGHT_S, brickAt, bubble, bulb, cake, clipboard, cross, downArrow, exclamation, flag, folder, gear, globe, loopArrow,
+  magicHat, magnifier, mug, okay, page, parcel, pencil, plug, puff, question, rainCloud, rocket, suitcase, sweat, terminal, thermometer, thought, tick,
+  trophy, wall, zed,
 } from "./props.js";
 
 const { abs, floor, max, min, round, sin, PI } = Math;
@@ -32,7 +34,10 @@ const clamp = (v, lo, hi) => max(lo, min(hi, v));
 /** Where a hand holds the tool whose business end is at (x, y). */
 const grip = (x, y) => [x - 9, y + 9];
 
-/* ---- thinking ---- */
+/* ---- thinking, the longer the further along; and your turn ---- */
+
+/** He holds up a flag: it goes up, and then it waves. */
+const flagging = (t, guy, mouth, c, sign) => ({ pose: { mouth, reach: [44 + guy.nudge, 21] }, prop(p) { flag(p, 3 + max(0, round(6 - t * 20)), t, c, sign); } });
 
 const idle = {
   still: () => ({ pose: {} }),   // no prop: for showing off his looks
@@ -44,6 +49,21 @@ const idle = {
   calm: (t, { glum }) => ({ pose: { look: [1, -1], mouth: glum ? "flat" : "smile" }, prop(p) { bulb(p, true, !beat(t, 0.7)); } }),
   // Stuck on something hard: it flickers.
   restless: t => { const on = "1101001011"[floor(t / 0.16) % 10] === "1"; return { pose: { look: [1, -1], head: [at([0, 0, 1, 0, 0, -1], t, 0.5), 0], mouth: "flat" }, prop(p) { bulb(p, on); } }; },
+  // Working it out: in his mind he turns over something of his own.
+  puzzling: (t, { guy }) => ({ pose: { look: [1, -1], mouth: "flat" }, prop(p, { b }) { thought(p); THOUGHTS[guy.thought](p, t % THOUGHT_S, b); } }),
+  // This will take a while: he has made himself something hot, and now and then he enjoys it.
+  patient: (t, { guy }) => { const isSipping = t % 6 > 4.4 && t % 6 < 5.6; return {
+    pose: { mood: isSipping ? "happy" : undefined, look: [1, -1], mouth: isSipping ? "smile" : "flat", reach: [43 + guy.nudge, 23] }, prop(p, { b }) { mug(p, b, guy.mark, t); },
+  }; },
+  // His turn is over: done, or stopped by you.
+  done: (t, { guy, glum }) => flagging(t, guy, glum ? "flat" : "smile", HUE.green, SIGNS.tick),
+  stopped: (t, { guy }) => flagging(t, guy, "flat", HUE.blue, SIGNS.pause),
+  // You said no. Fair enough: two nods.
+  nod: t => { const down = t < 1.2 && t % 0.6 > 0.2 && t % 0.6 < 0.5; return { pose: { mood: down ? "shut" : undefined, awake: true, mouth: "smile", head: [0, down ? 2 : 0] }, prop: okay }; },
+  // Room was made in the context: he lets go of his breath.
+  relieved: t => { const u = (t % 1.6) / 1.6; return { pose: { mood: "shut", mouth: u < 0.6 ? "open" : "smile", head: [0, u < 0.6 ? 1 : 0] }, prop(p) { puff(p, u); } }; },
+  birthday: t => ({ pose: { mood: "happy", mouth: beat(t, 1) ? "smile" : "open", head: [0, -beat(t, 1)] }, prop(p) { cake(p, beat(t, 0.4)); } }),
+  goodbye: t => { const w = beat(t, 0.2); return { pose: { mood: "happy", mouth: "smile", reach: [40, 8 + w * 4], glow: 1 }, prop: suitcase }; },
 };
 
 /* ---- talking ---- */
@@ -106,6 +126,21 @@ const reading = kind => (t, { guy }) => {
 /** A terminal, with his hand on the keys. */
 const typing = (t, screen) => ({ pose: { look: [1, 0], mouth: "flat", reach: [39, 25 + beat(t, 0.14)] }, prop(p) { terminal(p); screen(p); } });
 
+/** A branch that leaves the main line and comes back. */
+const branch = (p, t) => {
+  const path = [[46, 19], [49, 13], [56, 13], [59, 19]], u = min(2.99, (t % 3) * 1.3), leg = floor(u), f = u - leg;
+  p.box(45, 19, 16, 1, HUE.dim);
+  for (let i = 0; i < 3; i++) p.line(path[i], path[i + 1], 1, HUE.purple);
+  for (const [x, y] of path) p.box(x - 1, y - 1, 3, 3, WHITE);
+  p.box(path[leg][0] + (path[leg + 1][0] - path[leg][0]) * f - 1, path[leg][1] + (path[leg + 1][1] - path[leg][1]) * f - 1, 3, 3, HUE.orange);
+};
+
+/** An install, for one who came with a hard hat: he builds it himself, brick by brick. */
+const building = t => {
+  const u = (t % 3) / 3 * (BRICKS + 1), n = min(BRICKS, 1 + floor(u)), drop = n > floor(u) && u % 1 < 0.4 ? 2 : 0, [x, y] = brickAt(n);
+  return { pose: { look: [1, y > 18 ? 1 : 0], mouth: "smile", reach: [min(x - 5, 50), y - drop - 1] }, prop(p) { wall(p, n, drop); } };
+};
+
 const working = {
   Read: { code: reading("code"), docs: reading("docs"), data: reading("data") },
   // A new page filling up with words.
@@ -153,16 +188,14 @@ const working = {
         p.box(52, y, [8, 6, 8][i], 1, i < n ? HUE.mint : HUE.dim);
       }
     }),
-    // A branch leaves the main line and comes back.
-    git: t => typing(t, p => {
-      const path = [[46, 19], [49, 13], [56, 13], [59, 19]], u = min(2.99, (t % 3) * 1.3), leg = floor(u), f = u - leg;
-      p.box(45, 19, 16, 1, HUE.dim);
-      for (let i = 0; i < 3; i++) p.line(path[i], path[i + 1], 1, HUE.purple);
-      for (const [x, y] of path) p.box(x - 1, y - 1, 3, 3, WHITE);
-      p.box(path[leg][0] + (path[leg + 1][0] - path[leg][0]) * f - 1, path[leg][1] + (path[leg + 1][1] - path[leg][1]) * f - 1, 3, 3, HUE.orange);
-    }),
+    git: t => typing(t, p => branch(p, t)),
+    // A push, on a Friday afternoon: he keeps glancing at you, and sweats.
+    friday: (t, { guy }) => {
+      const scene = typing(t, p => branch(p, t)), [x, y] = guy.face;
+      return { pose: { ...scene.pose, look: beat(t, 0.75) ? [0, 0] : [1, 0], awake: true, mouth: "sad" }, prop(p) { scene.prop(p); sweat(p, x - 15 - guy.nudge, y - 9 + round((t % 1) * 9)); } };
+    },
     // Something coming down, and a bar filling up.
-    install: t => typing(t, p => {
+    install: (t, { hat }) => hat === "hardhat" ? building(t) : typing(t, p => {
       const y = 10 + floor(t / 0.2) % 3;
       p.box(52, y, 3, 3, HUE.mint); p.art(["XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], 50, y + 3, HUE.mint);
       p.box(46, 20, 14, 3, HUE.dim); p.box(47, 21, floor((t % 3) / 3 * 13), 1, WHITE);
@@ -266,9 +299,15 @@ const sick = {
 const JUMP = { happy: { mood: "happy", mouth: "open", up: true, glow: 1 } };
 /** Three jumps, then a breather. */
 const jumps = (t, high) => (t % 2.4 < 1.5 ? -round(abs(sin((t % 2.4) / 0.5 * PI)) * high) : 0);
+/** For one who came with a top hat: he takes it off, and out of it comes a rabbit, or two. */
+const magic = (t, xs) => { const u = t % 2.4; return { hat: "none", pose: JUMP.happy, prop(p) { magicHat(p, xs, round(clamp(min(u / 0.3, (2.4 - u) / 0.2), 0, 1) * 15) - (u > 0.4 && u < 2 ? beat(u, 0.2) : 0)); tick(p, 52, 26, 2); } }; };
 const party = {
-  cheer: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 50, 18); } }),
-  encore: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 49, 14, 3); if (t > 0.4) tick(p, 55, 23, 3); } }),
+  cheer: (t, { hat }) => hat === "tophat" ? magic(t, [53]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 50, 18); } },
+  encore: (t, { hat }) => hat === "tophat" ? magic(t, [49, 58]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 49, 14, 3); if (t > 0.4) tick(p, 55, 23, 3); } },
+  // A commit: it goes into its box, and the box is shut.
+  committed: t => { const u = t % 2.4, drop = u < 0.5 ? 10 - round(u * 20) : 0; return { dy: jumps(t, 2), pose: JUMP.happy, prop(p) { parcel(p, drop); if (u > 0.7) tick(p, 53, 23, 2); } }; },
+  // A push, or a pull request opened or merged: off it goes.
+  shipped: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) { rocket(p, t); } }),
   victory: t => ({ dy: jumps(t, 3), pose: JUMP.happy, prop(p) { trophy(p); if (beat(t, 0.4)) { p.box(61, 1, 1, 3, WHITE); p.box(60, 2, 3, 1, WHITE); } } }),
 };
 

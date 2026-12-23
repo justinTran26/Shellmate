@@ -16,7 +16,7 @@ function measure(guy) {
     { ...base, state: "working", tool: "Other", variant: "busy" },
   ];
   const found = [];
-  for (const scene of scenes) for (const extra of [{}, { settled: true }, { babies: 1 }]) {
+  for (const scene of scenes) for (const extra of [{}, { settled: true }, { babies: 1 }, { stuffed: true, wear: "festive" }]) {
     if (extra.settled && scene.state !== "egg" && !lengthOf({ ...scene, act: scene }).once) continue;   // a loop never settles: the same picture again
     found.push([[guy, scene.state, scene.tool, scene.variant, ...Object.keys(extra)].join(" "), animatedSvg({ ...scene, ...extra }, look).length]);
   }

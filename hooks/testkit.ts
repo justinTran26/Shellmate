@@ -21,8 +21,8 @@ export const card = (name: string, more = {}, doing = {}) =>
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
-/** `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
-export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown> } = {}) {
+/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
+export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown> } = {}) {
   const seen = { panes: 0, asked: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
@@ -39,7 +39,7 @@ export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surface
   on('session.surfaces', () => ({ value: surfaces }))
   on('session.root', () => ({ value: '/work/shop' }))
   on('session.id', () => ({ value: 'me' }))
-  on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000 } } }))
+  on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000, ...context } } }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' } }))
   on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? HERE : undefined }))
   on('process.run', (_, e) => { seen.ran.push(e.argv); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })

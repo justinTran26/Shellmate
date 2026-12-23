@@ -19,6 +19,8 @@ describe('/shellmate', () => {
     expect(await ui.find({ key: 'menu' })).toBeDefined()
     expect(kept['when']).toBe('ask')   // you asked for him, so it is on again
     expect(await say($, 'hide')).toMatch(/sent home from this chat/)
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()
+    await clock.advance(2500)   // he waves first
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     await say($, '')   // and back, with nothing to choose
     expect(await ui.find({ key: 'menu' })).toBeDefined()

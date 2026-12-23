@@ -29,7 +29,8 @@ That writes `shots.png` with every pose in the Preview menu. Name poses to draw
 only those (`npm run shots -- sad working:Bash`), add `--frames 6` to see a
 pose over time, or `--look guy=dino,color=coral` to change the pet.
 `npm run shots -- --help` lists everything. Careful: with nothing named it
-redraws the README picture, `docs/lineup.png`.
+redraws the README picture, `docs/lineup.png`. The dino is also on the plugin's
+icon: when his looks change, `npm run shots -- --icon` draws it again.
 
 ### The plugin
 

@@ -27,11 +27,12 @@ running the tests, who is done, and who is waiting for you.
 - **Yours.** Pick a guy, a colour, eyes and a hat, and give him a name. Nobody is
   made up for you.
 - **True to the session.** He reads when Claude reads, types when it edits, gets
-  dizzy when it goes in circles and jumps for joy when the tests pass. Nothing is
-  random.
+  dizzy when it goes in circles, jumps for joy when the tests pass and launches a
+  rocket when you push. Nothing is random, though he has a few surprises. Point at
+  him and he looks up at you.
 - **All your chats at a glance.** Beside him stand the other chats that matter:
   those that need you first, then those at work, then those that just finished.
-  Never more than four. Click a chat's name to go there.
+  Never more than four. Click one to go to his chat.
 - **Nothing to manage.** Chats that have been quiet for 15 minutes tidy
   themselves away, and come back when you use them.
 - **Private.** No account, no AI calls, no network requests.

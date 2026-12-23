@@ -1,6 +1,7 @@
 /** Replay clock: play, pause, speed and scrubbing over a finalized timeline. No DOM. */
-import { direct } from "./direct.js";
+import { direct, wearing } from "./direct.js";
 import { Pet } from "./pet.js";
+import { STUFFED_FROM } from "./rules.js";
 
 /** Everything a view needs to draw the pet at time `cur`, apart from the director's pick (see direct.js). */
 export function viewOf(pet, cur) {
@@ -11,11 +12,13 @@ export function viewOf(pet, cur) {
     tool: active ? active.tool : "",
     target: active ? active.target : "",
     kind: (active && active.kind) || "",                        // what a shell command is for, where the event said (see events.js)
+    ships: (active && active.ships) || "",                      // what it ships, if it works (see shipKind in rules.js)
     others: Math.max(0, pet.stack.length - 1),                  // other tool calls running at the same time
     asking: asking ? { tool: asking.tool, target: asking.target } : null,   // what it wants your go-ahead for
     babies: pet.babies + pet.swarm,                             // helpers at work: called in this turn, or still out from an earlier one
     hatch: pet.hatched ? cur - pet.hatchedAt : Infinity,        // ms since hatching
     stats: pet.stats(),
+    stuffed: pet.fullness >= STUFFED_FROM,                      // hardly any room left in the context
     counters: { tokens: pet.spent, passed: pet.passed, failed: pet.failed, dizzy: pet.dizzyCount },
   };
 }
@@ -97,6 +100,7 @@ export class Player {
     view.facts.left = (next ? next.t : this.duration) - this.cur;
     if (next && next.real > 0 && next.type !== "prompt") view.facts.pause = next.real;
     view.act = direct(view);
+    view.wear = wearing(view);
     return view;
   }
 }

@@ -1,9 +1,9 @@
 /** What the plugin keeps. Claude Code holds these values while a session runs, so they survive a reload of the plugin's code. */
 
 /** What one mate is doing at one moment. Made by PanelPet.scene() in src/panel.js. */
-export type Scene = Pose & { fullness: number; detail: string }
+export type Scene = Pose & { fullness: number; detail: string; glance: boolean }
 
-/** The part of it that other sessions are told: no file, no command. */
+/** The part of it that other sessions are told: no file, no command. `glance`, in a Scene, is him looking over to a mate who needs you. */
 export type Pose = {
   state: string
   tool: string
@@ -13,6 +13,10 @@ export type Pose = {
   babies: number
   mood: number
   energy: number
+  /** His context is nearly full. */
+  stuffed: boolean
+  /** What the day or the moment puts on his head: a costume in src/wardrobe.js, or "". */
+  wear: string
   label: string
   needsYou: boolean
 }

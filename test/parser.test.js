@@ -295,3 +295,13 @@ test("a search is named by what it searches for", () => {
   const ev = parse(says(0, "m1", [use("g", "Grep", { pattern: "applyDiscount", path: "src", output_mode: "content" })]));
   assert.equal(ev[1].target, "applyDiscount");
 });
+
+test("what was shipped is known from the command and from what it printed", () => {
+  const bash = (id, command) => use(id, "Bash", { command });
+  const ev = parse(
+    says(0, "m1", [bash("a", "git add . && git commit -m 'Fix the till'")]), user(1, [result("a", "[main 1a2b3c4] Fix the till")]),
+    says(2, "m2", [bash("b", "git push")]), user(3, [result("b", "Everything up-to-date")]),
+    says(4, "m3", [bash("c", "gh pr create --fill")]), user(5, [result("c", "https://example.test/pull/1")]),
+  );
+  assert.deepEqual(ev.filter(e => e.type === "tool_end").map(e => e.ships ?? ""), ["commit", "", "pr"]);
+});

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_APPEARANCE } from "../src/appearance.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, ROOM, asTheyAre, cardOf, crowd, draftFor, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from "../src/mates.js";
+import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, ROOM, asTheyAre, callersIn, cardOf, crowd, draftFor, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -60,6 +60,7 @@ test("a card this version cannot draw is left out, and a strange one is made saf
   for (const bad of [null, "x", {}, { at: NOW }, { at: NOW, scene: { state: "flying" } }, { scene: { state: "idle" } }]) assert.equal(readCard("a", bad), null);
   const odd = readCard("a", { at: NOW, scene: { state: "idle", babies: 1e9, mood: 7, label: {} } });
   assert.deepEqual([odd.scene.babies, odd.scene.mood, odd.scene.label, odd.look.guy], [9, 1, "", DEFAULT_APPEARANCE.guy]);
+  assert.deepEqual([odd.scene.stuffed, odd.scene.wear], [false, ""], "a card of the version before says nothing about these");
 });
 
 const ids = cards => cards.map(c => c.id);
@@ -171,4 +172,12 @@ test("a chat is opened by the app's own id for it, and by nothing else", () => {
     assert.equal(linkTo(bad), "");
     assert.equal(card("a", { link: bad }).link, "");
   }
+});
+
+test("how he looks is told too, and who needs you is known by name as far as they are shown", () => {
+  const { scene: told } = card("a", {}, { stuffed: true, wear: "crown" });
+  assert.deepEqual([told.stuffed, told.wear], [true, "crown"]);
+  const named = (id, name, needsYou) => ({ ...card(id, {}, { needsYou }), look: { ...DEFAULT_APPEARANCE, name } });
+  assert.deepEqual(callersIn({ cards: [named("a", "Bo", true), named("b", "Zed", false)], needing: 0 }), ["Bo"]);
+  assert.equal(callersIn({ cards: [named("a", "Bo", true)], needing: 2 }).length, 3);
 });

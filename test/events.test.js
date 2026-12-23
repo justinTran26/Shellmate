@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GAP_MAX, GAP_MIN, REST_MAX, TOOL_MIN, callKey, finalize, restGap, resultKey, squeeze, targetOf } from "../src/events.js";
-import { PARTY_MS, SAD_MS, talkMs } from "../src/rules.js";
+import { NOD_MS, PARTY_MS, SAD_MS, talkMs } from "../src/rules.js";
 
 /** The replay gaps between consecutive events of a finalized timeline. */
 const gapsOf = out => out.slice(1).map((e, i) => e.t - out[i].t);
@@ -85,7 +85,8 @@ test("reactions play in full before the next thing happens", () => {
   assert.equal(at([failed, read(1500)], 1), SAD_MS, "an oops");
   const passed = { t: 1000, type: "tool_end", tool: "Bash", target: "npm test", ok: true };
   assert.equal(at([passed, read(2000)], 1), PARTY_MS, "a party");
-  assert.equal(at([{ ...failed, rejected: true }, read(2000)], 1), 1000, "a call the user refused is not an oops");
+  assert.equal(at([{ ...failed, rejected: true }, read(1500)], 1), NOD_MS, "a call the user refused is not an oops: he nods");
+  assert.equal(at([{ ...passed, target: "git push", ships: "push" }, read(2000)], 1), PARTY_MS, "something is out of the door");
   assert.equal(at([{ ...failed, tool: "AskUserQuestion" }, read(2000)], 1), 1000, "nor is an answer");
 });
 

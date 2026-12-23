@@ -120,5 +120,41 @@ export const HATS = Object.freeze({
   },
 });
 
+/** A pointed cap that hangs over to one side, with a bobble at the end; `marks` puts something on it. */
+function droopy(p, w, c, trim, marks) {
+  p.layer(() => {
+    p.curve([[w - 1, -2], [w - 2, -6], [1, -10], [-w + 1, -10], [-w - 2, -6], [-w - 3, -1], [-w - 1, -1], [-w + 1, -3]], c);
+    if (marks) p.inside(marks);
+  });
+  p.layer(() => p.oval(-w - 2, 1, 2, 2, trim));
+  p.layer(() => p.round(-w, -3, 2 * w + 1, 3, 1, trim));
+}
+
+/**
+ * What the day or the moment puts on his head, whatever hat you gave him (see wearing() in direct.js). Drawn as the hats
+ * are. They are not for choosing, so they are not in the builder.
+ */
+export const COSTUMES = Object.freeze({
+  crown(p, w) {
+    const c = "#f2c94c", half = w - 1;
+    p.layer(() => {
+      p.poly([[-half, 1], [-half, -7], [-half / 2, -3], [0, -8], [half / 2, -3], [half, -7], [half + 1, 1]], c);
+      p.box(-half, 0, 2 * half + 1, 1, shade(c));
+      p.box(-1, -3, 3, 3, "#d9685f"); p.box(-half + 1, -2, 2, 2, "#6aa3d8"); p.box(half - 2, -2, 2, 2, "#6aa3d8");
+    });
+  },
+  nightcap: (p, w) => droopy(p, w, "#6a78b8", "#f3f0e4", () => { for (const [x, y] of [[-w + 1, -7], [-1, -5], [3, -7], [-w - 1, -3]]) { p.box(x - 1, y, 3, 1, "#f2dc8a"); p.box(x, y - 1, 1, 3, "#f2dc8a"); } }),
+  festive: (p, w) => droopy(p, w, "#cf4a45", WHITE),
+});
+
+/** What is on his head. A festive hat is for a head that has nothing on it: the one you gave him stays all December. */
+export const hatOn = (look, wear) => (Object.hasOwn(COSTUMES, wear) && (wear !== "festive" || look.hat === "none") ? wear : look.hat);
+
+/** Draw a hat or a costume. */
+export function drawHat(p, name, w, ears) {
+  const hat = HATS[name] || COSTUMES[name];
+  if (hat) hat(p, w, ears);
+}
+
 /** Hats that leave the top of the head free, so an antenna, spikes or a curl can still show. */
 export const isBareheaded = hat => hat === "none" || hat === "headphones";

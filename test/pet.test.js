@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MIN_BUDGET, MOOD_CHEER, MOOD_DROP, MOOD_LIFT, PARTY_MS, Pet, SAD_MS, STATES, TALK_MAX_MS, TALK_MIN_MS, TALK_MS_PER_TOKEN } from "../src/pet.js";
+import { NOD_MS, RELIEF_MS } from "../src/rules.js";
 import { sampleSession } from "../src/sample.js";
 
 /** Feed events (times in ms) and return the pet. */
@@ -167,7 +168,7 @@ test("with helpers still out when the turn ends it swarms, and is done when the 
   assert.equal(petAfter(start, { t: 100, type: "turn_end", helpers: 3 }, { t: 200, type: "session_end" }).swarm, 0);
 });
 
-test("priority: party beats waiting beats sick beats dizzy beats sad beats working beats talking", () => {
+test("priority: waiting beats party beats sick beats dizzy beats sad beats working beats talking", () => {
   const pet = petAfter(start);
   pet.talkUntil = 1000;
   assert.equal(pet.stateAt(1), "talking");
@@ -179,10 +180,26 @@ test("priority: party beats waiting beats sick beats dizzy beats sad beats worki
   assert.equal(pet.stateAt(1), "dizzy");
   pet.sick = true;
   assert.equal(pet.stateAt(1), "sick");
-  pet.asks.push({ tool: "", target: "" });
-  assert.equal(pet.stateAt(1), "waiting", "it is stuck until you answer, however it feels");
   pet.partyUntil = 1000;
   assert.equal(pet.stateAt(1), "party");
+  pet.asks.push({ tool: "", target: "" });
+  assert.equal(pet.stateAt(1), "waiting", "it is stuck until you answer, however it feels");
+});
+
+test("a question in the middle of a party is not kept waiting, and the party goes on once it is answered", () => {
+  const pet = petAfter(start, tool(1, "Bash", "npm test"), done(2, "Bash", "npm test"));
+  assert.equal(pet.stateAt(3), "party");
+  pet.feed({ t: 500, type: "waiting", tool: "Bash", target: "git push", id: 7 });
+  assert.equal(pet.stateAt(501), "waiting");
+  pet.feed({ t: 900, type: "waiting", done: true, id: 7 });
+  assert.equal(pet.stateAt(901), "party");
+});
+
+test("it is known whether a turn ended by itself or was stopped, until the next one", () => {
+  const pet = petAfter(start, { t: 10, type: "prompt" }, { t: 100, type: "turn_end", interrupted: true });
+  assert.equal(pet.facts(101).stopped, true);
+  pet.feed({ t: 200, type: "prompt" }); pet.feed({ t: 300, type: "turn_end" });
+  assert.equal(pet.facts(301).stopped, false);
 });
 
 test("helpers come and go with Agent calls and subagent events", () => {
@@ -361,4 +378,35 @@ test("the same call is only a loop if it keeps getting the same answer", () => {
 test("an API error remembers what kind it was", () => {
   assert.equal(petAfter(start, { t: 5, type: "error", reason: "rate_limit" }).facts(6).sickCause, "rate_limit");
   assert.equal(petAfter(start, { t: 5, type: "error" }).facts(6).sickCause, "");
+});
+
+test("he celebrates what is out of the door, and tests that passed on the way are part of that", () => {
+  const ship = (ships, target = "git push") => ({ ...done(200, "Bash", target), ships });
+  for (const ships of ["commit", "push", "pr", "merge"]) {
+    const pet = petAfter(start, { ...tool(100, "Bash", "git push"), ships }, ship(ships));
+    assert.equal(pet.stateAt(201), "party", ships);
+    assert.equal(pet.facts(201).partyCause, ships);
+    assert.equal(pet.stateAt(200 + PARTY_MS), "idle");
+  }
+  const both = petAfter(start, tool(100, "Bash", "npm test && git push"), ship("push", "npm test && git push"));
+  assert.deepEqual([both.passed, both.facts(201).partyCause], [1, "push"]);
+  const failed = petAfter(start, tool(100, "Bash", "git push"), { ...ship("push"), ok: false });
+  assert.equal(failed.stateAt(201), "sad");
+});
+
+test("every tenth passing test run is crowned, until you write again", () => {
+  const pet = petAfter(start), run = t => { pet.feed(tool(t, "Bash", "npm test")); pet.feed(done(t + 10, "Bash", "npm test")); return pet.facts(t + 11).crowned; };
+  const runs = Array.from({ length: 12 }, (_, i) => run(1000 * (i + 1)));
+  assert.deepEqual(runs.flatMap((is, i) => (is ? [i + 1] : [])), [10, 11, 12], "from the tenth on, in this turn");
+  pet.feed({ t: 20000, type: "prompt" });
+  assert.equal(pet.facts(20001).crowned, false);
+});
+
+test("a no and a compaction are remembered for a moment", () => {
+  const no = petAfter(start, tool(100, "Bash", "rm -rf build"), { ...done(200, "Bash", "rm -rf build", false), rejected: true });
+  assert.deepEqual([no.facts(200).refused, no.facts(200 + NOD_MS).refused], [true, false]);
+  no.feed({ t: 300, type: "prompt" });
+  assert.equal(no.facts(301).refused, false, "you have written since: that is what he thinks about");
+  const roomy = petAfter(start, { t: 100, type: "compact" });
+  assert.deepEqual([roomy.facts(101).relieved, roomy.facts(100 + RELIEF_MS).relieved, petAfter(start).facts(1).relieved], [true, false, false]);
 });

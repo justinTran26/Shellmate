@@ -33,18 +33,20 @@ const once = ms => Object.freeze({ ms, once: true });
  */
 export const LENGTHS = Object.freeze({
   egg: { egg: once(0) },   // hatching is what ends it
-  idle: { calm: loop(1400), pondering: loop(1400), restless: loop(1600), still: once(0) },
+  idle: { calm: loop(1400), pondering: loop(1400), puzzling: loop(4000), restless: loop(1600), patient: loop(6000),
+    nod: once(1200), relieved: loop(1600),
+    done: once(800), stopped: once(800), birthday: loop(2000), goodbye: loop(800), still: once(0) },
   talking: { aside: once(1300), explain: loop(3400), report: once(1600) },
   swarming: { buzz: loop(1200), hive: loop(1200) },
   waiting: { notice: once(600), wave: loop(2400), impatient: loop(640) },
   sad: { wince: once(600), crushed: once(800), raincloud: loop(2000) },
   dizzy: { woozy: loop(2094), spinning: loop(898) },
   sick: { thermometer: once(1400), fever: loop(1600) },
-  party: { cheer: loop(2400), encore: loop(2400), victory: loop(2400) },
+  party: { cheer: loop(2400), encore: loop(2400), committed: loop(2400), shipped: loop(2400), victory: loop(2400) },
   asleep: { nap: loop(4200), deep: loop(4200), night: loop(4200) },
   Read: { code: loop(4000), docs: loop(4000), data: loop(4000) },
   Edit: { diff: loop(9000) }, Write: { pencil: loop(4400) },
-  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000) },
+  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000), friday: loop(3000) },
   Grep: { magnifier: loop(4000) }, Glob: { folders: loop(1800) },
   WebSearch: { globe: loop(1800) }, WebFetch: { download: loop(1920) },
   Agent: { helper: once(2600) }, Todo: { checklist: loop(3600) }, Mcp: { plug: once(1700) },
@@ -123,6 +125,6 @@ export class Stage {
       }
     }
     this.asked = since;
-    return { ...this.view, stats: view.stats, counters: view.counters, hatch: view.hatch, act: { variant: this.view.act.variant, since: this.played } };
+    return { ...this.view, stats: view.stats, stuffed: view.stuffed, counters: view.counters, hatch: view.hatch, act: { variant: this.view.act.variant, since: this.played } };
   }
 }
