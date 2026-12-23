@@ -1,0 +1,42 @@
+/** What the plugin's tests share: a stand-in for Claude Code beneath the plugin. */
+import type { On, RenderSurface } from 'claude-code'
+import { mock } from 'claude-code/testing'
+
+export const BAND = {
+  plugin: 'shellmate',
+  component: 'AbovePrompt',
+  requestId: 'above-prompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 100, scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+export const START = { cwd: '/work/shop', surface: 'desktop', isInteractive: true } as const
+export const LOOK = { name: 'Bo', guy: 'dino', color: 'coral', eyes: 'big', hat: 'cap' }
+export const BO = { id: 'bo', home: '', look: LOOK }
+const DOING = { state: 'working', tool: 'Bash', variant: 'test', settled: false, hatching: false, babies: 0, mood: 1, energy: 1, label: 'Running the tests', needsYou: false }
+/** A mate in another session, as that session describes him. */
+export const card = (name: string, more = {}, doing = {}) =>
+  ({ mate: name, look: { ...LOOK, name }, project: 'blog', since: 1, at: 0, scene: { ...DOING, ...doing }, ...more })
+
+/** `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
+export function engine(on: On, { surfaces = ['desktop'], store = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown> } = {}) {
+  const seen = { panes: 0, asked: 0 }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+  const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
+  on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
+  on('store.set', (_, e) => {
+    const isSet = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
+    if (isSet) { versions[e.key] = versionOf(e.key) + 1; kept[e.key] = JSON.parse(JSON.stringify(e.value)) }
+
+    return { value: e.ifVersion === undefined ? undefined : { isSet, version: versionOf(e.key) } } as never
+  })
+  on('store.delete', (_, e) => { delete kept[e.key]; return { value: undefined } as never })
+  on('store.keys', () => ({ value: Object.keys(kept) }))
+  on('command.register', () => ({ value: { command: 'shellmate' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: surfaces }))
+  on('session.root', () => ({ value: '/work/shop' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000 } } }))
+  on('ui.open', () => { seen.panes += 1; return { value: { isPlaced: true } } })
+  on('tool.call', (_, e) => { if (e.tool === 'AskUserQuestion') seen.asked += 1; return { result: { stdout: 'fine', stderr: '' } } })
+
+  return { seen, clock, kept }
+}

@@ -1,14 +1,14 @@
 /**
  * The pet as one picture that moves by itself: an SVG that holds every frame
- * of an animation and plays them in a loop. It is for the plugin's panel
+ * of an animation and plays them in a loop. It is for the plugin
  * (hooks/register.tsx), which can show a drawing but not run one frame by
  * frame. The frames come from render.js, so he looks as he does on the page.
  * No DOM: it only makes text.
  */
-import { createRenderer, SCREEN } from "./render.js";
+import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "./render.js";
 import { lengthOf } from "./stage.js";
 
-/** The longest drawing Claude Code takes in a panel, in characters. */
+/** The longest drawing Claude Code takes, in characters. */
 export const SVG_MAX = 131072;
 /** How often the renderer changes the picture (FRAME_MS in render.js). */
 const STEP_MS = 80;
@@ -42,23 +42,27 @@ function stretchOf(scene, least) {
   return { from: 0, ms: round(ms), loop: true };
 }
 
-/** One frame as a flat list of colours. */
-function paint(scene, look, t) {
-  const { W, H } = SCREEN, pixels = new Array(W * H).fill("");
-  const ctx = {
+/** Something that draws on a canvas, as a flat list of colours. */
+function raster({ W, H }, draw) {
+  const pixels = new Array(W * H).fill("");
+  draw({
     fillStyle: "",
     fillRect(x, y, w, h) {
       for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) pixels[j * W + i] = this.fillStyle;
     },
-  };
-  const info = { tool: scene.tool, act: { variant: scene.variant, since: t }, babies: scene.babies, mood: scene.mood, energy: scene.energy, hatch: scene.hatching ? t : Infinity };
-  createRenderer(ctx).draw(scene.state, info, t, look);
+  });
   return pixels;
 }
 
+/** One frame of an animation. */
+function paint(scene, look, t) {
+  const info = { tool: scene.tool, act: { variant: scene.variant, since: t }, babies: scene.babies, mood: scene.mood, energy: scene.energy, hatch: scene.hatching ? t : Infinity };
+  return raster(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, t, look));
+}
+
 /** Pixels as lines one pixel thick, a path for each colour. `cells` are places in the picture, in order; `colourAt` says what each is. */
-function paths(cells, colourAt) {
-  const { W } = SCREEN, byColour = new Map();
+function paths(cells, colourAt, W = SCREEN.W) {
+  const byColour = new Map();
   for (let i = 0; i < cells.length;) {
     const cell = cells[i], colour = colourAt(cell);
     let n = 1;
@@ -80,14 +84,17 @@ function timing(on) {
   return `values="${values.join(";")}" keyTimes="${times.join(";")}"`;
 }
 
+/** The places whose colour is not the same in every frame. The rest of the picture stands still. */
+const movingCells = frames => [...frames[0].keys()].filter(cell => frames.some(frame => frame[cell] !== frames[0][cell]));
+
 /**
- * Two ways to cut up what moves into drawings that come and go, each a list of [the frames it shows in, its pixels].
+ * Two ways to cut up what moves (`cells`) into drawings that come and go, each a list of [the frames it shows in, its pixels].
  * Pixels that come and go together make one drawing: good when several slow rhythms cross, such as breathing and typing.
  */
-function byRhythm(frames, usual) {
+function byRhythm(frames, usual, cells) {
   const drawings = new Map();
-  usual.forEach((colour, cell) => {
-    const shows = new Map();
+  for (const cell of cells) {
+    const colour = usual[cell], shows = new Map();
     frames.forEach((frame, i) => {
       if (frame[cell] === colour) return;
       if (!shows.has(frame[cell])) shows.set(frame[cell], new Array(frames.length).fill("0"));
@@ -98,37 +105,39 @@ function byRhythm(frames, usual) {
       if (!drawings.has(key)) drawings.set(key, new Map());
       drawings.get(key).set(cell, other);
     }
-  });
+  }
   return [...drawings];
 }
 
 /** Or one drawing for each different frame: good when one thing moves all the time. */
-function byFrame(frames, usual) {
+function byFrame(frames, usual, cells) {
   const drawings = new Map();
   frames.forEach((frame, i) => {
-    const key = frame.join();
-    if (!drawings.has(key)) drawings.set(key, { on: new Array(frames.length).fill("0"), cells: new Map([...frame.entries()].filter(([cell, colour]) => colour !== usual[cell])) });
+    const key = cells.map(cell => frame[cell]).join();
+    if (!drawings.has(key)) drawings.set(key, { on: new Array(frames.length).fill("0"), pixels: new Map(cells.filter(cell => frame[cell] !== usual[cell]).map(cell => [cell, frame[cell]])) });
     drawings.get(key).on[i] = "1";
   });
-  return [...drawings.values()].map(({ on, cells }) => [on.join(""), cells]);
+  return [...drawings.values()].map(({ on, pixels }) => [on.join(""), pixels]);
 }
 
 /** The colour each pixel is most of the time. */
-function usualOf(frames) {
-  return frames[0].map((first, cell) => {
+function usualOf(frames, cells) {
+  const usual = [...frames[0]];
+  for (const cell of cells) {
     const counts = new Map();
     for (const frame of frames) counts.set(frame[cell], (counts.get(frame[cell]) || 0) + 1);
-    return counts.size === 1 ? first : [...counts].sort((p, q) => q[1] - p[1])[0][0];
-  });
+    usual[cell] = [...counts].sort((p, q) => q[1] - p[1])[0][0];
+  }
+  return usual;
 }
 
 function compose(scene, look, scale, least) {
   const { W, H } = SCREEN, { from, ms, loop } = stretchOf(scene, least), count = Math.max(1, Math.round(ms / STEP_MS));
   const frames = Array.from({ length: count }, (_, i) => paint(scene, look, from + i * STEP_MS)), sky = frames[0][0];
-  const usual = usualOf(frames), draw = cells => paths([...cells.keys()], cell => cells.get(cell));
+  const moves = movingCells(frames), usual = usualOf(frames, moves), draw = cells => paths([...cells.keys()], cell => cells.get(cell));
   // For someone who asked for less motion: one picture, from the middle of a loop or the end of the rest.
   const rest = loop ? Math.floor(count / 2) : count - 1, repeat = loop ? "repeatCount=\"indefinite\"" : "fill=\"freeze\"";
-  const moving = [byRhythm, byFrame].map(cut => cut(frames, usual).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
+  const moving = [byRhythm, byFrame].map(cut => cut(frames, usual, moves).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
     `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${draw(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
     .sort((p, q) => p.length - q.length)[0];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W * scale}" height="${H * scale}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">` +
@@ -152,3 +161,15 @@ export function animatedSvg(scene, look, scale = 4) {
   }
   return svg;
 }
+
+/** A still picture for the designer's buttons: all of him, or only his face. */
+export function stillSvg(look, { face = false, scale = 1 } = {}) {
+  const size = face ? FACE : PORTRAIT, { W, H } = size, pixels = raster(size, ctx => (face ? drawFace : drawPortrait)(ctx, look)), back = pixels[0];
+  const cells = [...pixels.keys()].filter(cell => pixels[cell] !== back);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W * scale}" height="${H * scale}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">` +
+    `<rect width="${W}" height="${H}" rx="3" fill="${back}"/><g transform="translate(0 .5)">${paths(cells, cell => pixels[cell], W)}</g></svg>`;
+}
+
+/** A patch of one colour, for choosing it. */
+export const swatchSvg = (colour, size = 22) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 22 22"><rect width="22" height="22" rx="6" fill="${colour}"/></svg>`;

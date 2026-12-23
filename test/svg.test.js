@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_APPEARANCE } from "../src/appearance.js";
+import { DEFAULT_APPEARANCE, PARTS } from "../src/appearance.js";
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
-import { SCREEN, createRenderer } from "../src/render.js";
+import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { lengthOf } from "../src/stage.js";
-import { animatedSvg } from "../src/svg.js";
+import { animatedSvg, stillSvg } from "../src/svg.js";
 
 const base = { tool: "", settled: false, hatching: false, babies: 0, mood: 1, energy: 1 };
 const scenes = [
@@ -65,4 +65,18 @@ test("a loop goes round; an ending plays once and holds", () => {
 
 test("the same scene is always the same picture", () => {
   assert.equal(animatedSvg(scenes[1], DEFAULT_APPEARANCE), animatedSvg({ ...scenes[1] }, { ...DEFAULT_APPEARANCE }));
+});
+
+test("the designer's pictures are what the renderer draws, for every choice there is", () => {
+  for (const [key, , choices] of PARTS) for (const [id] of choices) {
+    const look = { ...DEFAULT_APPEARANCE, [key]: id };
+    for (const [face, { W, H }, draw] of [[false, PORTRAIT, drawPortrait], [true, FACE, drawFace]]) {
+      const want = new Array(W * H).fill("");
+      draw({ fillStyle: "", fillRect(x, y, w, h) { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let k = Math.max(0, x); k < Math.min(W, x + w); k++) want[j * W + k] = this.fillStyle; } }, look);
+      const svg = stillSvg(look, { face }), got = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
+      for (const [, colour, d] of svg.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
+        for (const [, x, y, n] of d.matchAll(/M(\d+) (\d+)h(\d+)/g)) got.fill(colour, y * W + +x, y * W + +x + +n);
+      assert.equal(got.findIndex((colour, at) => colour !== want[at]), -1, `${key} ${id}: first pixel that differs`);
+    }
+  }
 });

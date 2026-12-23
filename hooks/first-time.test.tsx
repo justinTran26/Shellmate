@@ -1,0 +1,57 @@
+/** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
+import { describe, expect, test } from 'claude-code/testing'
+
+import { BAND, START, engine } from './testkit'
+
+describe('the first time', () => {
+  test('you are asked, you design him, and he hatches: no pane, no dialog', async ($, on) => {
+    const { seen, clock, kept } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /Want a Shellmate/ })).toBeDefined()
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()   // nobody is made up for you
+
+    await ui.press({ key: 'design' })
+    await ui.press({ key: 'guy:cat' })
+    await ui.press({ key: 'part:hat' })
+    await ui.press({ key: 'hat:cowboy' })
+    await ui.input({ key: 'name', text: 'Mochi', kind: 'change' })
+    await ui.press({ key: 'done' })
+    await clock.advance(250)
+
+    expect(await ui.find({ type: 'Text', text: /Mochi/ })).toBeDefined()
+    expect(kept['mates']).toMatchObject([{ look: { name: 'Mochi', guy: 'cat', hat: 'cowboy' } }])
+    expect(kept['out:me']).toMatchObject({ project: 'shop', scene: { state: 'idle' } })   // hatched, not an egg
+    expect(seen).toEqual({ panes: 0, asked: 0 })
+    await ui.unmount()
+  })
+
+  test('what you typed survives choosing something else', async ($, on) => {
+    const { clock } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'design' })
+    await ui.input({ key: 'name', text: 'Mochi', kind: 'change' })
+    await ui.press({ key: 'random' })
+    expect((await ui.find({ key: 'name' }))?.props).toMatchObject({ value: 'Mochi' })
+    await ui.unmount()
+  })
+
+  for (const [key, when] of [['no', undefined], ['never', 'never']] as const) {
+    test(`"${key}" leaves you be`, async ($, on) => {
+      const { clock, kept } = engine(on)
+      await $.session.start(START)
+      await clock.settle()
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      await ui.press({ key })
+      expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+      expect(kept['when']).toBe(when)
+      await $.session.start(START)   // coming back to the session
+      await clock.settle()
+      expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+      await ui.unmount()
+    })
+  }
+})

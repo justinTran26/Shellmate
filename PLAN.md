@@ -34,7 +34,7 @@ Not goals for now: a desktop or menu-bar app of its own, sound.
 |---|---|---|---|
 | v1 Replay | Plays back a finished session with a timeline and speed control | A transcript file opened in the page | **Built** |
 | v2 Live | The pet reacts while a session is running, and can pass your answers back | Claude Code hooks posting to the local server | **Built**, and tried only in part against a real session (2.2) |
-| Plugin | The pet pops up in a panel beside the chat, in the session itself; no server | Claude Code's plugin hooks | **Built** for the desktop app, one pet for one session (2.4) |
+| Plugin | You design a mate and he stands above the message box, beside the mates of your other sessions; no server | Claude Code's plugin hooks | **Built** for the desktop app (2.4) |
 | v3 Extras | Baby pets for helper agents, evolution, an end-of-session report card | Same as v2 | Later |
 
 ### 2.1 What exists (v1)
@@ -109,23 +109,34 @@ tests passed).
 
 ### 2.4 The plugin
 
-The direction: a main dashboard where you connect a pet to a session, and a pet
-that pops up on screen while you work. Built so far is the pop-up half:
+The direction: you connect a pet to a session, he pops up on screen while you
+work, and you can see all of them at once. Three rules came out of trying the
+first version:
 
-- `hooks/register.tsx`: asks at the start of a session, opens the panel (as a
-  floating widget where the app has them), and feeds the pet. Its hooks receive
-  what live mode's hooks are posted, so `src/live.js` reads both.
+- **You design him.** Nobody is made up for you. The first thing the plugin
+  offers is the designer.
+- **No side pane.** A plugin can ask for a pane's small form, but the app may
+  seat it at full size beside the chat, and one mate is not worth that.
+  Everything is in the band above the message box.
+- **All of them at once.** The band shows this session's mate and those of the
+  other sessions that are running.
+
+How it is built:
+
+- `hooks/register.tsx`: draws the band (the question, the designer, the mates)
+  and feeds the pet. Its hooks receive what live mode's hooks are posted, so
+  `src/live.js` reads both.
+- `src/mates.js`: the mates you designed, and the cards by which sessions tell
+  each other who is out. All sessions share the plugin's store, so there is no
+  server: each writes a card of its own and reads the others' once a second.
 - `src/panel.js`: the live engine for one session, with a plain object out.
-- `src/svg.js`: a plugin's panel takes a drawing, not a canvas, and redrawing
-  it many times a second is not an option. So each animation is one SVG that
-  holds all its frames and plays them itself, within the 131,072 characters
-  allowed.
+- `src/svg.js`: a plugin draws with pictures, not a canvas, and redrawing one
+  many times a second is not an option. So each animation is one SVG that holds
+  all its frames and plays them itself, within the 131,072 characters allowed.
 
 Next, in this order:
 
-1. The dashboard connection: every session's pet in one place, and choosing who
-   goes with which. Open question: whether a click there can open a panel in
-   another session. If not, each session goes on offering its own.
+1. Going to another session by clicking its mate, if plugins get a way to.
 2. One set of pets: the page's builder and the plugin share looks.
 3. A picture in the terminal, which draws cells of colour and not SVG.
 4. Publishing, so that others can install it with one line.
@@ -422,7 +433,7 @@ Each one ends with something you can see or run.
 | M4 | Replay: `player.js`, `main.js`, sample session, open a transcript, speed, timeline, stats | Done. This is v1. |
 | M4b | Build-your-pet, and the director (versions of every state) | Done. Not in the first plan for v1; the look picker was a v3 extra that shipped early. |
 | M5 | Live mode (v2): watch a running session, and answer through the pet | Built. What has and has not been tried against a real session is in 2.2. |
-| M5b | The plugin: a pet in a panel in the session itself | Built for the desktop app. Next steps are in 2.4. |
+| M5b | The plugin: design a mate, and see every session's above the message box | Built for the desktop app. Next steps are in 2.4. |
 | M6 | Extras (v3): see 2.3 | Later |
 
 ## 9. Risks

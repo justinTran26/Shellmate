@@ -1,6 +1,6 @@
 {
   "name": "shellmate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A pixel pet that lives through a Claude Code session.",
   "private": true,
   "type": "module",

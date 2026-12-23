@@ -1,11 +1,11 @@
 /**
- * The pet in the plugin's panel: the live engine (live.js, liveplayer.js,
+ * The mate the plugin shows: the live engine (live.js, liveplayer.js,
  * stage.js) for the one session the plugin runs in, boiled down to a small
  * plain object that says what to draw. The object only changes when the
- * picture or the words do, so the panel is redrawn no more often than that.
+ * picture or the words do, so he is redrawn no more often than that.
  * No DOM, and nothing of Claude Code's: hooks/register.tsx feeds it.
  */
-import { caption } from "./labels.js";
+import { NEWCOMER, caption } from "./labels.js";
 import { HookMapper } from "./live.js";
 import { LivePlayer } from "./liveplayer.js";
 import { Stage } from "./stage.js";
@@ -22,24 +22,30 @@ export class PanelPet {
     this.player = new LivePlayer({ now });
     this.stage = new Stage();
     this.window = 0;
+    this.isNewcomer = false;   // he hatched between turns, and nothing has happened since
   }
 
   /** Back to an egg. What the session is in the middle of is still known. */
   lay() {
+    this.isNewcomer = false;
     this.player.reset();
     this.player.setWindow(this.window);
     this.stage.reset();
   }
 
-  /** Hatch now if a turn is already going on: he came along in the middle of one. Otherwise he hatches at the next prompt. */
-  wake() {
-    if (this.mapper.busy && !this.player.pet.hatched) this.player.push({ type: "prompt" });
+  /** Hatch now, because you just asked for him. If a turn is going on he joins in; if not, it is your turn. */
+  hatch() {
+    if (this.player.pet.hatched) return;
+    this.player.push({ type: "prompt" });
+    this.isNewcomer = !this.mapper.busy;
+    if (this.isNewcomer) this.player.push({ type: "turn_end" });
   }
 
   /** One thing that happened, in the shape of a hook payload (see live.js). */
   hear(payload) {
     const { events } = this.mapper.map(payload);
     if (payload.hook_event_name === "SessionEnd" && payload.reason === "clear") { this.lay(); return; }   // a new conversation, a new egg
+    if (events.length) this.isNewcomer = false;
     for (const event of events) this.player.push(event);
   }
 
@@ -58,11 +64,14 @@ export class PanelPet {
   scene() {
     this.player.step();
     const snapshot = this.player.snapshot(), view = this.stage.show(snapshot, this.now()), { label, detail } = caption(view);
-    return {
+    const scene = {
       state: view.state, tool: view.tool, variant: view.act.variant,
       settled: isSettled(view, view.act.since), hatching: view.state !== "egg" && view.hatch < HATCH_SHOW_MS,
       babies: view.babies, mood: stepped(view.stats.mood), energy: stepped(view.stats.energy), fullness: stepped(view.stats.fullness),
       label, detail, needsYou: snapshot.state === "waiting",
     };
+    if (!this.isNewcomer) return scene;
+    // No turn has ended for him: he stands there and is ready, and later on he nods off.
+    return view.state === "idle" ? { ...scene, variant: "still", settled: true, ...NEWCOMER } : { ...scene, detail: NEWCOMER.detail };
   }
 }

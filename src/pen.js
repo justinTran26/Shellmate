@@ -14,10 +14,19 @@ export const PAPER = "#fff6e6";
 
 const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 
+// Every colour in a picture is one of a few dozen mixes, asked for thousands of times.
+const mixes = new Map();
+
 /** The colour `k` of the way from a to b. Colours are always "#rrggbb", in lower case. */
 export function mix(a, b, k) {
-  const to = channels(b);
-  return "#" + channels(a).map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, "0")).join("");
+  const key = a + b + k;
+  let mixed = mixes.get(key);
+  if (!mixed) {
+    const to = channels(b);
+    mixed = "#" + channels(a).map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, "0")).join("");
+    mixes.set(key, mixed);
+  }
+  return mixed;
 }
 
 /** The same colour in shadow. */
@@ -121,17 +130,21 @@ export class Pen {
     }
   }
 
-  /** A filled polygon. */
+  /** A filled polygon. A row at a time: where its edges cross the row is worked out once, not for every pixel. */
   poly(points, c) {
-    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-    for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
-      let on = false;
-      const px = x - 0.01, py = y + 0.01;
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]), left = Math.floor(Math.min(...xs)), right = Math.max(...xs), bottom = Math.max(...ys);
+    for (let y = Math.floor(Math.min(...ys)); y <= bottom; y++) {
+      const py = y + 0.01, crossings = [];
       for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
         const [xi, yi] = points[i], [xj, yj] = points[j];
-        if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) on = !on;
+        if ((yi > py) !== (yj > py)) crossings.push((xj - xi) * (py - yi) / (yj - yi) + xi);
       }
-      if (on) this.put(x, y, c);
+      if (!crossings.length) continue;
+      for (let x = left; x <= right; x++) {
+        let on = false;
+        for (const crossing of crossings) if (x - 0.01 < crossing) on = !on;
+        if (on) this.put(x, y, c);
+      }
     }
   }
 

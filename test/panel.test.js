@@ -40,14 +40,26 @@ test("brought in mid-turn, he starts as an egg and then joins in", () => {
   hear("UserPromptSubmit");
   pet.lay();
   assert.equal(after(1000).state, "egg");
-  pet.wake();
-  assert.equal(after(500).state, "idle");
+  pet.hatch();
+  assert.equal(after(500).label, "Thinking");
 });
 
-test("with no turn going on, waking leaves the egg alone", () => {
-  const { pet, after } = setup();
-  pet.wake();
-  assert.equal(after(1000).state, "egg");
+test("with no turn going on he hatches all the same, and stands ready until something happens", () => {
+  const { pet, after, hear } = setup();
+  pet.hatch();
+  assert.equal(pet.scene().hatching, true);
+  const ready = after(2000);
+  assert.deepEqual([ready.variant, ready.label], ["still", "Ready"]);
+  assert.doesNotMatch(after(60000).detail, /turn/);
+  hear("UserPromptSubmit");
+  assert.equal(after(3000).label, "Thinking");
+});
+
+test("somebody who is already out does not hatch twice", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  pet.hatch();
+  assert.deepEqual([pet.scene().label, pet.scene().hatching], ["Thinking", false]);
 });
 
 test("a cleared conversation is a new egg", () => {

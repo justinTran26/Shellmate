@@ -17,7 +17,7 @@ export const NAMES = Object.freeze(["Bit", "Dot", "Mo", "Zed", "Tab", "Nib", "Pi
 const STORAGE_KEY = "shellmate.crew.v1";
 
 /** A short number for a text (FNV-1a). Not a secret, only a way to always come out the same. */
-function hash(text) {
+export function hash(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return h >>> 0;

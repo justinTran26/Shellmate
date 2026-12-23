@@ -13,7 +13,7 @@ that is running, and waves at you when Claude Code is waiting for you.
 ![Six pets: a robot with a lit lightbulb, a dino in a bucket hat reading a book, a loaf cat jumping next to a green tick, a wisp waving with a question mark, a robot in headphones at a terminal, and a dino in a top hat reporting back](docs/lineup.png)
 
 There are two ways to have one: as a [Claude Code plugin](#the-plugin), where
-the pet pops up beside your chat, or in [the browser](#run-it), where you can
+the pet stands above the message box, or in [the browser](#run-it), where you can
 also replay old sessions and see every session at once.
 
 You build the pet yourself, then watch. Every animation stands for something
@@ -22,14 +22,28 @@ machine: no account, no AI calls, nothing sent off it.
 
 ## The plugin
 
-At the start of a session in the Claude desktop app, Shellmate asks **Want a
-Shellmate for this session?** Say yes and a pet hatches in a small panel that
-floats over the chat. He acts out what Claude is doing as it happens, with a
-line under him in plain words, and turns to you when Claude needs your OK.
-There is no server to start and no link to open.
+At the start of a session in the Claude desktop app, a row above the message box
+asks **Want a Shellmate for this session?** Press **Design your Shellmate** and
+the designer opens right there: pick a guy, a colour, eyes and a hat, give him a
+name, and press **Hatch**. From then on he stands above the message box and acts
+out what Claude is doing as it happens, with a line beside him in plain words,
+and turns to you when Claude needs your OK. There is no side pane, no server to
+start and no link to open.
 
-To install it from a copy of this repository, in a terminal in the project
-folder:
+**Every session's mate is there at once.** Next to your own stand the mates of
+the other sessions you have running, each with the project he works in and what
+he is doing. One who needs you says so in another colour, so you see it from
+whichever session you are in.
+
+The next session offers the mates you made, or a new one. Nobody is ever made up
+for you.
+
+To install it in the Claude desktop app, click **+** next to the message box,
+then **Plugins**, then **Add marketplace**. Enter `justinTran26/Shellmate`, and
+add the plugin.
+
+Or, if you have the `claude` command, from a copy of this repository, in a
+terminal in the project folder:
 
 ```bash
 claude plugin marketplace add ./
@@ -39,32 +53,35 @@ claude plugin marketplace add ./
 claude plugin install shellmate@shellmate
 ```
 
-New sessions have it from then on. `/shellmate` brings the pet in at any time,
-and takes a word after it:
+New sessions have it from then on. Click your mate's name to change his look,
+bring in someone else, or send him home. `/shellmate` does the same, and takes a
+word after it:
 
 | Command | What it does |
 |---|---|
-| `/shellmate` | Bring the pet into this session |
-| `/shellmate hide` | Send him away |
-| `/shellmate new look` | Another look for this project's pet |
-| `/shellmate always` | Bring him to every session without asking |
+| `/shellmate` | Bring a mate into this session, or open the menu of the one who is here |
+| `/shellmate design` | Design a new one |
+| `/shellmate hide` | Send him home |
+| `/shellmate always` | Let each project's own mate come by himself; you are asked where there is none |
 | `/shellmate ask` | Ask at the start of each session (how it starts out) |
 | `/shellmate never` | Do not ask |
 
-Opened up from its small form, the panel also shows how much of the context
-window is used, with buttons for a new look and to hide him.
-
 What to know:
 
-- It is for the Claude desktop app. In a terminal the panel has words only, and
+- It is for the Claude desktop app. A terminal cannot show his picture, and
   Shellmate does not offer itself there.
-- Each project keeps its own pet. The plugin and the browser page do not share
-  pets yet: the one you built on the page stays there.
+- At most six other mates are shown, and the rest are counted. Whoever needs you
+  is always among the six.
+- Clicking another session's mate does not take you to that session. A plugin
+  has no way to do that yet.
+- A mate whose session was closed without a word is gone from the others within
+  a minute.
+- The plugin and the browser page do not share pets yet: the one you built on
+  the page stays there.
 - It only watches. You answer Claude in the chat as always; the plugin never
   allows, denies or changes anything.
-- It sends nothing anywhere, not even to Shellmate's own server. It keeps two
-  things on disk: when to ask you, and what each project's pet looks like. The
-  project is kept as a number made from its folder's name, not the name.
+- It sends nothing anywhere, not even to Shellmate's own server.
+  [SECURITY.md](SECURITY.md) lists what it keeps on disk.
 - With both the plugin and [live mode](#live-mode) installed, the two work side
   by side and know nothing of each other.
 
@@ -413,10 +430,12 @@ src/
   crew.js        which pet goes with which project, in live mode
   dashboard.js   the small screens, one for every live session
   popout.js      the same in a small window that stays on top
+  mates.js       the plugin's mates: the ones you designed, and who is out in which session
   panel.js       the plugin's pet: one live session, boiled down to what to draw
-  svg.js         an animation as one picture that plays by itself, for the plugin's panel
+  svg.js         an animation as one picture that plays by itself, for the plugin
   main.js        wires it all to the page
-hooks/           the plugin: register.tsx connects Claude Code to the engine in src/
+hooks/           the plugin: register.tsx connects Claude Code to the engine in src/, and
+                 *.test.tsx, with testkit.ts, are its tests
 types/           what the plugin keeps while a session runs
 .claude-plugin/  the plugin's name and version, and the listing it is installed from
 scripts/

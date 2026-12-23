@@ -37,8 +37,14 @@ your machine:
   it added.
 - The plugin (`hooks/register.tsx`) watches the session it runs in and changes
   nothing in it: it cannot allow, deny or answer for you. It makes no network
-  requests, and writes down only when to ask you and what each project's pet
-  looks like.
+  requests. In its own store, a file in your Claude Code folder, it keeps when
+  to ask you and the mates you designed, each with a code made from the name of
+  the project he was last in. While a session runs, it also keeps a card there
+  so that your other sessions can show its mate: his look, the name of the
+  project's folder, and what he is doing in a few words, such as "Running the
+  tests", with the name of the tool. Never a prompt, a file, a command or its
+  output. The card is removed when the session ends; one left by a session that
+  was cut off is removed by the next session with a mate, once it is an hour old.
 - Text from a transcript is shown as text. It must never be able to run as
   code in the page.
 - The app has no dependencies at run time.
