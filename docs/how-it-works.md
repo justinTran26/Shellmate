@@ -25,11 +25,11 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 | Talking | The agent said something to you |
 | Swarming | Live only: the turn ended, and helper agents it sent into the background are still at work. He is not done until they are. |
 | Working | A tool is running, with a pose per tool: reading, editing, writing, running a command, searching, looking something up on the web, calling a helper agent, updating its to-do list, using a connector (an MCP tool) |
-| Waiting for you | A permission request, a question put to you, or a plan waiting for approval. Saying no is not counted as a failure. |
+| Waiting for you | A permission request, a question put to you, a plan waiting for approval, or a card of the desktop app's own (`cardKind` in `src/rules.js`). Also a turn that ended with a question: in the app's box, or in the last line of the reply. Saying no is not counted as a failure. |
 | Oops | A tool call failed |
 | Dizzy | The very same call repeated (`LOOP_REPEATS` times within the last `LOOP_WINDOW` calls, in `src/rules.js`) and getting the same answer each time, with no edit in between. Fixing and re-running is not a loop; neither is reading different parts of one file. |
 | Feeling sick | An API error ended the turn. The plugin says what stopped it, such as "Stopped: rate limit", and counts it as needing you |
-| Party | A test run passed, or something was committed, pushed, opened as a pull request or merged (judged by what it printed as well as its exit status), or the session ended cleanly |
+| Party | A test run passed, or something was committed, pushed, opened as a pull request, merged or published (judged by what it printed as well as its exit status), or the session ended cleanly |
 | Asleep | The turn ended, so the next move is yours |
 
 When two apply at once, the order in `STATES` in `src/pet.js` decides which one
@@ -60,14 +60,14 @@ below are there).
 | Swarming | buzz, hive | One or two helpers still at work; three or more (`SWARM_HIVE`) |
 | Talking | aside, explain, report | A short remark mid-turn; a long one (`LONG_REPLY_TOKENS`); the last word of a turn, reporting back to you |
 | Reading | code, docs, data | The file's extension |
-| Running a command | run, test, git, install, friday | The command; for the last one, see [Easter eggs](#easter-eggs) |
+| Running a command | run, test, git, install, commit, push, pr, merge, friday | The command, and what it is about to ship (`shipKind` in `src/rules.js`), which a connector can do too: he packs a box, readies a rocket, writes up a pull request, or fits two puzzle pieces together. For the last one, see [Easter eggs](#easter-eggs) |
 | Searching | magnifier, folders | Looking inside files (Grep); looking for files (Glob) |
 | Web | globe, download | A search; fetching a page |
-| Waiting for you | notice, wave, impatient | How long you have kept him waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`) |
+| Waiting for you | notice, wave, impatient, question | How long you have kept him waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`); or a question at the end of a turn, which can wait: he holds up a sign and does not insist |
 | Oops | wince, crushed, raincloud | One failure; failing tests; several failures in a row (`RAINCLOUD_STREAK`) |
 | Dizzy | woozy, spinning | The first loop; a repeat loop, or one that goes on (`SPINNING_AFTER_MS`) |
 | Feeling sick | thermometer, fever | The first API error; any after that |
-| Party | cheer, encore, committed, shipped, victory | The first test pass; later passes; a commit; a push, or a pull request opened or merged (`shipKind` in `src/rules.js`); a clean end to the session |
+| Party | cheer, encore, committed, opened, shipped, victory | The first test pass; later passes; a commit, or a branch merged into another; a pull request opened: a paper plane; a push, a pull request merged, or a release (`shipKind` in `src/rules.js`); a clean end to the session |
 | Asleep | nap, deep, night | Just dozed off; still asleep later (`DEEP_SLEEP_AFTER_MS`); the session is over |
 
 Poses that last also move on as they run: a long read turns the page, and a

@@ -2,12 +2,12 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { homeOf } from '../src/mates.js'
-import { BAND, BO, LOOK, START, card, engine, pictures } from './testkit'
+import { BAND, BO, HERE, LOOK, START, THERE, card, engine, pictures } from './testkit'
 
 describe('later sessions', () => {
   /** A new chat, with these mates made in earlier ones. */
-  const open = async ($: any, on: any, store: Record<string, unknown>) => {
-    const { clock, kept } = engine(on, { store }), start = async () => { await $.session.start(START); await clock.settle() }
+  const open = async ($: any, on: any, store: Record<string, unknown>, chat = { id: HERE }) => {
+    const { clock, kept } = engine(on, { store, chat }), start = async () => { await $.session.start(START); await clock.settle() }
     await start()
 
     return { clock, kept, start, ui: await $.ui.mount({ ...BAND, surface: 'desktop' }) }
@@ -209,6 +209,29 @@ describe('later sessions', () => {
     await ui.press({ key: 'no' })
     await start()
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  for (const said of ['no', 'yes'] as const) test(`a chat that began as a copy of another asks for itself, though you said ${said} there`, async ($, on) => {
+    const chat = { id: HERE }, { ui, start } = await open($, on, { mates: [BO] }, chat)
+    await ui.press({ key: said })
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()   // the same chat, opened again: you have answered
+    chat.id = THERE
+    await start()
+    expect(await ui.find({ type: 'Text', text: 'Bring Bo into this chat?' })).toBeDefined()
+    await ui.press({ key: 'no' })
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()   // and what you say here goes for this one
+    await ui.unmount()
+  })
+
+  test('while Shellmate is off no chat asks, a new one or a copy', async ($, on) => {
+    const chat = { id: HERE }, { ui, start } = await open($, on, { when: 'never', mates: [BO] }, chat)
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
+    chat.id = THERE
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
     await ui.unmount()
   })
 

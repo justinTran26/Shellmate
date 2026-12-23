@@ -77,7 +77,7 @@ describe('the session', () => {
   test('your answer in this chat outlives /clear', async ($, on) => {
     const { clock } = engine(on, { store: { mates: [BO] } }), saved: unknown[] = []
     on('classic.SessionStart', () => ({}))
-    on('state.set', (_, e, next) => { if (e.lasts) saved.push((e.value as { value: unknown }).value); return next(e) })
+    on('state.set', (_, e, next) => { if (e.lasts && e.key === 'choice') saved.push((e.value as { value: unknown }).value); return next(e) })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

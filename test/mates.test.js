@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
+import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -239,4 +239,19 @@ test("how he looks is told too, and who needs you is known by name as far as the
   const named = (id, name, needsYou) => ({ ...card(id, {}, { needsYou }), look: { ...DEFAULT_APPEARANCE, name } });
   assert.deepEqual(callersIn({ cards: [named("a", "Bo", true), named("b", "Zed", false)], needing: 0 }), ["Bo"]);
   assert.equal(callersIn({ cards: [named("a", "Bo", true)], needing: 2 }).length, 3);
+});
+
+const ASKED = { state: "waiting", tool: "", variant: "question", label: "Waiting for you", detail: "Commit this work?", needsYou: true };
+
+test("a chat that ended with a question comes after those that stand still, and before the rest", () => {
+  const cards = [card("quiet", { quiet: NOW - 1000 }), card("busy"), card("asked", {}, ASKED), card("stands", {}, { state: "waiting", variant: "notice", needsYou: true }), card("error", {}, { state: "sick", variant: "thermometer", needsYou: true })];
+  const seen = crowd(cards, NOW);
+  assert.deepEqual([...seen.cards, ...seen.rest].map(c => c.id).slice(0, 5), ["stands", "asked", "error", "busy", "quiet"].slice(0, [...seen.cards, ...seen.rest].length));
+  assert.ok(isAsked(card("a", {}, ASKED).scene));
+  assert.ok(!isAsked(card("b", {}, { state: "waiting", variant: "notice", needsYou: true }).scene));
+  assert.equal(restAfter(card("a", {}, ASKED).scene), STUCK_MS);
+});
+
+test("other chats are told that he needs you, and never what he asked", () => {
+  assert.ok(!JSON.stringify(card("a", {}, ASKED)).includes("Commit this work"));
 });

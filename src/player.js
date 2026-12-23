@@ -14,7 +14,8 @@ export function viewOf(pet, cur) {
     kind: (active && active.kind) || "",                        // what a shell command is for, where the event said (see events.js)
     ships: (active && active.ships) || "",                      // what it ships, if it works (see shipKind in rules.js)
     others: Math.max(0, pet.stack.length - 1),                  // other tool calls running at the same time
-    asking: asking ? { tool: asking.tool, target: asking.target } : null,   // what it wants your go-ahead for
+    asking: asking ? { tool: asking.tool, target: asking.target, ships: asking.ships || "", card: asking.card || "" } : null,   // what it wants your go-ahead for
+    question: asking ? "" : pet.question,                       // what it asked you at the end of its turn
     babies: pet.babies + pet.swarm,                             // helpers at work: called in this turn, or still out from an earlier one
     hatch: pet.hatched ? cur - pet.hatchedAt : Infinity,        // ms since hatching
     stats: pet.stats(),

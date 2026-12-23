@@ -33,7 +33,7 @@ test("caption says what the pet is doing", () => {
   assert.deepEqual(cap({ state: "working", tool: "Mcp", target: "" }), { label: "Using a connector", detail: "" }, "the previewed pose");
   const asked = { state: "waiting", tool: "AskUserQuestion", act: { variant: "notice" } };
   assert.equal(caption(asked).detail, "Asked you a question");
-  assert.equal(caption({ ...asked, act: { variant: "wave" } }).detail, "Still waiting for you");
+  assert.deepEqual(cap({ ...asked, act: { variant: "wave" } }), { label: "Still waiting for you", detail: "Asked you a question" }, "he insists, and goes on saying what he wants");
   assert.equal(caption({ state: "waiting", tool: "", act: { variant: "notice" } }).detail, "Needs your go-ahead");
   assert.deepEqual(cap({ state: "idle" }), { label: "Thinking", detail: "" });
   assert.equal(caption({ state: "dizzy" }).detail, "Going in circles: same call, same answer");
@@ -84,7 +84,7 @@ test("caption: calls running at once are counted, and a permission request says 
   assert.deepEqual(caption(asking), { label: "Waiting for you", detail: "Wants your OK to run a command", full: "Wants your OK to run a command: npm publish" });
   assert.equal(caption({ ...asking, asking: { tool: "mcp__mail__send", target: "" } }).detail, "Wants your OK to use a connector");
   assert.equal(caption({ ...asking, asking: { tool: "Mystery", target: "" } }).detail, "Wants your OK to use a tool");
-  assert.equal(caption({ ...asking, act: { variant: "impatient" } }).detail, "Really needs you now");
+  assert.deepEqual(caption({ ...asking, act: { variant: "impatient" } }), { label: "Really needs you now", detail: "Wants your OK to run a command", full: "Wants your OK to run a command: npm publish" });
   assert.equal(caption({ state: "sick", facts: { sickCause: "rate_limit" }, act: { variant: "thermometer" } }).detail, "Hit a rate limit, so the turn stopped");
   assert.equal(caption({ state: "sick", facts: { sickCause: "" }, act: { variant: "thermometer" } }).detail, "An API error ended the turn");
 });
@@ -203,4 +203,43 @@ test("the README lists every command of the plugin, and nothing it says names on
     assert.ok(commands.includes(command), command);
     assert.ok(!word || COMMAND_WORDS.includes(word) || /^(?:brings|makes|and|turn|turns|to)$/.test(word), command + " " + word);
   }
+});
+
+const KINDS = {
+  commit: ["Committing", "Committed the changes", "The commit failed", "Wants your OK to commit"],
+  join: ["Merging a branch", "Merged a branch", "The merge failed", "Wants your OK to merge a branch"],
+  push: ["Pushing", "Pushed the changes", "The push failed", "Wants your OK to push"],
+  pr: ["Opening a pull request", "Opened a pull request", "The pull request failed", "Wants your OK to open a pull request"],
+  merge: ["Merging a pull request", "Merged a pull request", "The merge failed", "Wants your OK to merge a pull request"],
+  release: ["Publishing a release", "Published a release", "The release failed", "Wants your OK to publish a release"],
+};
+
+test("whatever is shipped goes by its own name: while he is at it, when it is done, when it fails, and when he wants your OK", () => {
+  for (const [ships, [atIt, done, failed, wants]] of Object.entries(KINDS)) {
+    const call = { tool: "Bash", target: "x", ships };
+    assert.equal(caption({ state: "working", ...call }).label, atIt);
+    assert.equal(caption({ state: "working", tool: "mcp__github__x", target: "", ships }).label, atIt, "through a connector too");
+    assert.equal(caption({ state: "party", facts: { partyCause: ships }, act: { variant: ["commit", "join"].includes(ships) ? "committed" : ships === "pr" ? "opened" : "shipped" } }).detail, done);
+    assert.equal(caption({ state: "sad", facts: { sadCause: ships }, act: { variant: "wince" } }).detail, failed);
+    assert.equal(caption({ state: "waiting", tool: "", asking: call, act: { variant: "notice" } }).detail, wants);
+    assert.equal(describeEvent({ type: "waiting", ...call }), "Asked for your OK to " + wants.slice("Wants your OK to ".length));
+    assert.ok(describeEvent({ type: "tool_start", ...call }).startsWith(atIt));
+    assert.equal(describeEvent({ type: "tool_end", ok: true, ...call }), done);
+  }
+  assert.equal(caption({ state: "working", tool: "Bash", target: "npm test && git push", ships: "push", act: { variant: "test" } }).label, "Running the tests", "the tests come first");
+  assert.equal(caption({ state: "working", tool: "Bash", target: "x", ships: "constructor" }).label, "Running", "nothing but these");
+  assert.equal(caption({ state: "working", tool: "Bash", target: "", act: { variant: "pr" } }).label, "Opening a pull request", "a previewed pose is named for itself");
+});
+
+test("a question is said in its own words, and the app's cards say what they are about", () => {
+  const ask = (more, variant = "question") => caption({ state: "waiting", tool: "", act: { variant }, ...more });
+  assert.deepEqual(ask({ question: "Commit this work?" }), { label: "Waiting for you", detail: "Commit this work?", full: "" });
+  const long = "Should I " + "really ".repeat(20) + "do it?", said = ask({ question: long });
+  assert.ok(said.detail.length <= DETAIL_MAX);
+  assert.equal(said.full, long);
+  assert.equal(ask({ tool: "AskUserQuestion", target: "Which one? (+1 more)" }, "notice").detail, "Which one? (+1 more)");
+  const card = (kind, variant = "notice") => ask({ asking: { tool: "mcp__x__y", target: "", card: kind } }, variant).detail;
+  assert.deepEqual(["chat", "app", "site", "folder"].map(kind => card(kind)), ["Asked if this should be a new chat", "Wants your OK to use an app", "Wants your OK to use a website", "Wants you to pick a folder"]);
+  assert.equal(card("app", "impatient"), "Wants your OK to use an app");
+  assert.equal(describeEvent({ type: "turn_end", question: "Commit this work?" }), "Asked you: Commit this work?");
 });

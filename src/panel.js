@@ -67,16 +67,16 @@ export class PanelPet {
   }
 
   /** What the session is in the middle of. */
-  #going() { return { busy: this.mapper.busy, helpers: this.mapper.helpers, begun: this.mapper.begun }; }
+  #going() { return { busy: this.mapper.busy, helpers: this.mapper.helpers, question: this.mapper.question, begun: this.mapper.begun }; }
 
-  /** Hatch now, because you just asked for him. If a turn is going on he joins in with what it is at; if not, it is your turn, or that of the helpers still out. */
+  /** Hatch now, because you just asked for him. If a turn is going on he joins in with what it is at; if not, it is your turn, or that of the helpers still out, or a question is open. */
   hatch() {
     if (this.player.pet.hatched) return;
-    const { busy, helpers, begun, isQuiet, held } = this.egg ?? { ...this.#going(), isQuiet: true, held: [] };
+    const { busy, helpers, question, begun, isQuiet, held } = this.egg ?? { ...this.#going(), isQuiet: true, held: [] };
     this.egg = null;
     this.player.push({ type: "prompt" });
-    if (!busy) this.player.push({ type: "turn_end", helpers });
-    this.isNewcomer = !busy && !helpers && isQuiet;
+    if (!busy) this.player.push({ type: "turn_end", helpers, question });
+    this.isNewcomer = !busy && !helpers && !question && isQuiet;
     for (const event of [...begun, ...held]) this.player.push(event);
   }
 

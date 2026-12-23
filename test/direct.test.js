@@ -116,7 +116,7 @@ test("dizzy, sick, party and sleep each follow their cause", () => {
   assert.equal(pick("party", { partyCause: "tests", passed: 1 }), "cheer");
   assert.equal(pick("party", { partyCause: "tests", passed: 2 }), "encore");
   assert.equal(pick("party", { partyCause: "end", passed: 2 }), "victory");
-  assert.deepEqual(["commit", "push", "pr", "merge"].map(partyCause => pick("party", { partyCause, passed: 2 })), ["committed", "shipped", "shipped", "shipped"]);
+  assert.deepEqual(["commit", "join", "pr", "push", "merge", "release"].map(partyCause => pick("party", { partyCause, passed: 2 })), ["committed", "committed", "opened", "shipped", "shipped", "shipped"]);
   assert.equal(pick("asleep", { since: 100 }), "nap");
   assert.equal(pick("asleep", { since: DEEP_SLEEP_AFTER_MS }), "deep");
   assert.equal(pick("asleep", { ended: true, since: 100 }), "night");
@@ -147,8 +147,8 @@ test("a no gets a nod and a compaction a sigh, before anything else he has on hi
 test("only a push on a Friday afternoon makes him sweat", () => {
   const push = (facts, ships = "push") => pick("working", facts, { tool: "Bash", target: "git push", ships });
   assert.equal(push({ isFriday: true }), "friday");
-  assert.equal(push({}), "git");
-  assert.equal(push({ isFriday: true }, "commit"), "git");
+  assert.equal(push({}), "push");
+  assert.equal(push({ isFriday: true }, "commit"), "commit");
   assert.equal(push({ isFriday: true }, ""), "git", "a rehearsal is not one");
 });
 
@@ -159,4 +159,16 @@ test("what he wears follows from facts: a crown until you write again, a nightca
   assert.equal(wearing({ state: "working", facts: { ...all, crowned: false } }), "festive", "up late is not in bed");
   assert.equal(wearing({ state: "asleep", facts: {} }), "");
   assert.equal(wearing({ state: "egg" }), "");
+});
+
+test("whatever is on its way out of the door has a pose of its own, by command or through a connector, but tests come first", () => {
+  const poses = { commit: "commit", join: "merge", merge: "merge", push: "push", release: "push", pr: "pr" };
+  for (const [ships, pose] of Object.entries(poses)) {
+    assert.equal(pick("working", {}, { tool: "Bash", target: "x", kind: "git", ships }), pose);
+    assert.equal(pick("working", {}, { tool: "mcp__github__x", target: "", ships }), pose);
+  }
+  assert.equal(pick("working", {}, { tool: "Bash", target: "npm test && git push", kind: "test", ships: "push" }), "test");
+  assert.equal(pick("working", {}, { tool: "Bash", target: "git status", kind: "git", ships: "" }), "git");
+  assert.equal(pick("working", {}, { tool: "mcp__github__list", target: "" }), "plug");
+  assert.equal(pick("working", {}, { tool: "Bash", target: "x", kind: "run", ships: "constructor" }), "run", "nothing but these");
 });

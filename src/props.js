@@ -177,6 +177,13 @@ export function question(p, x = 48, y = 4) {
   p.layer(() => p.art(["..XXXXXX..", ".XXXXXXXX.", "XXX....XXX", "XXX....XXX", ".......XXX", ".....XXXX.", "....XXXX..", "....XXX...", "....XXX...", "..........", "..........", "....XXX...", "....XXX..."], x, y, HUE.orange));
 }
 
+/** A board on a stick with a question mark on it, its top at `y`. */
+export function board(p, y) {
+  p.layer(() => p.box(53, y + 15, 2, 14 - y, "#a5714d"));
+  p.layer(() => p.round(45, y, 18, 17, 2, HUE.orange));
+  p.art(["..XXXX..", ".XX..XX.", ".XX..XX.", ".....XX.", "....XX..", "...XX...", "...XX...", "........", "...XX...", "...XX..."], 50, y + 3, WHITE);
+}
+
 export function exclamation(p, x, y) {
   p.layer(() => { p.round(x, y, 5, 12, 1, HUE.red, true); p.round(x, y + 15, 5, 4, 1, HUE.red, true); });
 }
@@ -229,6 +236,32 @@ export function parcel(p, drop) {
   p.layer(() => { p.round(45, 13, 17, 14, 1, card); if (drop <= 0) p.box(52, 13, 3, 14, "#ecd2a4"); });
 }
 
+/** A cardboard box that stands open, and the sheet that goes into it, `drop` pixels above where it ends up. See parcel for the box when it is shut. */
+export function openBox(p, drop) {
+  const card = "#c9925c";
+  p.layer(() => { p.line([46, 15], [42, 11], 2, shade(card)); p.line([61, 15], [65, 11], 2, shade(card)); });
+  p.layer(() => { p.box(48, 16 - drop, 11, 9, PAPER); p.cut(() => p.box(40, 17, 30, 20, WHITE)); });
+  if (drop > 2) p.box(50, 18 - drop, 7, 1, HUE.text);
+  if (drop > 4) p.box(50, 20 - drop, 5, 1, HUE.text);
+  p.layer(() => { p.round(45, 16, 17, 11, 1, card); p.box(45, 16, 17, 1, shade(card)); });
+  p.box(49, 21, 5, 1, "#ecd2a4");
+}
+
+/** A rocket without its fire. */
+function hull(p) {
+  p.layer(() => { p.poly([[49, 13], [45, 19], [45, 22], [50, 19]], HUE.red); p.poly([[58, 13], [62, 19], [62, 22], [57, 19]], HUE.red); });
+  p.layer(() => { p.poly([[53, 1], [54, 1], [58, 8], [58, 20], [49, 20], [49, 8]], "#f2f3f8"); p.inside(() => { p.box(48, 0, 12, 6, HUE.red); p.box(56, 6, 3, 15, "#cfd3e2"); }); });
+  p.layer(() => p.oval(53, 11, 2, 2, HUE.blue, true));
+  p.put(52, 10, WHITE);
+}
+
+/** A rocket that is about to go. `dx` shakes it, and `smoke` 0..1 is how far its smoke has spread. */
+export function launch(p, dx, smoke) {
+  p.at(dx, 1, () => hull(p));
+  const r = 1.5 + smoke * 2, out = 3 + smoke * 4;
+  p.layer(() => { for (const [x, k] of [[53, 1], [53 - out, 0.9], [54 + out, 0.9]]) p.oval(Math.round(x), 26, r * k + 0.6, r * k, "#e8eaf2", true); });
+}
+
 /** A rocket on its way up, and the air rushing past it. It goes round every 0.8 seconds. */
 export function rocket(p, t) {
   const y = Math.round(Math.sin(t / 0.8 * 2 * Math.PI)), burn = Math.floor(t / 0.08) % 2, down = Math.floor(t / 0.8 * 28);
@@ -236,11 +269,24 @@ export function rocket(p, t) {
   p.at(0, y, () => {
     p.layer(() => { p.poly([[50, 20], [57, 20], [55, 27 + burn], [53.5, 29], [52, 27 + burn]], HUE.orange); });
     p.box(52, 20, 3, 4 + burn, HUE.gold);
-    p.layer(() => { p.poly([[49, 13], [45, 19], [45, 22], [50, 19]], HUE.red); p.poly([[58, 13], [62, 19], [62, 22], [57, 19]], HUE.red); });
-    p.layer(() => { p.poly([[53, 1], [54, 1], [58, 8], [58, 20], [49, 20], [49, 8]], "#f2f3f8"); p.inside(() => { p.box(48, 0, 12, 6, HUE.red); p.box(56, 6, 3, 15, "#cfd3e2"); }); });
-    p.layer(() => p.oval(53, 11, 2, 2, HUE.blue, true));
-    p.put(52, 10, WHITE);
+    hull(p);
   });
+}
+
+/** The sign for a pull request: a line that goes on, and one that wants to join it. 12 wide and 10 high, from (x, y). */
+export function pullSign(p, x, y) {
+  p.art(["XXX....X....", "X.X...X.....", "XXX..XXXXX..", ".X....X...X.", ".X.....X..X.", ".X........X.", ".X........X.", "XXX......XXX", "X.X......X.X", "XXX......XXX"], x, y, HUE.purple);
+}
+
+/** A paper plane with its nose at (x, y), flying up to the right. */
+export function plane(p, x, y) {
+  p.layer(() => { p.poly([[x, y], [x - 16, y + 5], [x - 10, y + 8]], WHITE); p.poly([[x, y], [x - 10, y + 8], [x - 8, y + 14], [x - 6, y + 10]], "#cfd6ea"); p.poly([[x, y], [x - 6, y + 9], [x - 1, y + 12]], WHITE); });
+}
+
+/** Two pieces of a puzzle, each `gap` pixels away from where they fit together. */
+export function pieces(p, gap) {
+  p.layer(() => { p.round(45 - gap, 9, 8, 13, 1, HUE.blue); p.cut(() => p.oval(52 - gap, 15, 2, 2, WHITE, true)); });
+  p.layer(() => { p.round(54 + gap, 9, 8, 13, 1, HUE.orange); p.oval(52 + gap, 15, 1.6, 1.6, HUE.orange, true); });
 }
 
 /** A top hat standing on its brim's far side, with somebody in it. `out` is how far out each of `xs` has come, in pixels. */

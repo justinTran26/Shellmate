@@ -453,3 +453,53 @@ test("somebody who comes in late can hear which calls are going on: the session'
   mapper.map(post("Stop"));
   assert.deepEqual(mapper.begun, []);
 });
+
+/** A turn that ends with these last words, after the app's box, if there is one: the question that is open afterwards. */
+const BOX = "mcp__ccd_turn__wrap_up";
+const turn = (mapper, words, box, answer = "Shown.", prompt = {}) => mapAll(mapper, [
+  post("UserPromptSubmit", { prompt: "go on", ...prompt }), ...(box ? [pre("w", BOX, box), done("w", BOX, box, answer)] : []), post("Stop", { last_assistant_message: words }),
+]).find(e => e.type === "turn_end").question ?? "";
+
+test("a question at the end of a turn is known from the app's box, or from the last line of the reply", () => {
+  const ends = (...args) => turn(new HookMapper(), ...args);
+  assert.equal(ends("All done.", { recap: "It works.", ask: "Commit this work?" }), "Commit this work?");
+  assert.equal(ends("All done.", { recap: "It works." }), "", "a box that only tells you something");
+  assert.equal(ends("All done.", { recap: "It works.", ask: "Commit this work?" }, "Not shown: that button would do nothing."), "", "a box you never saw");
+  assert.equal(ends("All done.\n\nShall I push it?"), "Shall I push it?");
+  assert.equal(ends("Shall I push it?\n\nIt can wait."), "");
+  assert.equal(ends("Done. Anything else?"), "", "that is only manners");
+});
+
+test("your answer closes a question, but a turn that began by itself does not", () => {
+  const mapper = new HookMapper(), box = { recap: "It works.", ask: "Commit this work?" };
+  assert.equal(turn(mapper, "Done.", box), "Commit this work?");
+  assert.equal(turn(mapper, "The build is through.", undefined, "", { source: "system" }), "Commit this work?", "you have not answered yet");
+  assert.equal(turn(mapper, "Done.", { recap: "All is well." }, "Shown.", { source: "system" }), "", "the app took the box away");
+  assert.equal(turn(mapper, "Done.", box), "Commit this work?");
+  assert.equal(turn(mapper, "Committed."), "");
+});
+
+test("a card of the desktop app makes him wait from the moment it is up until you have answered", () => {
+  const cards = [["mcp__ccd_session__start_session", { initiation: "offer", title: "x" }, "chat"], ["mcp__computer-use__request_access", { apps: ["Notes"] }, "app"],
+    ["mcp__Claude_Browser__request_access", { url: "https://example.test" }, "site"], ["mcp__ccd_directory__request_directory", {}, "folder"]];
+  for (const [tool, input, card] of cards) {
+    const mapper = new HookMapper(), up = mapAll(mapper, [post("UserPromptSubmit"), pre("c", tool, input)]);
+    assert.deepEqual(up.slice(1).map(e => [e.type, e.card ?? ""]), [["tool_start", ""], ["waiting", card]]);
+    const pet = petAfter(up);
+    assert.equal(pet.stateAt(pet.lastEventAt + 1), "waiting", card);
+    petAfter(mapAll(mapper, [done("c", tool, input, "Allowed")]), pet);
+    assert.notEqual(pet.stateAt(pet.lastEventAt + 1), "waiting", card);
+  }
+  for (const [tool, input] of [["mcp__ccd_session__start_session", { initiation: "user_asked" }], ["mcp__ccd_directory__request_directory", { path: "/x" }], ["mcp__drive__request_access", {}]])
+    assert.deepEqual(mapAll(new HookMapper(), [pre("c", tool, input)]).map(e => e.type), ["tool_start"], tool);
+  assert.deepEqual(mapAll(new HookMapper(), [pre("c", cards[1][0], cards[1][1], { agent_id: "h1", agent_type: "helper" })]).filter(e => e.type === "waiting"), [], "a helper's");
+});
+
+test("a permission request knows what it would ship, and a question put to you is kept in its words", () => {
+  const command = { command: "git add . && git commit -m x" };
+  const [, asks] = mapAll(new HookMapper(), [pre("t", "Bash", command), post("PermissionRequest", { tool_name: "Bash", tool_input: command })]);
+  assert.deepEqual([asks.type, asks.ships], ["waiting", "commit"]);
+  assert.equal(describeAsk(post("PermissionRequest", { tool_name: "Bash", tool_input: command })).ships, "commit");
+  const [asked] = mapAll(new HookMapper(), [pre("q", "AskUserQuestion", { questions: [{ question: "Which one?" }, { question: "And when?" }] })]);
+  assert.equal(asked.target, "Which one? (+1 more)");
+});

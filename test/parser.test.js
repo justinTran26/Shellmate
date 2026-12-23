@@ -313,3 +313,13 @@ test("a chat is called what it was last renamed to, whatever else the end of its
   assert.equal(chatTitle(named("Cut off").slice(9) + "\n" + named("Whole") + "\n" + named("Half").slice(0, -9)), "Whole");
   for (const nothing of ["", quoted, named(""), named(7), '{"type":"custom-title"}']) assert.equal(chatTitle(nothing), "", nothing);
 });
+
+test("a replay knows what a turn ended with asking, and waits at the app's cards", () => {
+  const BOX = "mcp__ccd_turn__wrap_up", said = (t, id, text) => says(t, id, [{ type: "text", text }], { stop_reason: "end_turn" });
+  const ends = (...lines) => parse(user(0, "Go on"), ...lines).filter(e => e.type === "turn_end").map(e => e.question ?? "");
+  assert.deepEqual(ends(says(1, "m1", [use("w", BOX, { recap: "It works.", ask: "Commit this work?" })]), user(2, [result("w", "Shown.")]), said(3, "m2", "All done.")), ["Commit this work?"]);
+  assert.deepEqual(ends(says(1, "m1", [use("w", BOX, { ask: "Commit this work?" })]), user(2, [result("w", "Not shown: no.")]), said(3, "m2", "All done.")), [""]);
+  assert.deepEqual(ends(said(1, "m1", "Done.\n\nShall I push it?"), user(5, "Yes"), said(6, "m2", "Pushed.")), ["Shall I push it?", ""]);
+  const ev = parse(user(0, "Go on"), says(1, "m1", [use("c", "mcp__computer-use__request_access", { apps: ["Notes"] })]), user(200, [result("c", "Allowed")]));
+  assert.deepEqual(ev.filter(e => e.type === "waiting").map(e => e.card), ["app"]);
+});

@@ -95,10 +95,11 @@ claude plugin uninstall shellmate@shellmate
 1. **Design him.** Press **Design your Shellmate**, make your choices, and press
    **Hatch**.
 2. **Work as usual.** He acts out what Claude is doing, with a line beside him in
-   plain words, and turns to you when Claude needs your OK.
-3. **Open another chat.** It asks **Bring Pip into this chat?**, or whatever you
-   named him. One click and he is in. Go on working and the question goes away by
-   itself; press **Always bring him** and he comes without asking.
+   plain words, and turns to you when Claude needs your OK or asks you something.
+3. **Open another chat.** While Shellmate is on, every new chat asks **Bring Pip
+   into this chat?**, or whatever you named him. One click and he is in. Go on
+   working and the question goes away by itself; press **Always bring him** and he
+   comes without asking.
 
 Click his name to change his look, swap him for another, or send him home, and
 **Cancel** if you change your mind. If you would rather type:
@@ -126,13 +127,18 @@ your mate: the word `shellmate` by itself, or one of the commands above.
 It keeps a small file in your Claude Code folder: the mates you designed, and,
 while a chat is in use, a card so that your other chats can show it. The card has
 the chat's title, its project folder's name and a few words such as "Running the
-tests". It never holds your prompts, files, commands or their output.
+tests". It never holds your prompts, files, commands or their output. When Claude
+ends a turn with a question, he shows it in that chat only, until you write again.
 [SECURITY.md](SECURITY.md) has the full list, and says how to report a problem.
 
 ## Questions
 
 **Does it work in the terminal?** Not yet. A terminal cannot show his picture, so
 Shellmate does not offer itself there.
+
+**Why does a cloud chat not ask me?** A cloud chat runs on another computer, and
+plugins you installed on yours do not run there. Shellmate asks in the chats that run
+on your own computer.
 
 **Does he use up my tokens?** No. He listens to what the session is doing already
 and asks the model nothing.
@@ -147,6 +153,9 @@ at once.
 happened there for 15 minutes, or other chats matter more right now. It is back when
 you write there. **+3 more** at the end of the row counts those there is no room for,
 and says how many of them need you: click it to see them.
+
+**What does "Needs you" mean?** Claude wants your OK there, or ended its turn with a
+question, such as whether to commit. Click it to go to that chat and answer.
 
 **What does "Stopped" mean?** An error ended the turn there, such as a rate limit, and
 nothing goes on until you write in that chat. It waits in the row for up to five hours.

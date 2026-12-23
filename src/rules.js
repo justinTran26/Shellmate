@@ -166,15 +166,23 @@ export function commandKind(command) {
 const GIT = "^git(?:\\s+(?:-[Cc]\\s+\\S+|-\\S+))*\\s+";
 /** The ways to ship something, the biggest first: what a step of a command has to look like, and what makes it only a rehearsal. */
 const SHIPPING = [
-  ["merge", /^gh\s+pr\s+merge\b/, /\s--(?:auto|disable-auto|help)\b/],
-  ["pr", /^gh\s+pr\s+create\b/, /\s--(?:dry-run|help)\b/],
+  ["release", /^(?:gh\s+release\s+create|(?:npm|pnpm|yarn|bun|cargo)\s+publish)\b/, /\s(?:-n|--dry-run|--draft|--help)(?:\s|$)/],
+  ["merge", /^(?:gh\s+pr|glab\s+mr)\s+merge\b/, /\s--(?:auto|disable-auto|help)\b/],
+  ["pr", /^(?:gh\s+pr|glab\s+mr)\s+create\b/, /\s--(?:dry-run|help)\b/],
   ["push", new RegExp(GIT + "push(?:\\s|$)"), /\s(?:-[nd]|--dry-run|--delete|--help)(?:\s|$)/],
+  // Your own branches. Taking in what others did ("git merge origin/main") puts nothing out of the door.
+  ["join", new RegExp(GIT + "merge(?:\\s|$)"), /\s(?:--(?:abort|quit|squash|no-commit|ff-only|help)(?:\s|$)|(?:origin|upstream)\/)/],
   ["commit", new RegExp(GIT + "commit(?:\\s|$)"), /\s(?:--dry-run|--help)(?:\s|$)/],
 ];
 /** The same through a connector: the end of the tool's name. */
-const SHIPPING_TOOLS = [["merge", /merge_pull_request$/], ["pr", /create_pull_request$/], ["push", /push_files$/]];
+const SHIPPING_TOOLS = [
+  ["release", /create_release$/], ["merge", /merge_(?:pull|merge)_request$/], ["pr", /create_(?:pull|merge)_request$/], ["push", /push_files$/], ["commit", /create_or_update_file$/],
+];
 
-/** What a call ships if it works: "commit", "push", "pr" (opens a pull request), "merge" (merges one), or "" for nothing. */
+/**
+ * What a call ships if it works: "commit", "join" (merges one branch into another), "push", "pr" (opens a pull request),
+ * "merge" (merges one), "release" (publishes), or "" for nothing.
+ */
 export function shipKind(tool, command) {
   if (toolFamily(tool) === "Mcp") return SHIPPING_TOOLS.find(([, re]) => re.test(tool))?.[0] ?? "";
   if (tool !== "Bash") return "";
@@ -184,7 +192,15 @@ export function shipKind(tool, command) {
 
 /** What git and gh print when nothing was shipped after all. The exit status alone does not say, for the same reasons as with tests. */
 const NOT_SHIPPED = /^Everything up-to-date|\bnothing (?:added )?to commit\b|\bno changes added to commit\b|^\s*! \[(?:remote )?rejected\]|^(?:error|fatal): /m;
-export const wasShipped = output => !NOT_SHIPPED.test(String(output || "").slice(-20000));
+/** And what they print when it was, whatever else is there: "git commit && git status" ends with "nothing to commit" because it worked. */
+const DID_SHIP = Object.freeze({ commit: /^\[[^\]\n]+ [0-9a-f]{7,40}\] /m, push: /^\s*(?:[0-9a-f]{7,40}\.\.[0-9a-f]{7,40}|\* \[new (?:branch|tag)\])\s/m });
+/** @param {string} [ships] what it was to ship (see shipKind) */
+export function wasShipped(output, ships = "") {
+  const text = String(output || "").slice(-20000);
+  if (/^\s*! \[(?:remote )?rejected\]/m.test(text)) return false;
+  if (ships === "join" && /^Already up[ -]to[ -]date/m.test(text)) return false;
+  return Boolean(DID_SHIP[ships]?.test(text)) || !NOT_SHIPPED.test(text);
+}
 
 /**
  * What a shell call is for, from its whole input: { kind, ships } (see commandKind and shipKind). One started in the
@@ -218,6 +234,51 @@ export function fileKind(path) {
 
 /** Tools that stop and ask the user something. While one runs, the pet is waiting for you. */
 export const ASK_TOOLS = Object.freeze(["AskUserQuestion", "ExitPlanMode"]);
+
+/** The desktop app's own calls that put a card in front of you and come back with your answer. What the card is about, the name, and when it does. */
+const CARDS = [
+  ["chat", /^mcp__ccd_session__start_session$/, input => input.initiation === "offer"],
+  ["app", /^mcp__computer-use__request_access$/],
+  ["site", /^mcp__Claude_Browser__request_access$/],
+  ["folder", /^mcp__ccd_directory__request_directory$/, input => !input.path],   // with a path it may be allowed without asking
+];
+/** What a call that waits at such a card wants: "chat", "app", "site", "folder", or "" when it does not wait. */
+export const cardKind = (tool, input) => CARDS.find(([, re, when]) => re.test(tool) && (!when || when(input || {})))?.[0] ?? "";
+
+/* ---- a question at the end of a turn ---- */
+
+/** A question is kept up to this long, in characters. */
+export const QUESTION_MAX = 200;
+const oneLine = text => String(text ?? "").replace(/\s+/g, " ").trim();
+const kept = text => oneLine(text).slice(0, QUESTION_MAX);
+
+/** The call Claude ends a turn with in the desktop app. If it wants something from you, the app shows that in a box with buttons. */
+export const WRAP_UP = "mcp__ccd_turn__wrap_up";
+/** The question in it, or "" when nothing is waiting for you. */
+export const askedInBox = input => (typeof input?.ask === "string" ? kept(input.ask) : "");
+/** Whether the app took it: it turns down a box with a button that would do nothing, and says so. */
+export const wasBoxShown = output => !/^\s*Not shown\b/.test(String(output || ""));
+
+/** What AskUserQuestion asks: the first question, and how many more there are. */
+export function askedIn(input) {
+  const list = Array.isArray(input?.questions) ? input.questions.map(q => kept(q?.question)).filter(Boolean) : [];
+  return list.length > 1 ? list[0] + " (+" + (list.length - 1) + " more)" : list[0] ?? "";
+}
+
+/** Questions that are only good manners: they ask what you want next, which it is your turn to say anyway. */
+const MANNERS = /\banything else\b|\bhelp (?:you )?(?:with|today)\b|\bhow can i help\b|^what\b.*\bnext\?$/i;
+
+/**
+ * The question a reply ends with, or "" if it does not end with one. Only its last line counts: a question further up has
+ * been answered since, or was never meant for you.
+ */
+export function lastQuestion(text) {
+  const line = String(text ?? "").trimEnd().split("\n").pop().trim();
+  const words = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^(?:[-*+>]|#+|\d+[.)])\s+/, "").replace(/[*_`]+/g, "").replace(/[)"\u201d\u2019']+$/, "").trim();
+  if (!words.endsWith("?")) return "";
+  const question = words.split(/(?<=[.!?:])\s+/).pop();
+  return MANNERS.test(question) ? "" : kept(question);
+}
 
 /** Tools that behave like another tool, as far as the pet is concerned. */
 const TOOL_FAMILIES = Object.freeze({

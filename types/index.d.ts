@@ -61,6 +61,7 @@ declare module 'claude-code' {
       unfolded: Shaped<boolean>
       view: Shaped<View>
       choice: Shaped<Choice>
+      chosenIn: Shaped<string>
     }
   }
 }

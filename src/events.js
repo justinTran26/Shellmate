@@ -10,8 +10,8 @@
  *     target: "npm test",     // file path, command or query: what the pet says it is working on (cut to 200 characters)
  *     kind: "test",           // optional, shell commands: what the command is for ("test", "git", "install", "run"; see
  *                             // commandKind in rules.js), judged on the whole command where the target is only its start
- *     ships: "push",          // optional: what the call ships: "commit", "push", "pr" or "merge" (see shipKind in rules.js). On a
- *                             // tool_end only if it did
+ *     ships: "push",          // optional: what the call ships, or wants your OK to ship: "commit", "join", "push", "pr", "merge" or
+ *                             // "release" (see shipKind in rules.js). On a tool_end only if it did
  *     id: 7,                  // optional: pairs a tool_end (or a permission request) with its tool_start
  *     key: "1k2j3h",          // optional: identifies the exact call, so repeats can be spotted (see callKey)
  *     reply: 12,              // optional: which reply from the model this belongs to; calls in one reply run back to back
@@ -26,6 +26,8 @@
  *     command: true,          // prompt, optional: a slash command
  *     queued: true,           // prompt, optional: typed while the agent was busy, delivered mid-turn
  *     interrupted: true,      // turn_end, optional: the user stopped the turn
+ *     question: "Commit?",    // turn_end, optional: what the agent asked the user at the end of it (cut to QUESTION_MAX characters)
+ *     card: "chat",           // waiting, optional: it waits at a card of the desktop app, about this (see cardKind in rules.js)
  *     helpers: 2,             // turn_end, live only: how many helpers are still at work in the background. Absent: not known.
  *     count: 1,               // helpers (live only): how many of them are still at work now
  *     reason: "rate_limit",   // error, optional: the kind of API error
@@ -37,7 +39,7 @@
  *   }
  */
 
-import { ASK_TOOLS, NOD_MS, PARTY_MS, SAD_MS, TALK_MIN_MS, isTestRun, talkMs } from "./rules.js";
+import { ASK_TOOLS, NOD_MS, PARTY_MS, SAD_MS, TALK_MIN_MS, askedIn, isTestRun, talkMs } from "./rules.js";
 
 export const EVENT_TYPES = Object.freeze([
   "session_start", "prompt", "tool_start", "tool_end", "assistant_text",
@@ -148,6 +150,9 @@ export function targetOf(input, max = 200) {
   for (const key of TARGET_KEYS) if (input[key] && typeof input[key] !== "object") return String(input[key]).slice(0, max);
   return "";
 }
+
+/** The same for a call of this tool: a question put to the user is about what it asks. */
+export const targetFor = (tool, input) => (tool === "AskUserQuestion" ? askedIn(input) : targetOf(input));
 
 /**
  * Turn a loose list of events into a playable timeline: drop malformed entries,

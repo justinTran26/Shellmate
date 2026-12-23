@@ -129,7 +129,7 @@ test("the snapshot counts calls running at once, and says what a permission requ
   player.seek(500);
   assert.deepEqual([player.snapshot().target, player.snapshot().others, player.snapshot().asking], ["b.js", 1, null]);
   player.seek(4000);
-  assert.deepEqual([player.snapshot().state, player.snapshot().others, player.snapshot().asking], ["waiting", 0, { tool: "Bash", target: "npm publish" }]);
+  assert.deepEqual([player.snapshot().state, player.snapshot().others, player.snapshot().asking], ["waiting", 0, { tool: "Bash", target: "npm publish", ships: "", card: "" }]);
 });
 
 test("the sample is calm: nothing on screen for under a second, and it ends rested", () => {

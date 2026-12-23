@@ -26,10 +26,16 @@ export const HURRY_MS = 1500;
 /** What the pet does when there is nothing to show; and a wait, which means nothing once it is over. Not worth catching up on. */
 const FILLER = Object.freeze(["idle", "asleep"]), PASSING = Object.freeze([...FILLER, "egg", "waiting", "swarming"]);
 
+/** A question at the end of a turn is there to stay, as rest is: what he missed before it can be shown first. */
+const isFiller = ({ state, act }) => FILLER.includes(state) || (state === "waiting" && act.variant === "question");
+
 /** Goes round for ever; `ms` is once round. */
 const loop = ms => Object.freeze({ ms, once: false });
 /** Has an ending: after `ms` it is done, and holds or only fidgets. */
 const once = ms => Object.freeze({ ms, once: true });
+
+/** Something on its way out of the door looks the same whether a command or a connector does it. */
+const SHIPPING = { commit: loop(2400), push: loop(1200), pr: loop(2400), merge: loop(1800) };
 
 /**
  * How long each animation takes, by state (or tool family) and version. These
@@ -42,18 +48,18 @@ export const LENGTHS = Object.freeze({
     done: once(800), stopped: once(800), birthday: loop(2000), goodbye: loop(800), still: once(0) },
   talking: { aside: once(1300), explain: loop(3400), report: once(1600) },
   swarming: { buzz: loop(1200), hive: loop(1200) },
-  waiting: { notice: once(600), wave: loop(2400), impatient: loop(640) },
+  waiting: { notice: once(600), wave: loop(2400), impatient: loop(640), question: once(600) },
   sad: { wince: once(600), crushed: once(800), raincloud: loop(2000) },
   dizzy: { woozy: loop(2094), spinning: loop(898) },
   sick: { thermometer: once(1400), fever: loop(1600) },
-  party: { cheer: loop(2400), encore: loop(2400), committed: loop(2400), shipped: loop(2400), victory: loop(2400) },
+  party: { cheer: loop(2400), encore: loop(2400), committed: loop(2400), opened: loop(2400), shipped: loop(2400), victory: loop(2400) },
   asleep: { nap: loop(4200), deep: loop(4200), night: loop(4200) },
   Read: { code: loop(4000), docs: loop(4000), data: loop(4000) },
   Edit: { diff: loop(9000) }, Write: { pencil: loop(4400) },
-  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000), friday: loop(3000) },
+  Bash: { run: loop(3800), test: loop(3600), git: loop(3000), install: loop(3000), friday: loop(3000), ...SHIPPING },
   Grep: { magnifier: loop(4000) }, Glob: { folders: loop(1800) },
   WebSearch: { globe: loop(1800) }, WebFetch: { download: loop(1920) },
-  Agent: { helper: once(2600) }, Todo: { checklist: loop(3600) }, Mcp: { plug: once(1700) },
+  Agent: { helper: once(2600) }, Todo: { checklist: loop(3600) }, Mcp: { plug: once(1700), ...SHIPPING },
   Other: { busy: loop(1500) },
 });
 
@@ -138,7 +144,7 @@ export class Stage {
         if (!PASSING.includes(view.state)) this.missed = { view, scene };
         this.played += passed * this.rate;
         if (this.played >= this.end) {
-          const next = FILLER.includes(view.state) && this.missed ? this.missed : { view, scene };
+          const next = isFiller(view) && this.missed ? this.missed : { view, scene };
           this.#begin(next.view, next.scene, 0);
         }
       }

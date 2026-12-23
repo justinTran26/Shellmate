@@ -15,6 +15,18 @@ export const VERBS = Object.freeze({
 /** Shell commands are named for what they are for (see commandKind in rules.js). */
 const COMMAND_VERBS = Object.freeze({ run: VERBS.Bash, test: "Running the tests", git: "Using git", install: "Installing packages", friday: "Pushing on a Friday" });
 
+/** What he ships (see shipKind in rules.js): while he is at it, when it is done, when it failed, and what he wants your OK for. */
+const SHIPS = Object.freeze({
+  commit: ["Committing", "Committed the changes", "The commit failed", "commit"],
+  join: ["Merging a branch", "Merged a branch", "The merge failed", "merge a branch"],
+  push: ["Pushing", "Pushed the changes", "The push failed", "push"],
+  pr: ["Opening a pull request", "Opened a pull request", "The pull request failed", "open a pull request"],
+  merge: ["Merging a pull request", "Merged a pull request", "The merge failed", "merge a pull request"],
+  release: ["Publishing a release", "Published a release", "The release failed", "publish a release"],
+});
+const [AT_IT, SHIPPED, UNSHIPPED, TO_SHIP] = [0, 1, 2, 3];
+const shipping = (ships, which) => (Object.hasOwn(SHIPS, ships || "") ? SHIPS[ships][which] : "");
+
 /** Tools with no pose of their own that still deserve plain words. Anything else is "Using <its name>". */
 const OTHER_VERBS = Object.freeze({
   Skill: "Using a skill", SubagentHandback: "Handing its report back", SendUserFile: "Sending you a file",
@@ -26,6 +38,9 @@ const RUNS_ON = Object.freeze(["Reading", "Editing", "Writing", "Running", "Sear
 
 /** What the pet wants when it stops to ask. */
 const ASKS = Object.freeze({ AskUserQuestion: "Asked you a question", ExitPlanMode: "Has a plan for you to approve" });
+
+/** The same at a card of the desktop app's own, by what it is about (see cardKind in rules.js). */
+const CARD_WANTS = Object.freeze({ chat: "Asked if this should be a new chat", app: "Wants your OK to use an app", site: "Wants your OK to use a website", folder: "Wants you to pick a folder" });
 
 /** What a permission request is for, per tool family: "Wants your OK to ...". */
 const PERMISSIONS = Object.freeze({
@@ -93,19 +108,16 @@ export const VARIANT_DETAILS = Object.freeze({
   patient: "Settled in for a long think", done: "Finished its turn", stopped: "You stopped it",
   nod: "You said no to that", relieved: "Made room in its context", birthday: "A year older today", goodbye: "Off home",
   aside: "A quick word on what it is doing", explain: "Explaining what it found", report: "Reporting back to you",
-  wave: "Still waiting for you", impatient: "Really needs you now",
+  wave: "Still waiting for you", impatient: "Really needs you now", question: "Asked you something",
   wince: "That one failed", crushed: "The tests failed", raincloud: "Several failures in a row",
   spinning: "Still going in circles",
   fever: "Another API error",
-  cheer: "The tests passed", encore: "The tests passed again", committed: "Committed the changes", shipped: "Pushed the changes", victory: "Session finished cleanly",
+  cheer: "The tests passed", encore: "The tests passed again", committed: "Committed the changes", opened: "Opened a pull request", shipped: "Pushed the changes", victory: "Session finished cleanly",
   deep: "Fast asleep", night: "Session over",
 });
 
 /** The versions of idle that are not thinking, by what they are called instead. After the first two, the next move is the user's. */
 const NOT_THINKING = Object.freeze({ done: "Your turn", stopped: "Your turn", nod: "OK", relieved: "Phew", birthday: NEWCOMER.label, goodbye: GOODBYE });
-
-/** What was shipped, where it was more than the pose says. */
-const SHIPPED = Object.freeze({ pr: "Opened a pull request", merge: "Merged a pull request" });
 
 /** For your turn when the context is nearly full: that he finished, you can see. */
 const STUFFED = "The context is nearly full";
@@ -181,25 +193,36 @@ function spoken(tool) {
 }
 
 /** What the pet is doing with a tool: the phrase, and what it is doing it to. */
-function doing(tool, target, full = false, kind = "") {
-  const family = toolFamily(tool);
+function doing(tool, target, full = false, kind = "", ships = "") {
+  const family = toolFamily(tool), out = ["test", "friday"].includes(kind) ? "" : shipping(ships, AT_IT);
   if (!tool) return { label: STATE_LABELS.working, detail: "" };
-  if (family === "Mcp") return { label: VERBS.Mcp, detail: String(tool).startsWith("mcp__") ? toolName(tool) : "" };
-  const label = family === "Bash" ? COMMAND_VERBS[tool !== "Bash" ? "run" : COMMAND_VERBS[kind] ? kind : commandKind(target)]
+  if (family === "Mcp") return { label: out || VERBS.Mcp, detail: String(tool).startsWith("mcp__") ? toolName(tool) : "" };
+  const label = out ? out : family === "Bash" ? COMMAND_VERBS[tool !== "Bash" ? "run" : COMMAND_VERBS[kind] ? kind : commandKind(target)]
     : VERBS[family] || OTHER_VERBS[tool] || "Using " + spoken(tool);
   return { label, detail: shortTarget(tool, target, full) };
 }
 
 /** The same as one line, for the log: "Reading src/cart.js", "Using git: git status", "Using github: create issue". */
-function doingLine(tool, target, full = false, kind = "") {
-  const { label, detail } = doing(tool, target, full, kind);
+function doingLine(tool, target, full = false, kind = "", ships = "") {
+  const { label, detail } = doing(tool, target, full, kind, ships);
   if (!detail) return label;
-  if (toolFamily(tool) === "Mcp") return "Using " + detail;
+  if (label === VERBS.Mcp) return "Using " + detail;
   return label + (RUNS_ON.includes(label) ? " " : ": ") + detail;
 }
 
 const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1);
-const permission = tool => "your OK to " + (PERMISSIONS[toolFamily(tool)] || "use a tool");
+const permission = (tool, ships = "") => "your OK to " + (shipping(ships, TO_SHIP) || PERMISSIONS[toolFamily(tool)] || "use a tool");
+
+/** What he waits for you to say: { detail, full }, or null where nothing is known but that he waits. */
+function wanted({ tool, target, asking, question }) {
+  const said = text => { const short = clip(oneLine(text)); return { detail: short, full: short === oneLine(text) ? "" : oneLine(text) }; };
+  if (question) return said(question);
+  if (ASKS[tool]) return target && tool === "AskUserQuestion" ? said(target) : { detail: ASKS[tool], full: "" };
+  if (!asking || !asking.tool) return null;
+  if (asking.card) return { detail: CARD_WANTS[asking.card], full: "" };
+  const what = shortTarget(asking.tool, asking.target, true), detail = "Wants " + permission(asking.tool, asking.ships);
+  return { detail, full: what ? detail + ": " + what : "" };
+}
 
 /**
  * Two lines for under the screen: what the pet is doing (`label`), and to what
@@ -210,7 +233,7 @@ export function caption(view) {
   if (view.state === "working") {
     // The pose on screen says what kind of command it is (so a previewed pose is named for itself); failing that, the call's own kind.
     const kind = view.act && COMMAND_VERBS[view.act.variant] ? view.act.variant : view.kind;
-    const { label, detail } = doing(view.tool, view.target, false, kind);
+    const { label, detail } = doing(view.tool, view.target, false, kind, view.ships || (view.act && view.act.variant));
     const whole = shortTarget(view.tool, view.target, true);
     // Calls made at once: the newest is shown, and the rest are counted.
     const more = view.others > 0 ? "+" + view.others + " more at once" : "";
@@ -219,19 +242,16 @@ export function caption(view) {
   }
   const variant = view.act && view.act.variant;
   const facts = view.facts || {};
-  if (view.state === "waiting" && variant === "notice") {
-    if (ASKS[view.tool]) return { label: STATE_LABELS.waiting, detail: ASKS[view.tool], full: "" };
-    if (view.asking && view.asking.tool) {
-      const what = shortTarget(view.asking.tool, view.asking.target, true);
-      return { label: STATE_LABELS.waiting, detail: "Wants " + permission(view.asking.tool), full: what ? "Wants " + permission(view.asking.tool) + ": " + what : "" };
-    }
-  }
+  // The longer it takes you, the more he insists; but what he wants he goes on saying, or you would have to go and look.
+  const want = view.state === "waiting" ? wanted(view) : null;
+  if (want) return { label: variant === "question" ? STATE_LABELS.waiting : VARIANT_DETAILS[variant] || STATE_LABELS.waiting, ...want };
   if (view.state === "swarming" && view.babies > 0) return { label: STATE_LABELS.swarming, detail: helpersOut(view.babies), full: "" };
   if (view.state === "idle" && NOT_THINKING[variant]) return { label: NOT_THINKING[variant], detail: variant === "done" && view.stuffed ? STUFFED : VARIANT_DETAILS[variant], full: "" };
   if (view.state === "party") {
     const tests = facts.partyCause === "tests" && facts.crowned ? facts.passed + " test runs passed in this session" : "";
-    return { label: STATE_LABELS.party, detail: tests || (variant === "shipped" && SHIPPED[facts.partyCause]) || VARIANT_DETAILS[variant] || STATE_DETAILS.party, full: "" };
+    return { label: STATE_LABELS.party, detail: tests || (["committed", "opened", "shipped"].includes(variant) && shipping(facts.partyCause, SHIPPED)) || VARIANT_DETAILS[variant] || STATE_DETAILS.party, full: "" };
   }
+  if (view.state === "sad" && variant === "wince" && shipping(facts.sadCause, UNSHIPPED)) return { label: STATE_LABELS.sad, detail: shipping(facts.sadCause, UNSHIPPED), full: "" };
   if (view.state === "sick" && facts.sickCause === "rate_limit") {
     return { label: STATE_LABELS.sick, detail: variant === "fever" ? "Hit the rate limit again" : "Hit a rate limit, so the turn stopped", full: "" };
   }
@@ -260,18 +280,18 @@ export function describeEvent(e, { full = false } = {}) {
     case "prompt":
       if (e.from === "agent") return "Another agent sent instructions";
       return e.command ? "You ran a slash command" : e.queued ? "You sent a message mid-turn" : "You sent a prompt";
-    case "tool_start": return ASKS[e.tool] || doingLine(e.tool || "a tool", e.target, full, e.kind);
+    case "tool_start": return ASKS[e.tool] || doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships);
     case "tool_end": {
       if (ASK_TOOLS.includes(e.tool)) return "You answered";
       if (e.rejected) return "You said no to that";
       const tests = isTestRun(e.tool, e.target, e.kind);
-      if (e.cancelled) return "Cut short: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind));
-      if (e.ok === false) return tests ? "The tests failed" : "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind));
-      return tests ? "The tests passed" : null;
+      if (e.cancelled) return "Cut short: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships));
+      if (e.ok === false) return tests ? "The tests failed" : "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind, e.ships));
+      return shipping(e.ships, SHIPPED) || (tests ? "The tests passed" : null);
     }
-    case "waiting": return e.done ? null : e.tool ? "Asked for " + permission(e.tool) : "Asked for your go-ahead";
+    case "waiting": return e.done ? null : e.card ? CARD_WANTS[e.card] : e.tool ? "Asked for " + permission(e.tool, e.ships) : "Asked for your go-ahead";
     case "compact": return "Context compacted to make room";
-    case "turn_end": return e.interrupted ? "You stopped it" : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
+    case "turn_end": return e.interrupted ? "You stopped it" : e.question ? "Asked you: " + (full ? oneLine(e.question) : clip(oneLine(e.question))) : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
     case "helpers": return e.count > 0 ? null : "Its helpers have finished";
     case "error": return e.reason === "rate_limit" ? "Hit a rate limit" : "An API error stopped the turn";
     case "session_end": return "Session ended";
@@ -305,7 +325,7 @@ export const needsYouNote = (name, what = "") => name + " needs you." + (what ? 
 
 /** What a pending request is, in a line: "Wants your OK to run a command", "Asked you a question"; and in which project, if given. */
 export function askTitle(ask, project = "") {
-  return (ask.kind === "question" ? ASKS.AskUserQuestion : "Wants " + permission(ask.tool)) + (project ? " in " + project : "");
+  return (ask.kind === "question" ? ASKS.AskUserQuestion : "Wants " + permission(ask.tool, ask.ships)) + (project ? " in " + project : "");
 }
 
 /** Read out by a screen reader when the pet on screen asks: what, and where the buttons are. */

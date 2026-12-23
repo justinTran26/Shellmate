@@ -327,3 +327,20 @@ test("how he says goodbye is a scene like any other", () => {
     assert.deepEqual([scene.state, scene.detail, scene.needsYou], ["idle", GOODBYES[why], false]);
   }
 });
+
+test("a question at the end of a turn is held up until you write again, and one who comes in later knows of it", () => {
+  const ask = { tool_name: "mcp__ccd_turn__wrap_up", tool_input: { recap: "It works.", ask: "Commit this work?" }, tool_use_id: "w" };
+  const { after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("PreToolUse", ask); after(1000); hear("PostToolUse", { ...ask, tool_response: "Shown." }); hear("Stop", { last_assistant_message: "All done." });
+  const scene = after(15_000);
+  assert.deepEqual([scene.state, scene.variant, scene.detail, scene.needsYou], ["waiting", "question", "Commit this work?", true]);
+  assert.equal(after(600_000).variant, "question", "he does not get impatient: nothing stands still");
+  hear("UserPromptSubmit");
+  assert.equal(after(2000).needsYou, false);
+
+  const later = setup();
+  for (const [name, more] of [["UserPromptSubmit", {}], ["PreToolUse", ask], ["PostToolUse", { ...ask, tool_response: "Shown." }], ["Stop", { last_assistant_message: "All done." }]]) later.pet.mapper.map({ hook_event_name: name, ...more });
+  later.pet.hatch();
+  assert.equal(later.after(8000).detail, "Commit this work?");
+});

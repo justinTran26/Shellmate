@@ -77,7 +77,7 @@ test("waiting for you is never held up, and takes what was queued with it", () =
   live.push(1030, { type: "waiting", tool: "Bash", target: "git push", id: 2 });
   const view = live.player.snapshot();
   assert.equal(view.state, "waiting");
-  assert.deepEqual(view.asking, { tool: "Bash", target: "git push" });
+  assert.deepEqual(view.asking, { tool: "Bash", target: "git push", ships: "", card: "" });
 });
 
 test("a helper's events do not hold anything up", () => {

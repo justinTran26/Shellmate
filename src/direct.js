@@ -12,22 +12,26 @@ export const VARIANTS = Object.freeze({
   idle: ["calm", "pondering", "puzzling", "restless", "patient", "nod", "relieved", "done", "stopped", "birthday", "goodbye"],
   talking: ["aside", "explain", "report"],
   swarming: ["buzz", "hive"],
-  waiting: ["notice", "wave", "impatient"],
+  waiting: ["notice", "wave", "impatient", "question"],
   sad: ["wince", "crushed", "raincloud"],
   dizzy: ["woozy", "spinning"],
   sick: ["thermometer", "fever"],
-  party: ["cheer", "encore", "committed", "shipped", "victory"],
+  party: ["cheer", "encore", "committed", "opened", "shipped", "victory"],
   asleep: ["nap", "deep", "night"],
 });
+
+/** What he does while something is on its way out of the door, by what the call ships (see shipKind in rules.js). */
+const SHIPPING = Object.freeze({ commit: "commit", push: "push", release: "push", pr: "pr", merge: "merge", join: "merge" });
+const SHIPPING_VARIANTS = [...new Set(Object.values(SHIPPING))];
 
 /** Versions of the working pose, per tool family (see toolFamily in rules.js). Others get "busy". */
 export const TOOL_VARIANTS = Object.freeze({
   Read: ["code", "docs", "data"],
   Edit: ["diff"], Write: ["pencil"],
-  Bash: ["run", "test", "git", "install", "friday"],
+  Bash: ["run", "test", "git", "install", "friday", ...SHIPPING_VARIANTS],
   Grep: ["magnifier"], Glob: ["folders"],
   WebSearch: ["globe"], WebFetch: ["download"],
-  Agent: ["helper"], Todo: ["checklist"], Mcp: ["plug"],
+  Agent: ["helper"], Todo: ["checklist"], Mcp: ["plug", ...SHIPPING_VARIANTS],
 });
 
 /**
@@ -64,7 +68,9 @@ function workingVariant({ tool, target, kind, ships }, f) {
   const family = toolFamily(tool);
   if (family === "Read") return fileKind(target);
   if (tool === "Bash" && ships === "push" && f.isFriday) return "friday";   // brave
-  if (family === "Bash") return TOOL_VARIANTS.Bash.includes(kind) ? kind : commandKind(target);
+  const command = family !== "Bash" ? "" : TOOL_VARIANTS.Bash.includes(kind) ? kind : commandKind(target);
+  if ((command || family === "Mcp") && command !== "test" && Object.hasOwn(SHIPPING, ships || "")) return SHIPPING[ships];   // tests come first
+  if (command) return command;
   return (TOOL_VARIANTS[family] || ["busy"])[0];
 }
 
@@ -82,7 +88,7 @@ function thinkingVariant(f, timing, lasted) {
 }
 
 /** What is celebrated, where it is not the tests. A commit is packed and ready; the rest has left. */
-const PARTIES = Object.freeze({ end: "victory", commit: "committed", push: "shipped", pr: "shipped", merge: "shipped" });
+const PARTIES = Object.freeze({ end: "victory", commit: "committed", join: "committed", push: "shipped", pr: "opened", merge: "shipped", release: "shipped" });
 
 /**
  * What he has on his head besides, or in place of, the hat you gave him: one of COSTUMES in wardrobe.js, or "".
@@ -117,7 +123,8 @@ export function direct(view, timing = REPLAY_TIMING) {
     case "talking": variant = f.reporting ? "report" : f.said >= LONG_REPLY_TOKENS ? "explain" : "aside"; break;
     // One or two helpers out, or a crowd of them.
     case "swarming": variant = view.babies >= SWARM_HIVE ? "hive" : "buzz"; break;
-    case "waiting": variant = lasted(timing.impatient) ? "impatient" : lasted(timing.wave) ? "wave" : "notice"; break;
+    // Asked in the middle of its work, it cannot go on without you. A question at the end of a turn can wait: he holds it up and leaves you be.
+    case "waiting": variant = f.asked ? "question" : lasted(timing.impatient) ? "impatient" : lasted(timing.wave) ? "wave" : "notice"; break;
     case "sad": variant = f.failStreak >= RAINCLOUD_STREAK ? "raincloud" : f.sadCause === "tests" ? "crushed" : "wince"; break;
     case "dizzy": variant = f.dizzyCount >= 2 || lasted(timing.spinning) ? "spinning" : "woozy"; break;
     case "sick": variant = f.errors >= 2 ? "fever" : "thermometer"; break;

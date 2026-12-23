@@ -121,12 +121,14 @@ versions:
   seat it at full size beside the chat, and one mate is not worth that.
   Everything is in the band above the message box.
 - **Nothing to manage.** With a thousand chats open you see the few that matter:
-  those that need you, then those an error stopped, then those at work, then those
-  that finished last, and a count of the rest, which shows them when you click it.
-  Your mate asks once in a new chat, or never if you like, goes when a chat has
-  been quiet for 15 minutes, and is back when you use it. You can send another
-  chat's mate home as soon as he is done, but never have to. A new idea that needs
-  tidying up after is not worth it.
+  those that need you, then those that ended with a question, then those an error
+  stopped, then those at work, then those that finished last, and a count of the
+  rest, which shows them when you click it. While Shellmate is on, your mate asks
+  once in every new chat, a copy of another chat included, and while it is off he
+  never does. (Cloud chats run elsewhere, without the plugins of your computer.) He
+  goes when a chat has been quiet for 15 minutes, and is back when you use it. You
+  can send another chat's mate home as soon as he is done, but never have to. A new
+  idea that needs tidying up after is not worth it.
 - **The row stays.** The other chats are in sight whatever else is open: the
   question, the designer, or nothing at all where you have sent your mate home.
 - **One mate, one chat.** He is in the chat you used him in last, and leaves the
@@ -251,7 +253,7 @@ Events the pet listens to (`HOOK_EVENTS`):
 | `PostToolBatch` | `tool_calls` | A call that is still open never ran: you said no to it |
 | `Notification` | `notification_type` | Waiting, for `permission_prompt` and the two elicitation kinds, if nothing showed it sooner |
 | `PostCompact` | `trigger` | Fullness drops |
-| `Stop` | `last_assistant_message`, `background_tasks` | Report back (by its length), then rest; or swarm, if helpers are still at work |
+| `Stop` | `last_assistant_message`, `background_tasks` | Report back (by its length), then rest; or hold up the question it ended with (`lastQuestion` in `src/rules.js`); or swarm, if helpers are still at work |
 | `SubagentStop` | `agent_id`, `background_tasks` | One helper fewer; done when the last has stopped |
 | `StopFailure` | `error` | Feeling sick |
 | `Interrupt` | | The turn ends where it is |
@@ -356,9 +358,10 @@ they run out. The durations are constants in the same file.
 | 5 | Oops | A tool call failed | `SAD_MS` |
 | 6 | Working | A tool is running; the pose depends on the tool (5.2) | While it runs |
 | 7 | Talking | The agent said something to the user | `TALK_MIN_MS` to `TALK_MAX_MS`, by length |
-| 8 | Swarming | Live only: the turn ended with helpers still at work in the background (`Stop.background_tasks`) | Until the last of them stops (`SubagentStop`), or the next turn |
-| 9 | Thinking | A turn is in progress and nothing else is happening | |
-| 10 | Asleep | The turn ended (the next move is the user's), or the session is over | Until the next prompt |
+| 8 | Waiting for you | The turn ended with a question: in the desktop app's box, or in the last line of the reply | Until the next prompt |
+| 9 | Swarming | Live only: the turn ended with helpers still at work in the background (`Stop.background_tasks`) | Until the last of them stops (`SubagentStop`), or the next turn |
+| 10 | Thinking | A turn is in progress and nothing else is happening | |
+| 11 | Asleep | The turn ended (the next move is the user's), or the session is over | Until the next prompt |
 
 ### 5.2 Poses and versions
 

@@ -41,6 +41,7 @@ export class Pet {
     this.lastEventAt = 0; this.quietSince = 0; this.waitingSince = 0; this.sickSince = 0; this.dizzySince = 0;
     this.failStreak = 0; this.errors = 0; this.turnTools = 0; this.said = 0; this.reporting = false;
     this.sadCause = ""; this.partyCause = ""; this.sickCause = "";
+    this.question = "";   // what the turn that is over ended with asking you
     this.refusedAt = -Infinity; this.compactedAt = -Infinity;   // when you last said no, and when room was last made in the context
     this.crowned = false;   // that last test run was a round number of them: until you write again he wears a crown
   }
@@ -53,7 +54,7 @@ export class Pet {
   /** True while something is waiting on the user: a question, a plan to approve, a permission request. */
   get waiting() { return this.asks.length > 0; }
 
-  /** What it is waiting on the user for, if anything: { tool, target }. The tool is empty when the request did not say. */
+  /** What it is waiting on the user for, if anything: { tool, target, ships, card }. The tool is empty when the request did not say. */
   get asking() { return this.asks.length ? this.asks[this.asks.length - 1] : null; }
 
   feed(e) {
@@ -79,7 +80,7 @@ export class Pet {
         break;
       case "prompt":
         this.#wake(t);
-        this.sick = false; this.asks = []; this.dizzy = false;
+        this.sick = false; this.asks = []; this.dizzy = false; this.question = "";
         this.loops.reset(); this.turnTools = 0; this.crowned = false; this.refusedAt = -Infinity;
         this.talkUntil = Math.min(this.talkUntil, t);   // the user has the floor now
         break;
@@ -111,7 +112,7 @@ export class Pet {
         if (this.loops.answer(done.tool, done.target, done.key, e.result)) this.dizzy = false;
         const tests = isTestRun(done.tool, done.target, done.kind || e.kind);
         if (e.ok === false) {
-          this.sadUntil = t + SAD_MS; this.failed++; this.failStreak++; this.sadCause = tests ? "tests" : "tool";
+          this.sadUntil = t + SAD_MS; this.failed++; this.failStreak++; this.sadCause = tests ? "tests" : done.ships || "tool";
           this.mood = Math.max(0, this.mood - MOOD_DROP);
         } else {
           this.failStreak = 0;
@@ -127,12 +128,13 @@ export class Pet {
       case "waiting":
         // Live mode says when a wait is over (the user answered) without the call itself having ended yet.
         if (e.done) this.asks = this.asks.filter(a => a.id !== e.id);
-        else this.#ask(t, { id: e.id, tool: e.tool || "", target: e.target || "" });
+        else this.#ask(t, { id: e.id, tool: e.tool || "", target: e.target || "", ships: e.ships || "", card: e.card || "" });
         break;
       case "compact": if (typeof e.contextUsed !== "number") this.fullness *= 0.3; this.compactedAt = t; seen = false; break;
       case "turn_end":
         this.#rest(t);
         this.stopped = Boolean(e.interrupted);
+        this.question = e.question || "";
         // Live says how many helpers are still out. A replay does not know, and the count stands as it was.
         if (e.helpers !== undefined) this.#send(t, e.helpers);
         break;
@@ -174,7 +176,7 @@ export class Pet {
   #rest(t) {
     this.turnActive = false; this.lastTurnEnd = t;
     this.stack = []; this.babies = 0;
-    this.asks = []; this.dizzy = false;
+    this.asks = []; this.dizzy = false; this.question = "";
   }
 
   /** Remove the tool call an end event belongs to and return it: by id where the source gives one, else the most recent match. */
@@ -201,6 +203,8 @@ export class Pet {
     if (t < this.sadUntil) return "sad";
     if (this.active) return "working";
     if (t < this.talkUntil) return "talking";
+    // The turn is over and ended with a question: what he did for it is celebrated first, and what he has to say is said.
+    if (this.#isAsked) return "waiting";
     // His own turn is over, and the helpers he sent out are still at it: he is not done, and not thinking either.
     if (this.swarm > 0 && !this.turnActive) return "swarming";
     // Thinking only while a turn is in progress. Once it is over there is nothing to think about: it dozes off
@@ -213,6 +217,8 @@ export class Pet {
     return !this.turnActive && !this.ended && this.hatched && t < this.#over + this.dozeAfter;
   }
 
+  get #isAsked() { return this.question !== "" && !this.turnActive; }
+
   /** When there was last anything going on: the turn ended, and the last helper came back. */
   get #over() { return Math.max(this.lastTurnEnd, this.swarmEnd); }
 
@@ -224,7 +230,7 @@ export class Pet {
       case "sick": return t - this.sickSince;
       case "dizzy": return t - this.dizzySince;
       case "sad": return t - (this.sadUntil - SAD_MS);
-      case "waiting": return t - this.waitingSince;
+      case "waiting": return t - (this.waiting ? this.waitingSince : Math.max(this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil));
       case "working": return t - this.active.t;
       case "talking": return t - this.talkSince;
       case "swarming": return t - Math.max(this.swarmSince, this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil);
@@ -241,6 +247,7 @@ export class Pet {
       turnTools: this.turnTools, said: this.said, reporting: this.reporting, passed: this.passed, dizzyCount: this.dizzyCount,
       sadCause: this.sadCause, partyCause: this.partyCause, sickCause: this.sickCause, resting: this.restingAt(t), stopped: this.stopped,
       refused: t - this.refusedAt < NOD_MS, relieved: t - this.compactedAt < RELIEF_MS, crowned: this.crowned,
+      asked: this.#isAsked,
     };
   }
 

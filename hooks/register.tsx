@@ -18,8 +18,8 @@ import type { ElementTable, EngineInterface, Register, RenderChildren } from 'cl
 import { NAME_MAX, PARTS, cleanName, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
 import { Film } from '../src/film.js'
 import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
-import { projectName } from '../src/live.js'
-import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
+import { BY_ITSELF, projectName } from '../src/live.js'
+import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
 import { GOES_ON, GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
@@ -39,8 +39,6 @@ const SCALE = { mine: 1.5, other: 1 }
 const PREVIEW = [[90, 2], [60, 1.5], [0, 1]] as const
 /** Said to the drawing's element and not in the drawing, so that one drawing does for every size. */
 const sized = (scale: number) => ({ width: SCREEN.W * scale, height: SCREEN.H * scale })
-/** Prompts that nobody typed: a scheduled task or a loop that wakes up, or word from something in the background. */
-const BY_ITSELF = ['system', 'loop_wakeup', 'schedule_wakeup']
 /** Prompts that are yours: typed here, in the desktop app or on your phone. Not another session's, or a plugin's. */
 const YOURS = ['composer', 'sdk', 'bridge', 'unclassified']
 /** The tools that can go on for long once you have said yes. A hook on a call that runs costs some tools a little (a web search can no longer move to the background), so only on these. */
@@ -67,6 +65,7 @@ const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: []
 const unfolded = atom({ plugin: 'shellmate', key: 'unfolded' } as const, false as boolean, { shape: 'unfolded-1' })   // whether you want to see who the "+3 more" are
 const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-4' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
+const chosenIn = atom({ plugin: 'shellmate', key: 'chosenIn' } as const, '' as string, { shape: 'chosenIn-1' })   // the app's id for the chat you said it in
 
 // One session, one mate. All of this starts over when the plugin is reloaded.
 const pet = new PanelPet()
@@ -95,7 +94,19 @@ let typed = ''                 // the name as it is being typed: kept out of the
 const setView = ($: EngineInterface, next: View) => update($, view, () => next)
 
 /** Remember the answer with the conversation, so that coming back to it does not ask again. */
-const decide = ($: EngineInterface, answer: Choice) => { answered = answer; return update($, choice, () => answer, { lasts: 'transcript' }) }
+async function decide($: EngineInterface, answer: Choice) {
+  answered = answer
+  await update($, chosenIn, () => link, { lasts: 'transcript' })
+  await update($, choice, () => answer, { lasts: 'transcript' })
+}
+
+/** What you said in this chat. One that began as a copy of another brings the answer you gave there: that was about the other one, so here you are asked. */
+async function answerHere($: EngineInterface) {
+  const where = await read($, chosenIn)
+  if (where && link && where !== link) await decide($, '')
+
+  return read($, choice)
+}
 
 const project = async ($: EngineInterface) => projectName(await $.session.root()) || 'project'
 
@@ -238,7 +249,7 @@ async function lookAround($: EngineInterface) {
   if (strip(next) !== strip(await read($, others))) await update($, others, () => next)
 }
 
-const isQuiet = (scene: Scene) => !pet.isBusy && (!scene.needsYou || isStuck(scene))
+const isQuiet = (scene: Scene) => !pet.isBusy && (!scene.needsYou || isStuck(scene) || isAsked(scene))
 
 /** He goes: he waves goodbye first, and refresh() takes him away. The other chats' rows lose him at once. */
 async function leave($: EngineInterface, look: Look, why: 'home' | 'away' | 'quiet') {
@@ -517,14 +528,14 @@ function askedOf(text: string): { what: string; isCommand: boolean } | undefined
   return { what: (on ? on.slice(1) : rest).trim().toLowerCase(), isCommand: Boolean(slash) }
 }
 
-/** The start of a session somebody is looking at. You are asked, unless you have answered in this chat before or have said that he can always come. */
+/** The start of a session somebody is looking at. While Shellmate is on you are always asked, unless you have answered in this very chat before or have said that he can always come. */
 async function greet($: EngineInterface) {
   // A terminal cannot show his picture yet, and with nothing attached there is nobody to ask.
   if (greeted || !(await $.session.surfaces()).some(surface => surface === 'desktop')) return
   greeted = true
   passed = 0
   if ((await read($, view)).mode === 'design') return   // reloaded while you were at it: leave your work alone
-  const before = answered = await read($, choice), mates = await loadMates($), home = homeOf(await project($))
+  const before = answered = await answerHere($), mates = await loadMates($), home = homeOf(await project($))
   const when = await $.store.get(WHEN_KEY), elsewhere = await loadTaken($)
   isOff = when === 'never'
   const who = mates.find(one => one.id === before) ?? (when === 'always' ? offers(mates, home, elsewhere)[0] : undefined)

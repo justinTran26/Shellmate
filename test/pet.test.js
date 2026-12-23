@@ -347,7 +347,7 @@ test("a call the user refused, or one that was cut short, is not a failure", () 
 test("a permission request waits for its own call, whatever else is going on", () => {
   const pet = petAfter(start, { t: 1, type: "prompt" }, { t: 10, type: "waiting", tool: "Bash", target: "npm publish", id: 7 });
   assert.equal(pet.stateAt(20), "waiting");
-  assert.deepEqual(pet.asking, { id: 7, tool: "Bash", target: "npm publish" });
+  assert.deepEqual(pet.asking, { id: 7, tool: "Bash", target: "npm publish", ships: "", card: "" });
   pet.feed({ ...tool(30, "Read", "a.js"), id: 8 }); pet.feed({ ...done(40, "Read", "a.js"), id: 8 });
   assert.equal(pet.stateAt(50), "waiting", "another call starting and finishing does not answer it");
   assert.equal(pet.facts(4010).since, 4000);
@@ -382,7 +382,7 @@ test("an API error remembers what kind it was", () => {
 
 test("he celebrates what is out of the door, and tests that passed on the way are part of that", () => {
   const ship = (ships, target = "git push") => ({ ...done(200, "Bash", target), ships });
-  for (const ships of ["commit", "push", "pr", "merge"]) {
+  for (const ships of ["commit", "join", "push", "pr", "merge", "release"]) {
     const pet = petAfter(start, { ...tool(100, "Bash", "git push"), ships }, ship(ships));
     assert.equal(pet.stateAt(201), "party", ships);
     assert.equal(pet.facts(201).partyCause, ships);
@@ -409,4 +409,24 @@ test("a no and a compaction are remembered for a moment", () => {
   assert.equal(no.facts(301).refused, false, "you have written since: that is what he thinks about");
   const roomy = petAfter(start, { t: 100, type: "compact" });
   assert.deepEqual([roomy.facts(101).relieved, roomy.facts(100 + RELIEF_MS).relieved, petAfter(start).facts(1).relieved], [true, false, false]);
+});
+
+test("a turn that ended with a question waits for you, once he has celebrated and said his piece, until you write again", () => {
+  const turn = (...more) => petAfter(start, { t: 1, type: "prompt" }, ...more), ended = { t: 1000, type: "turn_end", question: "Commit this work?" };
+  const pet = turn(ended);
+  assert.equal(pet.stateAt(1001), "waiting");
+  assert.equal(pet.facts(1001).asked, true);
+  assert.equal(pet.asking, null, "nothing stands still for it");
+  assert.equal(pet.stateAt(1000 + 3_600_000), "waiting", "however long you take");
+  pet.feed({ t: 5000, type: "prompt" });
+  assert.deepEqual([pet.stateAt(5001), pet.question], ["idle", ""]);
+  const shipped = turn({ ...tool(100, "Bash", "git commit"), ships: "commit" }, { ...done(990, "Bash", "git commit"), ships: "commit" }, { ...ended, question: "Push it?" });
+  assert.equal(shipped.stateAt(1001), "party");
+  assert.equal(shipped.stateAt(990 + PARTY_MS), "waiting");
+  assert.equal(turn({ t: 1000, type: "turn_end" }).facts(1001).asked, false);
+});
+
+test("a failure says what was not shipped", () => {
+  const failed = ships => petAfter(start, { ...tool(100, "Bash", "x"), ships }, { ...done(200, "Bash", "x", false), ...(ships && { ships }) }).facts(201).sadCause;
+  assert.deepEqual([failed("push"), failed("pr"), failed("")], ["push", "pr", "tool"]);
 });

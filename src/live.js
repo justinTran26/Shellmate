@@ -17,10 +17,11 @@
  * Like the parser it is best effort: a payload it does not recognise gives no
  * events, never an error. Nothing here keeps what a payload said: a command or
  * a path is cut to a short target, a result becomes a fingerprint, and what
- * the agent wrote becomes a length.
+ * the agent wrote becomes a length. Only a question it puts to you is kept, for
+ * as long as it is open.
  */
-import { TARGET_KEYS, callKey, resultKey, targetOf } from "./events.js";
-import { ASK_TOOLS, commandFacts, shipKind, testsFailed, wasShipped } from "./rules.js";
+import { TARGET_KEYS, callKey, resultKey, targetFor, targetOf } from "./events.js";
+import { ASK_TOOLS, WRAP_UP, askedInBox, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
 
 /**
  * The hook events live mode listens to. SessionStart is not among them: it
@@ -47,11 +48,17 @@ function helpersIn(tasks, but = "") {
 /** Notifications that mean something is waiting on the user. A permission prompt is normally reported sooner, by PermissionRequest. */
 export const WAITING_NOTIFICATIONS = Object.freeze(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog"]);
 
+/** Where a prompt came from that nobody wrote: a scheduled task, or word from work in the background. A turn begins, but you have not answered anything. */
+export const BY_ITSELF = Object.freeze(["system", "loop_wakeup", "schedule_wakeup"]);
+
 /** Hook events after which the session's token counts are worth reading again. */
 export const USAGE_EVENTS = Object.freeze(["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "PostCompact", "Stop"]);
 
 /** How the harness words a tool result when the user said no to the call. */
 const SAID_NO = /^The user doesn't want to (?:proceed with this tool use|take this action right now)/;
+
+/** What a call ships, if it works. A shell command is judged whole. */
+const shipsIn = (tool, input) => (tool === "Bash" ? (input && typeof input.command === "string" ? commandFacts(input).ships : "") : shipKind(tool));
 
 /** A tool's answer as text: what a shell printed, or whatever else came back. */
 function responseText(response) {
@@ -89,6 +96,9 @@ export class HookMapper {
     this.busy = false;          // a turn is in progress
     this.helpers = 0;           // helpers at work in the background, as last heard
     this.helpersAt = 0;         // when one of them, or their number, was last heard of
+    this.question = "";         // what the last turn ended with asking you, until you write again
+    this.boxed = undefined;     // the same as the app shows it in this turn: "" for nothing, undefined as long as nothing is known
+    this.before = "";           // a question from before a turn that began by itself: it is still open
   }
 
   /**
@@ -117,7 +127,10 @@ export class HookMapper {
     const size = payload.context_window && Number(payload.context_window.context_window_size);
     if (size > 0 && !agentOf(payload)) this.contextWindow = size;
     switch (payload.hook_event_name) {
-      case "UserPromptSubmit": this.busy = true; return { events: [{ type: "prompt" }] };
+      case "UserPromptSubmit":
+        this.before = BY_ITSELF.includes(payload.source) ? this.question || this.before : "";
+        this.busy = true; this.question = ""; this.boxed = undefined;
+        return { events: [{ type: "prompt" }] };
       case "PreToolUse": return this.#start(payload);
       case "PermissionRequest": return this.#permission(payload);
       case "PostToolUse": return { events: this.#end(payload, true) };
@@ -126,13 +139,15 @@ export class HookMapper {
       case "Notification": return { events: this.#notice(payload) };
       case "PostCompact": return { events: [{ type: "compact" }] };
       case "Stop": {
-        const said = typeof payload.last_assistant_message === "string" ? payload.last_assistant_message.trim().length : 0;
+        const words = typeof payload.last_assistant_message === "string" ? payload.last_assistant_message.trim() : "", said = words.length;
+        const question = this.boxed || lastQuestion(words) || (this.boxed === undefined ? this.before : "");
         this.#rest();
+        this.question = question;
         // The turn is over, but helpers it sent into the background may still be at work: then it is not done.
         const helpers = helpersIn(payload.background_tasks);
         if (helpers !== undefined) this.helpers = helpers;
         // About four characters to a token, as in the parser; the pet talks for longer when more was said.
-        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end", ...(helpers !== undefined && { helpers }) }] };
+        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end", ...(helpers !== undefined && { helpers }), ...(question && { question }) }] };
       }
       case "SubagentStop": {
         // One helper fewer. The list, where there is one, may still name the one that is stopping, and during a
@@ -161,6 +176,7 @@ export class HookMapper {
   /** The turn is over: nothing is running and nothing is pending. (The pet forgets it all on a turn_end too.) */
   #rest() {
     this.calls.clear(); this.loose.clear(); this.busy = false;
+    this.question = ""; this.boxed = undefined; this.before = "";
   }
 
   /** An agent that has moved on has had its answer: its waits are over, but not one for a call that is still open. It can have asked about several at once. */
@@ -182,7 +198,8 @@ export class HookMapper {
     const known = this.calls.get(useId);
     if (known) return { events: [], ...(ASK_TOOLS.includes(known.tool) && { waitId: known.id }) };
     const input = payload.tool_input;
-    const call = { id: ++this.seq, tool, target: targetOf(input), key: callKey(input), agentId, asked: false, waiting: false };
+    const call = { id: ++this.seq, tool, target: targetFor(tool, input), key: callKey(input), agentId, asked: false, waiting: false };
+    if (tool === WRAP_UP) call.boxed = askedInBox(input);
     // A shell command is judged whole here: the target keeps only its first 200 characters.
     if (tool === "Bash" && input && typeof input.command === "string") Object.assign(call, commandFacts(input));
     else call.ships = shipKind(tool);
@@ -192,7 +209,10 @@ export class HookMapper {
     if (call.kind) start.kind = call.kind;
     if (call.ships) start.ships = call.ships;
     call.start = start;
-    return { events: [...(agentId ? this.#moveOn(agentId) : []), start], ...(ASK_TOOLS.includes(tool) && { waitId: call.id }) };
+    // A card of the app's own: no hook says that it is up, but the call does not come back before you have answered it.
+    const card = agentId ? "" : cardKind(tool, input);
+    if (card) call.waiting = call.asked = true;
+    return { events: [...(agentId ? this.#moveOn(agentId) : []), start, ...(card ? [{ type: "waiting", tool, target: call.target, id: call.id, card }] : [])], ...(ASK_TOOLS.includes(tool) && { waitId: call.id }) };
   }
 
   #permission(payload) {
@@ -200,18 +220,19 @@ export class HookMapper {
     // A question or a plan is already shown as waiting, from the moment the call started.
     if (!tool || ASK_TOOLS.includes(tool)) return { events: [] };
     const key = callKey(payload.tool_input), target = targetOf(payload.tool_input);
+    const ships = shipsIn(tool, payload.tool_input), about = ships ? { ships } : {};
     // The request does not say which call it is for: it is the newest open one with this tool and this input that has not asked yet.
     let call = null;
     for (const c of this.calls.values()) if (c.tool === tool && c.key === key && c.agentId === agentId && !c.asked) call = c;
     if (call && !agentId) {
       call.asked = true; call.waiting = true;
-      return { events: [{ type: "waiting", tool, target, id: call.id }], waitId: call.id };
+      return { events: [{ type: "waiting", tool, target, id: call.id, ...about }], waitId: call.id };
     }
     // A helper's call (the pet does not show those), or a call this mapper never saw start: the wait stands by itself.
     const id = ++this.seq;
     if (call) { call.asked = true; call.waitId = id; }
     this.loose.set(id, agentId);
-    return { events: [{ type: "waiting", tool, target, id }], waitId: id };
+    return { events: [{ type: "waiting", tool, target, id, ...about }], waitId: id };
   }
 
   #end(payload, worked) {
@@ -224,7 +245,8 @@ export class HookMapper {
     end.ok = worked && !(call.kind === "test" && testsFailed(text));
     if (!worked && payload.is_interrupt === true) end.cancelled = true;   // cut short, which is not a failure
     if (call.kind) end.kind = call.kind;
-    if (end.ok && call.ships && wasShipped(text)) end.ships = call.ships;
+    if (end.ok && call.ships && wasShipped(text, call.ships)) end.ships = call.ships;
+    if (call.boxed !== undefined && worked && !call.agentId && wasBoxShown(text)) this.boxed = call.boxed;
     return [...(call.agentId ? this.#moveOn(call.agentId) : []), end];
   }
 
@@ -253,7 +275,7 @@ export class HookMapper {
     // With one call open, the wait is that call's, and ends when it does. Otherwise it ends when the agent moves on.
     if (open.length === 1) {
       open[0].waiting = true; open[0].asked = true;
-      return [{ type: "waiting", tool: open[0].tool, target: open[0].target, id: open[0].id }];
+      return [{ type: "waiting", tool: open[0].tool, target: open[0].target, id: open[0].id, ...(open[0].ships && { ships: open[0].ships }) }];
     }
     return [{ type: "waiting" }];
   }
@@ -341,7 +363,7 @@ function wholeCall(tool, input, max = ASK_DETAIL_MAX) {
  * question). Only what has to be read to decide is passed on.
  *
  * @returns {null
- *   | { kind: "permission", tool: string, fields: { name: string, value: string }[], complete: boolean }
+ *   | { kind: "permission", tool: string, ships?: string, fields: { name: string, value: string }[], complete: boolean }
  *   | { kind: "question", questions: { question: string, header: string, multiSelect: boolean, options: { label: string, description: string }[] }[] }}
  */
 export function describeAsk(payload) {
@@ -349,7 +371,8 @@ export function describeAsk(payload) {
   const tool = String(payload.tool_name || ""), input = payload.tool_input;
   if (payload.hook_event_name === "PermissionRequest") {
     if (!tool || ASK_TOOLS.includes(tool)) return null;
-    return { kind: "permission", tool, ...wholeCall(tool, input) };
+    const ships = shipsIn(tool, input);
+    return { kind: "permission", tool, ...(ships && { ships }), ...wholeCall(tool, input) };
   }
   if (payload.hook_event_name === "PreToolUse" && tool === "AskUserQuestion") {
     const list = input && Array.isArray(input.questions) ? input.questions : [];

@@ -75,11 +75,13 @@ test("every colour, eyes and hat draws on every guy, and shows", () => {
   }
 });
 
-test("each pose looks different from every other", () => {
+test("each pose looks different from every other, but what goes out through a connector looks like the command for it", () => {
+  const twin = pose => pose.replace(/^working:Mcp:(?!plug$)/, "working:Bash:");
   for (const guy of WHO) {
     const seen = new Map();
     for (const pose of POSES) {
       const pic = picture(paint(pose, own(guy)));
+      if (twin(pose) !== pose) { assert.equal(pic, picture(paint(twin(pose), own(guy))), pose); continue; }
       assert.ok(!seen.has(pic), `${pose} looks the same as ${seen.get(pic)} (${guy})`);
       seen.set(pic, pose);
     }
@@ -139,6 +141,10 @@ test("your turn is a flag: green with a tick when he finished, another colour wh
     assert.ok(has(paint("idle::done", own(guy)), HUE.green), guy);
     assert.ok(!has(paint("idle::stopped", own(guy)), HUE.green), guy);
   }
+});
+
+test("a question at the end of a turn is a sign he holds up, and not the mark he waves when he cannot go on", () => {
+  for (const guy of WHO) assert.ok(count(paint("waiting::question", own(guy)), HUE.orange) > 2 * count(paint("waiting::notice", own(guy)), HUE.orange), guy);
 });
 
 test("each kind of news has its colour: green for passed, red for failed", () => {

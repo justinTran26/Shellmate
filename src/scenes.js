@@ -20,9 +20,9 @@
  */
 import { PAPER, WHITE } from "./pen.js";
 import {
-  BRICKS, HUE, SIGNS, THOUGHTS, THOUGHT_S, brickAt, bubble, bulb, cake, clipboard, cross, downArrow, exclamation, flag, folder, gear, globe, loopArrow,
-  magicHat, magnifier, mug, okay, page, parcel, pencil, plug, puff, question, rainCloud, rocket, suitcase, sweat, terminal, thermometer, thought, tick,
-  trophy, wall, zed,
+  BRICKS, HUE, SIGNS, THOUGHTS, THOUGHT_S, board, brickAt, bubble, bulb, cake, clipboard, cross, downArrow, exclamation, flag, folder, gear, globe, launch,
+  loopArrow, magicHat, magnifier, mug, okay, openBox, page, parcel, pencil, pieces, plane, plug, puff, pullSign, question, rainCloud, rocket, suitcase, sweat,
+  terminal, thermometer, thought, tick, trophy, wall, zed,
 } from "./props.js";
 
 const { abs, floor, max, min, round, sin, PI } = Math;
@@ -141,6 +141,34 @@ const building = t => {
   return { pose: { look: [1, y > 18 ? 1 : 0], mouth: "smile", reach: [min(x - 5, 50), y - drop - 1] }, prop(p) { wall(p, n, drop); } };
 };
 
+/** Something is about to go out of the door. What it ends in is the party for it: the box is shut, the rocket flies, the page has become a paper plane. */
+const shipping = {
+  // A commit: he packs, sheet after sheet.
+  commit: t => {
+    const u = t % 1.2, drop = u > 0.95 ? 0 : max(0, round(11 - max(0, u - 0.35) * 26));
+    return { pose: { look: [1, drop > 5 ? 0 : 1], mouth: "smile", reach: [43, 17 - min(4, drop >> 1)] }, prop(p) { openBox(p, drop); } };
+  },
+  // A push, or a release: any moment now.
+  push: t => ({ pose: { look: [1, 0], mouth: beat(t, 0.6) ? "open" : "smile", reach: [41, 14], glow: 1 }, prop(p) { launch(p, beat(t, 0.1), (t % 1.2) / 1.2); } }),
+  // A pull request: he writes down what it is for, two lines of it, and looks it over.
+  pr: t => {
+    const u = t % 2.4, n = min(9, floor(u * 7)), row = n < 5 ? 0 : 1, long = [9, 7], done = [row ? 9 : n * 2, row ? min(7, (n - 5) * 2) : 0];
+    return { pose: { look: [1, 1], mouth: "flat", reach: [44, 24 + beat(t, 0.15)] }, prop(p) {
+      page(p); pullSign(p, 47, 8);
+      for (const [i, w] of done.entries()) p.box(48, 21 + i * 3, w, 1, HUE.text);
+      if (u < 1.9) pencil(p, 48 + min(long[row], done[row]), 21 + row * 3);
+    } };
+  },
+  // A merge: two pieces that belong together.
+  merge: t => {
+    const u = t % 1.8, gap = u < 0.4 ? 2 : max(0, 2 - round((u - 0.4) * 8));
+    return { pose: { look: [1, 0], mouth: gap ? "flat" : "smile", reach: [41 - gap, 18] }, prop(p) {
+      pieces(p, gap);
+      if (!gap && u < 1.2) for (const [x, y] of [[53, 4], [48, 5], [59, 5]]) p.box(x, y, 1, 2, HUE.amber);
+    } };
+  },
+};
+
 const working = {
   Read: { code: reading("code"), docs: reading("docs"), data: reading("data") },
   // A new page filling up with words.
@@ -200,6 +228,7 @@ const working = {
       p.box(52, y, 3, 3, HUE.mint); p.art(["XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], 50, y + 3, HUE.mint);
       p.box(46, 20, 14, 3, HUE.dim); p.box(47, 21, floor((t % 3) / 3 * 13), 1, WHITE);
     }),
+    ...shipping,
   },
   // Looking for words in a file.
   Grep: { magnifier: t => looking(at(LENS_PATH, t, 0.334), p => {
@@ -229,7 +258,7 @@ const working = {
       if (i < n) p.art([".....X", "....XX", "X..XX.", "XXXX..", ".XX..."], 47, y - 1, HUE.green);
     }
   } }) },
-  Mcp: { plug: t => ({ pose: { look: [1, 0], mouth: t < 0.7 ? "flat" : "smile" }, prop(p) { plug(p, round(clamp((t - 0.3) / 0.3, 0, 1) * 4) - 1, t < 0.7 ? HUE.red : beat(t, 0.5) ? HUE.mint : HUE.green); } }) },
+  Mcp: { plug: t => ({ pose: { look: [1, 0], mouth: t < 0.7 ? "flat" : "smile" }, prop(p) { plug(p, round(clamp((t - 0.3) / 0.3, 0, 1) * 4) - 1, t < 0.7 ? HUE.red : beat(t, 0.5) ? HUE.mint : HUE.green); } }), ...shipping },
   Other: { busy: t => ({ pose: { look: [1, 0], mouth: "flat" }, prop(p) { gear(p, 52, 14, t * 0.9); } }) },
 };
 
@@ -262,6 +291,8 @@ const swarming = {
 
 const waiting = {
   notice: () => ({ pose: { awake: true, mouth: "open", reach: [40, 13], glow: 1 }, prop(p) { question(p); } }),
+  // At the end of a turn. It can wait, so he holds up a sign and does not go on about it.
+  question: t => { const y = 3 + max(0, round(8 - t * 26)); return { pose: { awake: true, mouth: "smile", reach: [44, min(27, y + 19)], glow: 1 }, prop(p) { board(p, y); } }; },
   wave: t => { const u = t % 2.4, w = u < 1.4 ? beat(u, 0.2) : 0; return { pose: { awake: true, head: [0, -w], mouth: "open", reach: [40, u < 1.4 ? 11 + w * 3 : 13], glow: 1 }, prop(p) { question(p, 48, 4 - w); } }; },
   impatient: t => { const w = beat(t, 0.16); return { dy: -w, pose: { awake: true, mouth: "open", reach: [40, 10 + w * 4], glow: 1 }, prop(p) { exclamation(p, 48, 4 - w); exclamation(p, 56, 4 - w); } }; },
 };
@@ -306,7 +337,12 @@ const party = {
   encore: (t, { hat }) => hat === "tophat" ? magic(t, [49, 58]) : { dy: jumps(t, 4), pose: JUMP.happy, prop(p) { tick(p, 49, 14, 3); if (t > 0.4) tick(p, 55, 23, 3); } },
   // A commit: it goes into its box, and the box is shut.
   committed: t => { const u = t % 2.4, drop = u < 0.5 ? 10 - round(u * 20) : 0; return { dy: jumps(t, 2), pose: JUMP.happy, prop(p) { parcel(p, drop); if (u > 0.7) tick(p, 53, 23, 2); } }; },
-  // A push, or a pull request opened or merged: off it goes.
+  // A pull request: off to whoever reads it, with a trail behind it.
+  opened: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) {
+    for (const [i, [x, y]] of [[43, 24], [46, 22], [49, 19]].entries()) if ((floor(t / 0.3) + i) % 3) p.box(x, y, 2, 1, WHITE);
+    plane(p, 62, 7 + at([0, -1, -2, -2, -1, 0, 1, 1], t, 0.3));
+  } }),
+  // A push, a merge or a release: off it goes.
   shipped: t => ({ dy: jumps(t, 4), pose: JUMP.happy, prop(p) { rocket(p, t); } }),
   victory: t => ({ dy: jumps(t, 3), pose: JUMP.happy, prop(p) { trophy(p); if (beat(t, 0.4)) { p.box(61, 1, 1, 3, WHITE); p.box(60, 2, 3, 1, WHITE); } } }),
 };

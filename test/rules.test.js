@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ASK_TOOLS, LOOP_REPEATS, LOOP_WINDOW, LoopDetector, TALK_MAX_MS, TALK_MIN_MS, TEST_COMMAND_PATTERNS,
-  commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped,
+  commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped, askedInBox, cardKind, lastQuestion, wasBoxShown, QUESTION_MAX,
 } from "../src/rules.js";
 
 test("isTestCommand recognises common test runners", () => {
@@ -205,9 +205,12 @@ test("shipKind knows what a command puts out of the door, and the biggest of the
     commit: ["git commit -m x", "git add . && git commit -am 'Fix the till'", "git -C app --no-pager commit --amend", "npm test && git commit -m x"],
     push: ["git push", "git push -u origin main", "git commit -am x && git push", "git -c core.pager=cat push"],
     pr: ["gh pr create --fill", "git push && gh pr create --title x --body y"],
-    merge: ["gh pr merge 12 --squash"],
+    merge: ["gh pr merge 12 --squash", "glab mr merge 12"],
+    join: ["git merge topic", "git switch main && git merge --no-ff topic"],
+    release: ["gh release create v1.2", "npm publish", "pnpm publish --access public", "cargo publish"],
     "": ["git status", "git log --grep commit", "echo git push", "grep -rn 'git push' docs", "git push --dry-run", "git push -n", "git push origin --delete old", "git commit --dry-run",
-      "gh pr merge 12 --auto", "gh pr view 12", "git commit-graph write", "git stash push -m x", "git push --help", undefined],
+      "gh pr merge 12 --auto", "gh pr view 12", "git commit-graph write", "git stash push -m x", "git push --help", undefined,
+      "git merge --abort", "git merge origin/main", "git merge-base a b", "npm publish --dry-run", "gh release create v1 --draft", "gh release list"],
   };
   for (const [kind, commands] of Object.entries(kinds)) for (const command of commands) assert.equal(shipKind("Bash", command), kind, String(command));
   assert.deepEqual(["create_pull_request", "merge_pull_request", "push_files", "list_pull_requests"].map(name => shipKind("mcp__github__" + name)), ["pr", "merge", "push", ""]);
@@ -218,6 +221,10 @@ test("wasShipped goes by what git and gh print", () => {
   for (const said of ["", undefined, "[main 1a2b3c4] Fix error: the till\n 1 file changed", "To example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main", "https://example.test/pull/1"]) assert.equal(wasShipped(said), true, String(said));
   for (const said of ["Everything up-to-date", "On branch main\nnothing to commit, working tree clean", "nothing added to commit but untracked files present", "no changes added to commit",
     "To example.test:shop.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs", "fatal: not a git repository"]) assert.equal(wasShipped(said), false, said);
+  assert.equal(wasShipped("[main 1a2b3c4] Fix the till\n 1 file changed\nOn branch main\nnothing to commit, working tree clean", "commit"), true, "a look at the state after the commit");
+  assert.equal(wasShipped("Already up to date.", "join"), false);
+  assert.equal(wasShipped("Already up to date.\nTo example.test:shop.git\n   1a2b3c4..5d6e7f8  main -> main", "push"), true, "a pull that found nothing, and then the push");
+  assert.equal(wasShipped("To x\n   1a2b3c4..5d6e7f8  a -> a\n ! [rejected]  b -> b (fetch first)", "push"), false, "not all of it went out");
 });
 
 test("a command that runs in the background has neither passed nor shipped when it comes back", () => {
@@ -225,4 +232,21 @@ test("a command that runs in the background has neither passed nor shipped when 
   assert.deepEqual(commandFacts({ command: "npm test", run_in_background: true }), { kind: "run", ships: "" });
   assert.deepEqual(commandFacts({ command: "git push" }), { kind: "git", ships: "push" });
   assert.deepEqual(commandFacts({ command: "git push", run_in_background: true }), { kind: "git", ships: "" });
+});
+
+test("lastQuestion hears what a reply ends with asking, and nothing else", () => {
+  const heard = {
+    "Done.\n\nShall I commit this?": "Shall I commit this?", "It works. Want me to push it?": "Want me to push it?", "**Ready to merge?**": "Ready to merge?",
+    "- Which of the two?": "Which of the two?", "See [the plan](https://example.test/a?b). OK to go on?": "OK to go on?",
+    "Why did it fail? The till was open.": "", "Shall I?\n\nThis can wait.": "", "Is there anything else?": "", "What would you like to do next?": "", "How can I help?": "", "": "",
+  };
+  for (const [text, question] of Object.entries(heard)) assert.equal(lastQuestion(text), question, text);
+  assert.equal(lastQuestion(undefined), "");
+  assert.ok(lastQuestion("Should I " + "really ".repeat(90) + "go?").length <= QUESTION_MAX);
+});
+
+test("the app's box and cards are read with care: whatever is not there is not made up", () => {
+  assert.deepEqual([askedInBox({ ask: " Commit  this? " }), askedInBox({ recap: "Done." }), askedInBox({ ask: 7 }), askedInBox(null)], ["Commit this?", "", "", ""]);
+  assert.deepEqual([wasBoxShown("Shown."), wasBoxShown(""), wasBoxShown("Not shown: that button would do nothing.")], [true, true, false]);
+  assert.deepEqual([cardKind("mcp__computer-use__request_access", undefined), cardKind("mcp__ccd_session__start_session", null), cardKind("Read", {})], ["app", "", ""]);
 });

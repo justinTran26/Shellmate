@@ -22,7 +22,7 @@ export const HOMES_MAX = 40;
 
 /** A chat nothing has happened in for this long is resting: its mate goes, there and beside the others, until the chat is used again. */
 export const REST_MS = 15 * 60000;
-/** One that an error stopped waits for you to go on with it, so it stays for longer: as long as the longest wait for a usage limit that is over the same day. */
+/** One that an error stopped, or that ended with a question, waits for you to go on with it, so it stays for longer: as long as the longest wait for a usage limit that is over the same day. */
 export const STUCK_MS = 5 * 3600000;
 /** Other chats' mates shown at once, however many chats there are, */
 export const OTHERS_MAX = 4;
@@ -102,7 +102,7 @@ export function draftFor(mates) {
  * What the other sessions are told about this one. What he is doing goes in as
  * a pose and two words ("Running the tests"), never which file or command.
  * `used` is when you last wrote there or brought him in, and `quiet` when it
- * was last busy, or 0 while it is or while it needs you.
+ * was last busy, or 0 while it is or while it cannot go on without you.
  */
 export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, scene }, now) {
   const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", take = 0, from = 0, label, needsYou } = scene;
@@ -115,8 +115,11 @@ export const NOBODY = DEFAULT_APPEARANCE;
 /** Whether an error ended the turn there, and nothing goes on until you write. */
 export const isStuck = scene => scene.needsYou && scene.state === "sick";
 
+/** Whether its turn ended with a question to you. It does not stand still in the middle of something, but it is not done either. */
+export const isAsked = scene => scene.needsYou && scene.state === "waiting" && scene.variant === "question";
+
 /** How long a chat may be quiet before it rests. */
-export const restAfter = scene => (isStuck(scene) ? STUCK_MS : REST_MS);
+export const restAfter = scene => (isStuck(scene) || isAsked(scene) ? STUCK_MS : REST_MS);
 
 /** Whether a chat has finished what you asked, so that its mate may go home. One who is only waiting for your first prompt has nothing to be done with. */
 export const isDone = ({ quiet, scene }) => quiet > 0 && !scene.needsYou && (scene.state === "asleep" || (scene.state === "idle" && ["done", "stopped"].includes(scene.variant)));
@@ -165,16 +168,16 @@ export function hasLeft(card, uses) {
 export const standIn = (mates, home, uses) => offers(mates, home).find(mate => !uses.has(mate.id));
 
 /**
- * The other chats that matter now, most of all first: those that ask you
- * something, those an error has stopped, then those at work, then those that
- * finished last. A chat without a mate matters as much as one with. The rest
+ * The other chats that matter now, most of all first: those that cannot go on
+ * until you answer, those that ended with a question, those an error has
+ * stopped, then those at work, then those that finished last. A chat without a mate matters as much as one with. The rest
  * are only counted, so that this stays short with a thousand chats. Nobody has to tidy it.
  * @param {number} [most] how many of the rest to name as well, because you asked who they are
  * @returns {{ cards: object[], rest: object[], more: number, needing: number, busy: string[] }}
  *   `needing`: how many of the `more` need you; `busy`: the mates at work in any of them
  */
 export function crowd(cards, me, now, most = 0) {
-  const rank = card => (isStuck(card.scene) ? 1 : card.scene.needsYou ? 0 : card.quiet ? 3 : 2);
+  const rank = card => (isStuck(card.scene) ? 2 : isAsked(card.scene) ? 1 : card.scene.needsYou ? 0 : card.quiet ? 4 : 3);
   const uses = lastUses(cards, now), all = cards.filter(card => card.id !== me && isFresh(card, now) && !hasLeft(card, uses))
     .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1));
   const rest = all.slice(OTHERS_MAX);

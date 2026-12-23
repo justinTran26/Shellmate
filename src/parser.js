@@ -15,8 +15,8 @@
  *    by user]". Only the first of those is a prompt.
  *  - A prompt typed while the agent is busy arrives as an "attachment" line.
  */
-import { callKey, finalize, resultKey, targetOf } from "./events.js";
-import { commandFacts, shipKind, testsFailed, wasShipped } from "./rules.js";
+import { callKey, finalize, resultKey, targetFor } from "./events.js";
+import { WRAP_UP, askedInBox, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
 
 /**
  * Context window sizes, in tokens, smallest first. Transcripts do not say which
@@ -146,6 +146,7 @@ export function parseTranscript(text, { contextLimit } = {}) {
 
   const ev = [], calls = new Map(), open = new Map();
   let lastT = 0, seq = 0, command = null;   // command: when a slash command was typed that may yet turn out to start a turn
+  let boxed = "", lastWords = "";           // the question in the app's box at the end of this turn, and what the last reply says
 
   /** Calls the main agent made that were never answered, because the user stepped in or the session was cut. */
   const closeOpen = (t, keepReply) => {
@@ -176,7 +177,8 @@ export function parseTranscript(text, { contextLimit } = {}) {
     const end = { t, type: "tool_end", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: call.reply, ok, result: resultKey(b.content), agentId };
     if (rejected) end.rejected = true;
     if (call.kind) end.kind = call.kind;
-    if (ok && !rejected && call.ships && wasShipped(allText(b.content))) end.ships = call.ships;
+    if (ok && !rejected && call.ships && wasShipped(allText(b.content), call.ships)) end.ships = call.ships;
+    if (call.boxed !== undefined && ok && !agentId && wasBoxShown(allText(b.content))) boxed = call.boxed;
     ev.push(end);
     if (o.toolEndsTurn && !agentId) ev.push({ t, type: "turn_end" });
   };
@@ -213,24 +215,32 @@ export function parseTranscript(text, { contextLimit } = {}) {
       blocksOf(o).forEach((b, at) => {
         if (!b) return;
         if (b.type === "tool_use") {
-          const call = { id: ++seq, tool: String(b.name || "Tool"), target: targetOf(b.input), key: callKey(b.input), reply: r.n, keyed: r.keyed, done: false };
+          const call = { id: ++seq, tool: String(b.name || "Tool"), target: targetFor(String(b.name), b.input), key: callKey(b.input), reply: r.n, keyed: r.keyed, done: false };
           // A shell command is judged whole here: the target keeps only its first 200 characters, and real commands are often long scripts.
           if (call.tool === "Bash" && b.input && typeof b.input.command === "string") Object.assign(call, commandFacts(b.input));
           else call.ships = shipKind(call.tool);
           call.start = add({ t, type: "tool_start", tool: call.tool, target: call.target, key: call.key, id: call.id, reply: r.n, agentId });
           if (call.kind) call.start.kind = call.kind;
           if (call.ships) call.start.ships = call.ships;
+          if (call.tool === WRAP_UP) call.boxed = askedInBox(b.input);
+          const card = sub ? "" : cardKind(call.tool, b.input);
+          if (card) ev.push({ t, type: "waiting", tool: call.tool, target: call.target, id: call.id, card, agentId });
           if (b.id) { calls.set(b.id, call); if (!sub) open.set(b.id, call); }
         } else if (b.type === "text" && String(b.text || "").trim()) {
           // About four characters to a token; the pet talks for longer when more was said.
           const final = r.ends && r.text[0] === i && r.text[1] === at;
           add({ t, type: "assistant_text", out: Math.max(1, Math.ceil(b.text.trim().length / 4)), final, reply: r.n, agentId });
+          if (final && !sub) lastWords = b.text;
         }
       });
       if (i === r.last) {
         // Nothing was said or done (thinking only), but the tokens still count.
         if (extra) add({ t, type: "assistant_text", out: 0, agentId });
-        if (r.ends && !sub) ev.push({ t, type: "turn_end" });
+        if (r.ends && !sub) {
+          const question = boxed || lastQuestion(lastWords);
+          ev.push({ t, type: "turn_end", ...(question && { question }) });
+          boxed = lastWords = "";
+        }
       }
     } else if (o.type === "user" && msg) {
       let kind = "";
@@ -245,7 +255,7 @@ export function parseTranscript(text, { contextLimit } = {}) {
       if (sub) return;
       // The summary a compaction leaves behind is shown to the model as a user message. Nobody typed it.
       if (o.isCompactSummary && !(ev.length && ev[ev.length - 1].type === "compact")) ev.push({ t, type: "compact" });
-      if (kind) { closeOpen(t); command = null; }
+      if (kind) { closeOpen(t); command = null; boxed = lastWords = ""; }
       if (kind === "interrupt") ev.push({ t, type: "turn_end", interrupted: true });
       else if (kind === "command") command = t;
       else if (kind === "typed") {

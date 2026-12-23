@@ -41,7 +41,8 @@ your machine:
   "shellmate" by itself, or a `/shellmate` command with a capital letter in it, is
   taken as a call for your mate and does not reach Claude. Every other message is
   handed on as it is. It makes no network requests. With the conversation it keeps your answer
-  in that chat: "no", or an id it made up for the mate you brought in. In its
+  in that chat: "no", or an id it made up for the mate you brought in, and the
+  app's id for the chat, so that a copy of the chat asks you anew. In its
   own store, a file in your Claude Code folder, it keeps when to ask you (and
   what that was before you turned Shellmate off) and the mates you designed,
   each with codes made from the names of the projects he comes to. While a
@@ -51,9 +52,12 @@ your machine:
   chat's title as the app shows it, the app's id for the chat, when you last
   used it and it was last busy, and what he is doing in a few words, such as
   "Running the tests", with the name of the tool. Never a prompt, a file, a
-  command or its output, though a title may be made from what you asked. The
+  command or its output, though a title may be made from what you asked. Of a
+  question that Claude asks you the card says only that you are needed: the
+  question itself is read from the end of the reply, or from the desktop app's
+  box, shown in its own chat, and forgotten when you write again. The
   card is removed when the session ends or has been quiet for 15 minutes, or
-  five hours if an error stopped it; one left by a session that was cut off is
+  five hours if an error stopped it or it ended with a question; one left by a session that was cut off is
   removed by another session, once it is an hour old. A session without a mate
   keeps such a card too, with no mate on it, but not before you have designed
   your first. When you send another chat's mate home, the time you did so is
