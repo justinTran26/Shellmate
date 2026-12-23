@@ -4,7 +4,7 @@
  * share, so each can show the others' mates beside its own. Pure logic:
  * hooks/register.tsx does the reading and writing. No DOM.
  */
-import { DEFAULT_APPEARANCE, normalizeAppearance } from "./appearance.js";
+import { DEFAULT_APPEARANCE, normalizeAppearance, withGuy } from "./appearance.js";
 import { hash, recruit } from "./crew.js";
 import { DETAIL_MAX } from "./labels.js";
 import { STATES } from "./pet.js";
@@ -78,9 +78,15 @@ export function asTheyAre(mates, saved) {
   return now.some((mate, i) => mate !== mates[i]) ? now : mates;
 }
 
-/** Where designing starts: the plain robot for your first, and after that somebody unlike the ones you have. */
+/**
+ * Where designing starts: the robot for your first, and after that a guy you
+ * have fewest of, with a name of his own. Always as he comes, in his own colour
+ * and eyes and with no hat, and so is everybody else in the list beside him.
+ */
 export function draftFor(mates) {
-  return mates.length ? recruit("mate " + mates.length, mates.map(mate => mate.look)) : { ...DEFAULT_APPEARANCE };
+  if (!mates.length) return { ...DEFAULT_APPEARANCE };
+  const { guy, name } = recruit("mate " + mates.length, mates.map(mate => mate.look));
+  return { ...withGuy(DEFAULT_APPEARANCE, guy), name };
 }
 
 /**

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_APPEARANCE } from "../src/appearance.js";
+import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
+import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
 import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, ROOM, asTheyAre, callersIn, cardOf, crowd, draftFor, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from "../src/mates.js";
 
@@ -50,6 +51,15 @@ test("the first design starts plain, and later ones start as somebody else", () 
   const next = draftFor([mate("a")]);
   assert.notEqual(next.guy, DEFAULT_APPEARANCE.guy);
   assert.notEqual(next.name, DEFAULT_APPEARANCE.name);
+});
+
+test("whoever you have already, a design starts with every guy as he comes: his own colour and eyes, and no hat", () => {
+  const looks = Object.entries(GUYS).map(([guy, { color, eyes }]) => ({ guy, color, eyes, hat: "none" }));
+  for (let n = 0; n <= 2 * looks.length; n++) {
+    const { name, ...draft } = draftFor(Array.from({ length: n }, (_, i) => mate("m" + i, [], looks[i % looks.length])));
+    assert.ok(name);
+    for (const look of looks) assert.deepEqual(withGuy(draft, look.guy), look, `${look.guy}, with ${n} mates`);
+  }
 });
 
 test("other sessions are told what kind of thing he is doing, never which file or command", () => {
