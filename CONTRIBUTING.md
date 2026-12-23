@@ -78,7 +78,9 @@ anything that can be worked out without Claude Code belongs in `src/`, where
 - **The plugin only watches.** Every hook in `hooks/register.tsx` hands on what
   it was given, unchanged, and makes no network requests. Do not hook `tool.call`,
   nor `tool.run` for every tool: Claude Code turns some things off for a tool that
-  such a hook can hear, even one that only passes the call on.
+  such a hook can hear, even one that only passes the call on. The one thing it
+  does not hand on is a message that is a call for him (`askedOf`): keep that to
+  his name and nothing else, or it will swallow something meant for Claude.
 - **No dependencies at run time, and no build step.** The app is plain
   JavaScript modules that the browser loads as they are. Development tools
   (the linter) are the only packages.
@@ -108,7 +110,8 @@ anything that can be worked out without Claude Code belongs in `src/`, where
 
 ### Add a look option
 
-1. Add the id and label to `PARTS` in `src/appearance.js`.
+1. Add the id and label to `PARTS` in `src/appearance.js`. Keep a mate's label
+   to 8 letters: a longer one makes his card wider than the others.
 2. Draw it under the same id: a colour, eyes or a hat in `src/wardrobe.js`, a
    whole new guy in `src/guys.js` (the comment above `GUYS` lists what one
    needs).

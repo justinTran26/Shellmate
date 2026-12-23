@@ -225,3 +225,63 @@ describe('/shellmate', () => {
     expect(await say($, 'dance')).toMatch(/does not know "dance".* design, hide, ask, always\. \/shellmate-on and \/shellmate-off/)
   })
 })
+
+describe('his name in the middle of a reply', () => {
+  type Submitted = { text?: string; drop?: string }
+  type Engine = { prompt: { submit: (e: never) => Promise<unknown> } }
+  /** As it comes in between two steps of a reply: `turnId` is the reply's. */
+  const write = async ($: Engine, text: string, more = {}) => (await $.prompt.submit({ text, wait: false, origin: { kind: 'sdk' }, turnId: 'reply', ...more } as never)) as Submitted
+
+  test('brings him in at once, already doing what Claude does, and Claude never sees the message', async ($, on) => {
+    const reached: string[] = []
+    on('prompt.submit', (_, e) => { reached.push(e.text); return { text: e.text } })
+    on('classic.UserPromptSubmit', () => ({}))
+    const { clock } = engine(on, { store: { mates: WELCOME.mates } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'no' })   // this chat was begun without one
+    await $.classic.UserPromptSubmit({ prompt: 'Run the tests' })   // and Claude is at work on it
+    await clock.advance(1500)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    const { drop } = await write($, 'Shellmate')
+    expect(drop).toMatch(/above the message box\. That message was for Shellmate, so Claude did not see it/)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await clock.advance(6000)   // out of his egg
+    expect(await ui.find({ type: 'Text', text: /Thinking/ })).toBeDefined()
+    expect(reached).toEqual([])
+    await ui.unmount()
+  })
+
+  test('a command with a capital in it is his as well, with whatever comes after it', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    expect((await write($, '/Shellmate hide', { turnId: undefined })).drop).toMatch(/Bo was sent home from this chat/)
+    expect((await write($, '/Shellmate-Off')).drop).toMatch(/off in every chat/)
+    expect(kept['when']).toBe('never')
+    expect((await write($, ' /SHELLMATE ')).drop).toMatch(/above the message box/)
+    expect(kept['when']).toBe('always')
+  })
+
+  test('every other message goes to Claude as it is', async ($, on) => {
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+    const { clock, kept } = engine(on, { store: { mates: WELCOME.mates } })
+    await $.session.start(START)
+    await clock.settle()
+    for (const text of ['shellmate is slow', 'Look at /shellmate', 'shellmate-off', 'shellmates', '/shellmates', 'shellmate\nhide'])
+      expect(await write($, text)).toEqual({ text })
+    for (const more of [{ origin: { kind: 'plugin', name: 'other' } }, { origin: { kind: 'peer' } }, { isMeta: true }, { command: { name: 'shellmate', args: '' } }, { attachments: [{ id: 'a', type: 'image' }] }])
+      expect(await write($, 'shellmate', more)).toEqual({ text: 'shellmate' })
+    expect(kept['out:me']).toBeUndefined()
+  })
+
+  test('where he cannot be shown, his name is only a word', async ($, on) => {
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+    const { clock } = engine(on, { surfaces: ['terminal'], store: { ...WELCOME } })
+    await $.session.start({ ...START, surface: 'terminal' })
+    await clock.settle()
+    expect(await write($, 'shellmate')).toEqual({ text: 'shellmate' })
+    expect((await write($, '/Shellmate')).drop).toMatch(/desktop app/)
+  })
+})

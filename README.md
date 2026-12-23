@@ -24,7 +24,7 @@ Claude can work for minutes at a time, often in several chats at once. Shellmate
 lets you see how it is going without reading along: who is thinking, who is
 running the tests, who is done, and who is waiting for you.
 
-- **Yours.** Pick a guy, a colour, eyes and a hat, and give him a name. Nobody is
+- **Yours.** Pick a mate, a colour, eyes and a hat, and give him a name. Nobody is
   made up for you.
 - **True to the session.** He reads when Claude reads, types when it edits, gets
   dizzy when it goes in circles, jumps for joy when the tests pass and launches a
@@ -100,8 +100,8 @@ claude plugin uninstall shellmate@shellmate
    named him. One click and he is in. Go on working and the question goes away by
    itself; press **Always bring him** and he comes without asking.
 
-Click his name to change his look, swap him for another, or send him home. If you
-would rather type:
+Click his name to change his look, swap him for another, or send him home, and
+**Cancel** if you change your mind. If you would rather type:
 
 | Command | What it does |
 |---|---|
@@ -113,10 +113,15 @@ would rather type:
 | `/shellmate-off` | Turn Shellmate off in every chat |
 | `/shellmate-on` | Turn it on again in every chat, asking or not as before |
 
+**While Claude is working, type `shellmate` without the slash.** Claude finishes
+the step it is on, your mate pops up, and the work goes on. With the slash it
+works too, but Claude Code keeps commands waiting until the whole reply is done.
+
 ## Privacy
 
 The plugin only watches. It never allows, denies or changes anything, and it
-makes no network requests.
+makes no network requests. The one message it keeps from Claude is a call for
+your mate: the word `shellmate` by itself, or one of the commands above.
 
 It keeps a small file in your Claude Code folder: the mates you designed, and,
 while a chat is in use, a card so that your other chats can show it. The card has

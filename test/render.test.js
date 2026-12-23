@@ -4,6 +4,7 @@ import { DEFAULT_APPEARANCE, PARTS, normalizeAppearance } from "../src/appearanc
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
 import { GUYS } from "../src/guys.js";
 import { PREVIEWS } from "../src/labels.js";
+import { Pen } from "../src/pen.js";
 import { HUE, THOUGHTS } from "../src/props.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { SCENES } from "../src/scenes.js";
@@ -250,4 +251,38 @@ test("some hats know a trick: a hard hat builds, and there is a rabbit in a top 
   }
   for (const pose of ["party::cheer", "party::encore"]) assert.ok(has(paint(pose, own("robot", { hat: "tophat" })), HUE.green), "it still says that they passed");
   assert.notEqual(picture(paint("party::cheer", own("cat", { hat: "tophat" }))), picture(paint("party::encore", own("cat", { hat: "tophat" }))), "and one more rabbit the next time");
+});
+
+test("everybody cheers with both hands", () => {
+  // What is there when his hands are up and not when they are down: something on either side of his face.
+  for (const guy of WHO) {
+    const him = GUYS[guy], look = { a: "#6aa3d8", b: him.accent, bare: true, eyes: { style: "blocks" }, time: 0 };
+    const [down, up] = [false, true].map(isUp => { const p = new Pen(look.a), at = new Set(); him.draw(p, { ...look, pose: { head: [0, 0], up: isUp } }); p.each((x, y) => at.add(`${x},${y}`)); return at; });
+    const raised = [...up].filter(key => !down.has(key)).map(key => key.split(",").map(Number)).filter(([, y]) => y < him.face[1] + 6).map(([x]) => x);
+    assert.ok(raised.some(x => x < him.face[0] - 8), `${guy}: one hand`);
+    assert.ok(raised.some(x => x > him.face[0] + 8), `${guy}: the other`);
+  }
+});
+
+test("whoever reads, his book is on the floor and not under it, also when he looks up at you", () => {
+  const lowest = ctx => Math.floor(ctx.grid.lastIndexOf(HUE.cover) / SCREEN.W);
+  const books = WHO.map(guy => lowest(paint("working:Read:code", own(guy))));
+  assert.ok(Math.max(...books) - Math.min(...books) <= 3, books.join(" "));
+  // Whoever has to come up to see over it stays up.
+  for (const guy of WHO) {
+    const top = ctx => ctx.grid.findIndex(c => c !== ctx.grid[0]), row = ctx => Math.floor(top(ctx) / SCREEN.W);
+    assert.ok(Math.abs(row(paint("working:Read:code", own(guy))) - row(paint("working:Read:code", own(guy), { greet: 0 }))) <= 1, guy);
+  }
+});
+
+test("when he is down or asleep, his lights go down too", () => {
+  const robot = "#9fe3d2", game = "#c3dba0";
+  assert.ok(has(paint("idle::calm", own("robot")), robot) && !has(paint("sad::crushed", own("robot")), robot));
+  assert.ok(has(paint("idle::calm", own("handheld")), game));
+  for (const pose of ["sad::crushed", "asleep::nap"]) assert.ok(!has(paint(pose, own("handheld")), game), pose);
+});
+
+test("his helpers look like him: each kind is one of its own", () => {
+  const helpers = WHO.map(guy => { const p = new Pen("#6aa3d8"), all = []; SCENES.swarming.buzz(0, { babies: 1, guy: GUYS[guy] }).prop(p, { a: "#6aa3d8", b: "#f7a93c" }); p.each((x, y, c) => all.push([x, y, c])); return all.sort().join("|"); });
+  assert.equal(new Set(helpers).size, WHO.length);
 });

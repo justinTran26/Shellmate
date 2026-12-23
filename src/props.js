@@ -119,11 +119,12 @@ export const THOUGHTS = Object.freeze({
     if (u > 2) for (const [dx, dy] of [[-5, 0], [5, 0], [0, -5], [-4, -4], [4, -4]]) p.put(53 + dx, y + dy, HUE.orange);
     p.box(46, 16, 15, 2, "#8fd08f");
   },
-  /** A tunnel, a little longer each time he looks. */
-  tunnel(p, u) {
-    const long = Math.min(12, 3 + Math.floor(u * 3));
-    p.round(46, 8, 15, 10, 2, "#9c6d4c", true);
-    p.box(46, 12, long, 3, "#4a3440"); p.box(45 + long, 11, 2, 4, "#c9a07c");
+  /** A bug, running about. It does not end well for the bug. */
+  bug(p, u) {
+    const run = Math.min(u, 3), x = 48 + Math.floor(run * 3), y = 12 + [0, -1, 0, 1][Math.floor(run * 4) % 4], step = Math.floor(u / 0.15) % 2;
+    if (u > 3.2) return p.art(["X...X", ".X.X.", ".....", ".X.X.", "X...X"], x - 1, y - 2, "#e8688a");
+    for (const i of [-2, 0, 2]) p.box(x + i + 1 - step, y - 3, 1, 7, "#3a3347");   // its legs
+    p.oval(x, y, 3, 2, HUE.red, true); p.box(x - 3, y, 7, 1, shade(HUE.red)); p.oval(x + 4, y, 1, 1, "#3a3347", true);
   },
   /** Something from space, one step at a time: to the right, and back. */
   invader(p, u) {

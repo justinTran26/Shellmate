@@ -27,6 +27,10 @@ test("every option is drawn, and everything drawn is offered", () => {
   }
 });
 
+test("a mate's name fits on his card: a long one would make it wider than the others", () => {
+  for (const [id, label] of PARTS.find(part => part[0] === "guy")[2]) assert.ok(label.length <= 8, `${id}: "${label}"`);
+});
+
 test("another guy brings his own colour and eyes, but keeps what you chose", () => {
   for (const [id, guy] of Object.entries(GUYS)) assert.ok(ids("color").includes(guy.color) && ids("eyes").includes(guy.eyes), id);
   assert.deepEqual(withGuy(DEFAULT_APPEARANCE, "cat"), { name: "Pip", guy: "cat", color: "orange", eyes: "closed", hat: "none" });

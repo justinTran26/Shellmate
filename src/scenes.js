@@ -109,11 +109,11 @@ const reading = kind => (t, { guy }) => {
   const u = t % 4;
   return {
     over: true,
-    pose: { hold: true, look: [at([-1, -1, 0, 1, 1, -1, 0, 1], u, 0.42), 1], mouth: "flat" },
+    pose: { hold: true, head: [0, -(guy.lift || 0)], look: [at([-1, -1, 0, 1, 1, -1, 0, 1], u, 0.42), 1], mouth: "flat" },
     prop(p) {
       const [x, y] = guy.book, paper = kind === "code" ? HUE.screen : PAPER;
       p.layer(() => p.round(x - 12, y, 25, 10, 1, HUE.cover, true));
-      p.layer(() => { p.box(x - 11, y - 1, 11, 9, paper); p.box(x + 1, y - 1, 11, 9, paper); p.box(x, y, 1, 8, kind === "code" ? "#1d2436" : "#dcccae"); });
+      p.layer(() => { p.box(x - 11, y - 1, 11, 9, paper); p.box(x + 1, y - 1, 11, 9, paper); p.box(x, y, 1, 8, kind === "code" ? "#1d2436" : "#dcccae"); if (kind === "code") { p.box(x - 11, y - 1, 11, 1, HUE.dark); p.box(x + 1, y - 1, 11, 1, HUE.dark); } });   // a dark page has a lighter edge, to show against a dark guy
       PRINT[kind](p, x, y);
       if (u > 3.4) {   // the page turns
         const w = [9, 4, -4, -9][min(3, floor((u - 3.4) / 0.15))];
@@ -237,7 +237,7 @@ const working = {
 export function helper(p, guy, x, hop, a, b) {
   const y = 27 + hop;
   p.layer(() => { guy.mini(p, x, y, a, b); p.oval(x, y, 3.6, 3.6, a, true); });
-  const eyes = guy.miniFace ? guy.miniFace(p, x, y) : p.ink;
+  const eyes = guy.miniFace ? guy.miniFace(p, x, y, a, b) : p.ink;
   p.box(x - 1, y - 1, 1, 2, eyes); p.box(x + 1, y - 1, 1, 2, eyes);
 }
 
@@ -316,10 +316,10 @@ const party = {
 const snore = (p, t, sizes, c) => sizes.forEach(([x, y, n], i) => { if (t % 4.2 > 0.5 + i * 0.7) zed(p, x, y + beat(t + i * 0.5, 0.5), n, c); });
 const SNORES = [[43, 15, 4], [48, 8, 5], [54, 0, 6]];
 const asleep = {
-  nap: t => ({ pose: { mood: "shut", mouth: "flat", head: [0, at([0, 0, 1, 1, 2, 2, 2, 0], t, 0.5)] }, prop(p) { snore(p, t, SNORES.slice(0, 2), p.edge); } }),
-  deep: t => ({ pose: { mood: "shut", mouth: "flat", head: [0, 1] }, prop(p) { snore(p, t, SNORES, p.edge); } }),
+  nap: t => ({ pose: { mood: "shut", asleep: true, mouth: "flat", head: [0, at([0, 0, 1, 1, 2, 2, 2, 0], t, 0.5)] }, prop(p) { snore(p, t, SNORES.slice(0, 2), p.edge); } }),
+  deep: t => ({ pose: { mood: "shut", asleep: true, mouth: "flat", head: [0, 1] }, prop(p) { snore(p, t, SNORES, p.edge); } }),
   // The session is over: lights out.
-  night: t => ({ night: true, pose: { mood: "shut", mouth: "flat", head: [0, 1], glow: -1 }, prop(p) { snore(p, t, SNORES, PAPER); } }),
+  night: t => ({ night: true, pose: { mood: "shut", asleep: true, mouth: "flat", head: [0, 1], glow: -1 }, prop(p) { snore(p, t, SNORES, PAPER); } }),
 };
 
 /** Every scene there is. Names match VARIANTS and TOOL_VARIANTS in direct.js. */

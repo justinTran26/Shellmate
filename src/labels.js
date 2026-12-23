@@ -339,7 +339,7 @@ export const COMMAND_WORDS = Object.freeze(["design", "hide", "ask", "always"]);
 
 /** What the plugin says (hooks/register.tsx). The answers are buttons under the question. */
 export const PLUGIN = Object.freeze({
-  command: "Bring your Shellmate into this chat, or design a new one",
+  command: "Bring your Shellmate into this chat. While Claude is working, leave out the slash",
   commandOn: "Turn Shellmate on in every chat, asking or not as before", commandOff: "Turn Shellmate off in every chat",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
@@ -348,7 +348,7 @@ export const PLUGIN = Object.freeze({
   bring: name => "Bring " + name, atWork: "Working", busy: label => label + ". He is working in another chat, and will leave it", designFirst: "Design your Shellmate", designNew: "Design a new one",
   notNow: "Not now", neverAsk: "Never ask again", keep: name => "Keep " + name, more: count => "+" + count + " more",
   designing: "Design your Shellmate", editing: name => "Change " + name + "'s look",
-  name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", hatch: "Hatch", save: "Save",
+  name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", cancel: "Cancel", hatch: "Hatch", save: "Save",
   preview: "What your Shellmate looks like so far", egg: "An egg, waiting",
   menu: (name, isOpen) => name + (isOpen ? ": hide what you can do" : ": show what you can do"), edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
   needsYou: "Needs you", mine: (name, needsYou) => (needsYou ? name + " needs you" : name), line: (name, label) => name + ": " + label,
@@ -364,6 +364,8 @@ export const PLUGIN = Object.freeze({
   willCome: "Your Shellmate now comes to every chat by himself. /shellmate ask makes him ask again.",
   off: "Shellmate is off in every chat. Type /shellmate-on to turn it on again.",
   look: "Look above the message box.",
+  // Claude Code puts "Prompt dropped by a hook:" before it.
+  taken: said => said + " That message was for Shellmate, so Claude did not see it.",
   desktopOnly: "Shellmates live in the Claude desktop app. This chat is not open there.",
   unknown: what => `Shellmate does not know "${what}". Try /shellmate, or with one of these after it: ${COMMAND_WORDS.join(", ")}. /shellmate-on and /shellmate-off turn it on and off.`,
 });

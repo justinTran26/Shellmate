@@ -480,6 +480,29 @@ describe('the mates', () => {
     await ui.unmount()
   })
 
+  test('Cancel gets you out of his menu, and out of the designer with his look as it was', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), before = JSON.stringify(kept['mates'])
+    await ui.press({ key: 'menu' })
+    expect((await ui.find({ key: 'cancel' }))?.props).toMatchObject({ label: 'Cancel' })
+    await ui.press({ key: 'cancel' })
+    expect(await ui.find({ key: 'edit' })).toBeUndefined()
+    expect(await ui.find({ key: 'menu' })).toBeDefined()   // he is still here
+
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'edit' })
+    await ui.press({ key: 'part:color' })
+    await ui.press({ key: 'color:mint' })
+    expect((await ui.find({ key: 'back' }))?.props).toMatchObject({ label: 'Cancel' })
+    await ui.press({ key: 'back' })
+    expect(await ui.find({ key: 'done' })).toBeUndefined()
+    expect(await ui.find({ key: 'edit' })).toBeUndefined()
+    expect(JSON.stringify(kept['mates'])).toBe(before)
+    await ui.unmount()
+  })
+
   test('every screen can be drawn on every surface', async ($, on) => {
     const { clock } = engine(on, { store: { ...WELCOME, ...Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map(id => ['out:' + id, card(id)])) } })
     await $.session.start(START)

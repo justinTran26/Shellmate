@@ -8,7 +8,8 @@
  * pane can take the whole side of the window, and one mate is not worth that.
  *
  * It watches and never decides: every hook passes on what it was given,
- * unchanged. Nothing leaves this computer. What is kept on disk, in the
+ * unchanged. The one thing it keeps for itself is a message that is only his
+ * name, "shellmate", which is for him. Nothing leaves this computer. What is kept on disk, in the
  * plugin's own store, is listed in SECURITY.md.
  */
 import { atom, read, update } from 'claude-code'
@@ -40,6 +41,8 @@ const PREVIEW = [[90, 2], [60, 1.5], [0, 1]] as const
 const sized = (scale: number) => ({ width: SCREEN.W * scale, height: SCREEN.H * scale })
 /** Prompts that nobody typed: a scheduled task or a loop that wakes up, or word from something in the background. */
 const BY_ITSELF = ['system', 'loop_wakeup', 'schedule_wakeup']
+/** Prompts that are yours: typed here, in the desktop app or on your phone. Not another session's, or a plugin's. */
+const YOURS = ['composer', 'sdk', 'bridge', 'unclassified']
 /** The tools that can go on for long once you have said yes. A hook on a call that runs costs some tools a little (a web search can no longer move to the background), so only on these. */
 const LONG_ONES = ['Bash', 'PowerShell'] as const
 /** Prompts sent past the question before it steps aside. Not an answer, so it is asked again another time. */
@@ -501,6 +504,19 @@ async function obey($: EngineInterface, what: string): Promise<{ text: string }>
   return { text: isOn && (mate || who) ? said : PLUGIN.look }
 }
 
+/**
+ * What a message asks of him, as `obey` takes it, or undefined where it is for Claude. A slash command typed while
+ * Claude is at work waits until the reply is over, and no hook hears of it before that. An ordinary message goes in as
+ * soon as the step Claude is on is done: so his name alone, without the slash, calls him in the middle of a reply. A
+ * command with a capital in it ("/Shellmate") is no command to Claude Code, and would go to Claude.
+ */
+function askedOf(text: string): { what: string; isCommand: boolean } | undefined {
+  const [, slash, on, rest = ''] = /^(\/?)shellmate(-on|-off)?(?:\s+(.*))?$/is.exec(text.trim()) ?? []
+  if (slash === undefined || (!slash && (on || rest))) return undefined   // "shellmate is slow" is about him, not to him
+
+  return { what: (on ? on.slice(1) : rest).trim().toLowerCase(), isCommand: Boolean(slash) }
+}
+
 /** The start of a session somebody is looking at. You are asked, unless you have answered in this chat before or have said that he can always come. */
 async function greet($: EngineInterface) {
   // A terminal cannot show his picture yet, and with nothing attached there is nobody to ask.
@@ -706,7 +722,7 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
           </Box>
           <Box gap="xs" flexWrap="wrap">
             <Button key="random" label={PLUGIN.surprise} onPress={() => redraw($, { look: randomAppearance(Math.random, look.name) as Look })} />
-            <Button key="back" label={PLUGIN.back} onPress={() => goBack($)} />
+            <Button key="back" label={mate ? PLUGIN.cancel : PLUGIN.back} onPress={() => goBack($)} />
             <Button key="done" variant="primary" label={id ? PLUGIN.save : PLUGIN.hatch} onPress={() => finish($)} />
           </Box>
         </Box>
@@ -819,13 +835,14 @@ function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, is
   )
 }
 
-/** What you can do with your mate. */
+/** What you can do with your mate, or nothing: a click on his name closes it too, but who would guess that. */
 function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene, look }: NonNullable<Shown>) {
   return (
     <Box alignItems="center" gap="sm" flexWrap="wrap">
       <Button key="edit" label={PLUGIN.edit} onPress={() => design($, mate)} />
       <Button key="swap" label={PLUGIN.swap} onPress={() => swap($)} />
       <Button key="hide" label={PLUGIN.hide} onPress={async () => { await sendHome($); $.ui.toast(PLUGIN.left(look.name)) }} />
+      <Button key="cancel" label={PLUGIN.cancel} onPress={() => goBack($)} />
       <Box width={ROOM.words}><Progress label={PLUGIN.fullness} value={scene.fullness} /></Box>
     </Box>
   )
@@ -926,6 +943,15 @@ export const register: Register = on => {
   on('command.run', { command: 'shellmate' }, ($, e) => obey($, e.args.trim().toLowerCase()))
   on('command.run', { command: 'shellmate-on' }, $ => obey($, 'on'))
   on('command.run', { command: 'shellmate-off' }, $ => obey($, 'off'))
+
+  // The one message that is his and not Claude's. Claude does not see it, and goes on with what it was doing.
+  on('prompt.submit', async ($, e, next) => {
+    const asked = e.command || e.isMeta || e.attachments?.length || !YOURS.includes(e.origin.kind) ? undefined : askedOf(e.text)
+    // His name alone means him only where he can be shown.
+    if (!asked || !(asked.isCommand || (await $.session.surfaces()).includes('desktop'))) return next(e)
+
+    return { drop: PLUGIN.taken((await obey($, asked.what)).text) }
+  })
 
   /* ---- what the session is doing: heard, and passed on as it was ---- */
 

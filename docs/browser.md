@@ -39,9 +39,9 @@ PORT=8080 npm start
 ## Use it
 
 1. **Build your pet.** The first visit opens the builder: a name, one of
-   eight guys (robot, dino, loaf cat, wisp, penguin, sprout, gopher or game
-   handheld), a colour, eyes and a hat. Your choices are saved in the
-   browser, and **Edit pet** brings the builder back any time.
+   eight mates (robot, dino, loaf cat, wisp, penguin, meerkat, sprout or game),
+   a colour, eyes and a hat. Your choices are saved in the browser, and
+   **Edit pet** brings the builder back any time.
 2. **Watch the sample.** A built-in session plays by itself, takes about two
    minutes and visits every state the pet has. (If your system asks for
    reduced motion, it waits for you to press Play, and live and demo sessions

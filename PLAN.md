@@ -47,7 +47,7 @@ Not goals for now: a desktop or menu-bar app of its own, sound.
 - The pet engine: eleven states with a fixed priority, loop detection, test-run
   detection, and three stats (fullness, mood, energy).
 - A director that picks a version of each state from session facts.
-- Build-your-pet: a name, a guy, a colour, eyes and a hat, saved in the browser.
+- Build-your-pet: a name, a mate, a colour, eyes and a hat, saved in the browser.
 - A Preview menu that shows any single pose.
 - A stage (`src/stage.js`) between the session and the drawing, which lets
   every animation finish before the next one begins. It never puts the pet
@@ -112,7 +112,7 @@ tests passed).
 ### 2.4 The plugin
 
 The direction: you connect a pet to a session, he pops up on screen while you
-work, and you can see the others too. Five rules came out of trying the first
+work, and you can see the others too. Six rules came out of trying the first
 versions:
 
 - **You design him.** Nobody is made up for you. The first thing the plugin
@@ -135,6 +135,15 @@ versions:
   shown as an egg, under its own name. A new chat offers a mate who is in no other
   chat first, so that one who is done stays there to show you. Only you use a chat:
   a scheduled task or word from a helper that wakes one up does not call him there.
+
+- **He comes when you call, also in the middle of a reply.** Claude Code runs a
+  slash command that is typed during a reply only once the reply is over, whatever
+  the command says about itself (`immediate` counts in a terminal only), and no hook
+  hears of it before that. An ordinary message does get in, as soon as the step
+  Claude is on is done. So the word `shellmate` by itself calls him too: the plugin
+  takes that message, Claude never sees it, and the work goes on. A plugin could
+  also hear every key you press in the message box. That would be quicker, and is
+  not worth it.
 
 What the band keeps to, however wide the window is:
 

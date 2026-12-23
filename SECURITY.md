@@ -37,7 +37,10 @@ your machine:
   it added.
 - The plugin (`hooks/register.tsx`) watches the session it runs in and changes
   nothing that Claude reads or does in it: it cannot allow, deny or answer for
-  you. It makes no network requests. With the conversation it keeps your answer
+  you. There is one exception, and only for a message of your own: the word
+  "shellmate" by itself, or a `/shellmate` command with a capital letter in it, is
+  taken as a call for your mate and does not reach Claude. Every other message is
+  handed on as it is. It makes no network requests. With the conversation it keeps your answer
   in that chat: "no", or an id it made up for the mate you brought in. In its
   own store, a file in your Claude Code folder, it keeps when to ask you (and
   what that was before you turned Shellmate off) and the mates you designed,

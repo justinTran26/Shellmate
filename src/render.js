@@ -34,9 +34,9 @@ const HELPER_X = -7;        // where a helper waits while he does something else
 const GLANCE_S = 2;         // how long he looks at whoever needs you, and then at you
 
 /** Whatever he was doing, he looks up at you and waves. With his hands on something he only looks up. `raised`: his hand is at the top of the wave. */
-const greeting = ({ pose, over }, raised) => ({ ...pose, mood: "happy", look: [0, 0], mouth: "smile", up: false, head: [0, raised ? -1 : 0], reach: over ? undefined : [40, raised ? 9 : 13] });
+const greeting = ({ pose, over }, raised) => ({ ...pose, mood: "happy", look: [0, 0], mouth: "smile", up: false, head: [0, (over ? pose.head[1] : 0) - (raised ? 1 : 0)], reach: over ? undefined : [40, raised ? 9 : 13] });
 /** He looks to his side, where the other chats' mates are, and then at you: one of them needs you. */
-const glancing = (pose, t) => (Math.floor(t / GLANCE_S) % 2 ? pose : { ...pose, mood: undefined, look: [1, 0], head: [1, 0], awake: true });
+const glancing = (pose, t) => (Math.floor(t / GLANCE_S) % 2 ? pose : { ...pose, mood: undefined, look: [1, 0], head: [1, pose.hold ? pose.head[1] : 0], awake: true });
 
 /** A time cut to whole frames. */
 const framed = ms => (Number.isFinite(ms) ? Math.floor(ms / FRAME_MS) * FRAME_MS : ms);

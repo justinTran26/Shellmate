@@ -1,15 +1,18 @@
 /**
  * The second round: takes on the penguin and the plant, and fun guys. None of
  * these is in the app. They are drawn as those in next-guys.js are, and one
- * that is picked moves over in the same way, as three from here have: the
- * classic penguin, the sprout and the gopher are in src/guys.js.
+ * that is picked moves over in the same way, as two from here have: the classic
+ * penguin and the sprout are in src/guys.js. The gopher and the mug were there
+ * too for a while, and are back.
  */
 import { PAPER, WHITE, mix, shade } from "../src/pen.js";
 import { drawEyes, drawMouth } from "../src/wardrobe.js";
 import { DARK, NEXT, arms, blush, cheer, feet, grin, limb, paws, step } from "./next-guys.js";
 
 const { sin, cos, round, floor, abs, min, max, PI } = Math;
-const TERRACOTTA = "#c9755a", LEAF = "#6fae6b", BARK = "#8a5f44", SKIN = "#eab991";
+const TERRACOTTA = "#c9755a", LEAF = "#6fae6b", BARK = "#8a5f44", SKIN = "#eab991", EARTH = "#9c6d4c", COFFEE = "#5b3a2b", HUE = { pink: "#f39bb5", gold: "#f2c14e", blue: "#6aa3d8" };
+/** -1, 0 or 1, in whole pixels; see src/guys.js. */
+const sway = (time, isBusy) => [0, 1, 0, -1][floor(isBusy ? time / 2 : time) & 3];
 
 /* ---- penguins ---- */
 
@@ -579,6 +582,58 @@ export const FUN = Object.freeze({
     hands: (p, a) => paws(p, mix(mix(a, "#d9a25f", 0.55), "#8a5230", 0.35), 28),
     mini(p, x, y, a, b) { p.box(x - 3, y - 4, 2, 1, b); p.box(x + 2, y - 3, 1, 1, b); p.box(x - 2, y + 2, 1, 1, b); },
   },
+
+  gopher: {
+    label: "Gopher", special: "Just came up to see",
+    color: "sky", eyes: "blocks", accent: "#f7e0c0", waist: 26, hat: [20, 5, 9, [13, 9]], face: [20, 13], book: [20, 24], nudge: -4,
+    thought: "tunnel", mark: ["..XXX..", ".X...X.", "XXXXXXX", "...X...", "...X...", "..XXX.."],   // a spade
+    draw(p, { a, b, eyes, pose }) {
+      const wide = pose.stuffed ? 4 : 0;
+      cheer(p, pose, a, [30, 22], [38, 13], 4);
+      p.at(...pose.head, () => p.layer(() => p.both(() => { p.oval(11, 4, 2, 2, a, true); p.box(11, 3, 1, 2, shade(shade(a))); })));   // ears
+      p.layer(() => { p.round(9 - wide, 13, 23 + 2 * wide, 19, 6, a); p.inside(() => p.oval(20, 27, 7 + wide, 6, b, true)); });
+      p.at(...pose.head, () => {
+        p.layer(() => p.round(8, 4, 25, 19, 9, a), true);
+        p.both(() => p.oval(14.5, 11.5, 4, 4.2, mix(a, WHITE, 0.82), true));
+        drawEyes(p, 20, 10, 5, eyes);
+        p.oval(20, 18, 5, 2.8, b, true); p.round(18, 15, 5, 2, 1, mix(a, DARK, 0.75), true);   // his snout, and his nose
+        if (pose.mouth === "open") p.box(18, 18, 5, 4, p.ink); else drawMouth(p, 20, 18, pose.mouth);
+        if (pose.mouth !== "sad") { p.box(19, 19, 3, 2, WHITE); p.box(20, 19, 1, 2, mix(a, WHITE, 0.6)); }   // two teeth
+      });
+      p.layer(() => {   // the hole he has just come out of
+        p.oval(20, 31, 16 + wide / 2, 3.4, EARTH, false, 32);
+        p.inside(() => { for (const [x, y] of [[9, 30], [14, 31], [22, 30], [28, 31], [31, 30]]) p.box(x, y, 2, 1, mix(EARTH, WHITE, 0.3)); });
+      });
+      arms(p, pose, a, [31, 26], 2, 2.4);
+    },
+    hands: (p, a) => paws(p, a),
+    mini(p, x, y, a, b) { p.box(x - 4, y - 4, 2, 2, a); p.box(x + 3, y - 4, 2, 2, a); p.put(x, y + 2, b); },
+  },
+
+  mug: {
+    label: "Mug", special: "Runs on coffee, and is full of it",
+    color: "moss", eyes: "big", accent: "#c98a5c", waist: 28, hat: [20, 8, 10, [13, 9]], face: [20, 17], book: [20, 27], nudge: -3,
+    thought: "doughnut", mark: [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],   // a heart
+    draw(p, { a, bare, eyes, pose, time }) {
+      const wide = pose.stuffed ? 3 : 0, sad = pose.mood === "sad", left = 9 - wide, s = sway(time, pose.busy);
+      cheer(p, pose, a, [30, 17], [38, 7]);
+      p.layer(() => { for (const x of [12, 23]) p.round(x, 29, 6, 3, 1, shade(shade(a)), true); });   // feet
+      p.at(...pose.head, () => {
+        if (bare && !sad) for (const [x, m] of [[16, 1], [23, -1]]) for (const [y, dx] of [[4, 0], [2, 1], [0, 0], [-2, -1]]) p.box(x + m * s * dx, y, 2, 2, y > 1 ? "#dfe2ea" : "#c3c8d5");   // he goes cold when he is down
+        p.layer(() => { p.oval(left - 1, 19, 6, 6, a); p.cut(() => p.oval(left - 2, 19, 3, 3, a)); });   // his handle: a hand on his hip
+        p.layer(() => { p.round(left, 8, 23 + 2 * wide, 22, 4, a); p.inside(() => p.box(left + 1, 13, 1, 11, mix(a, WHITE, 0.45))); });
+        p.layer(() => { p.oval(20, 8, 11 + wide, 2.4, mix(a, WHITE, 0.4), true); p.inside(() => p.oval(20, 8, 9 + wide, 1.2, COFFEE, true)); });
+        if (pose.stuffed) for (const [x, h] of [[8, 9], [10, 5], [30, 7]]) p.box(x, 9, 2, h, COFFEE);   // full to the brim, and over it
+        drawEyes(p, 20, 15, 5, eyes);
+        for (const cheek of [11, 27]) p.box(cheek, 19, 3, 2, mix(a, "#ff9d8a", 0.55));
+        drawMouth(p, 20, 20, pose.mouth);
+      });
+      if (pose.reach) limb(p, [31, 22], pose.reach, a);
+      else if (!pose.up && !pose.hold) p.layer(() => p.oval(33 + wide, 22, 1.6, 2.4, a, true), true);
+    },
+    hands: (p, a) => paws(p, a, 29),
+    mini(p, x, y, a) { p.box(x - 3, y - 5, 7, 1, mix(a, WHITE, 0.4)); p.box(x - 2, y - 4, 5, 1, COFFEE); p.box(x + 5, y - 1, 1, 3, a); },
+  },
 });
 
 /** Everybody in this round. */
@@ -586,6 +641,18 @@ export const MORE = Object.freeze({ ...PENGUINS, ...PLANTS, ...FUN });
 
 /** What the fun guys turn over in their minds; see NEXT_THOUGHTS in next-guys.js. */
 export const MORE_THOUGHTS = Object.freeze({
+  /** A tunnel, a little longer each time he looks. */
+  tunnel(p, u) { const long = min(12, 3 + floor(u * 3)); p.round(46, 8, 15, 10, 2, EARTH, true); p.box(46, 12, long, 3, "#4a3440"); p.box(45 + long, 11, 2, 4, "#c9a07c"); },
+  /** A doughnut, one bite after another until there is none. */
+  doughnut(p, u) {
+    const eaten = Math.floor(u * 2);
+    for (let y = 6; y <= 17; y++) for (let x = 47; x <= 59; x++) {
+      const dx = x - 53, dy = y - 11.5, far = Math.hypot(dx, dy), turn = (Math.atan2(dx, -dy) / (2 * Math.PI) + 1) % 1;
+      if (far < 1.8 || far > 6 || turn * 7 < eaten) continue;
+      p.put(x, y, far > 5 || dy > 3.6 ? "#d9a066" : "#f39bb5");
+    }
+    [[53, 7], [57, 9], [57, 13], [54, 15], [50, 14], [49, 10], [50, 7]].forEach(([x, y], i) => { if (i >= eaten) p.put(x, y, [WHITE, HUE.gold, HUE.blue][i % 3]); });   // sprinkles
+  },
   /** Containers, stacked. */
   stack(p, u) { [[47, 14, "#e8836f"], [54, 14, "#6aa3d8"], [50, 10, "#f2cf5b"], [50, 6, "#7bbd8a"]].forEach(([x, y, c], i) => { if (u >= i * 0.7) { const top = min(y, 4 + round((u - i * 0.7) * 30)); p.box(x, top, 6, 3, c); p.box(x + 2, top, 1, 3, shade(c)); p.box(x + 4, top, 1, 3, shade(c)); } }); },
   /** A small, well-kept fire. */
