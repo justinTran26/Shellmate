@@ -11,7 +11,7 @@ import { GUYS } from "./guys.js";
 
 /** Builder sections, in display order: [key, title, [[id, label], ...]]. */
 export const PARTS = Object.freeze([
-  ["guy", "Guy", [["robot", "Robot"], ["dino", "Dino"], ["cat", "Loaf cat"], ["wisp", "Wisp"]]],
+  ["guy", "Guy", [["robot", "Robot"], ["dino", "Dino"], ["cat", "Loaf cat"], ["wisp", "Wisp"], ["penguin", "Penguin"], ["sprout", "Sprout"], ["gopher", "Gopher"], ["handheld", "Game handheld"]]],
   ["color", "Colour", [["silver", "Silver"], ["sky", "Sky"], ["mint", "Mint"], ["moss", "Moss"], ["gold", "Gold"], ["orange", "Orange"], ["coral", "Coral"], ["violet", "Violet"]]],
   ["eyes", "Eyes", [["blocks", "Blocks"], ["big", "Big"], ["white", "White"], ["happy", "Happy"], ["closed", "Closed"], ["glasses", "Glasses"]]],
   ["hat", "Hat", [["none", "None"], ["cap", "Cap"], ["beanie", "Beanie"], ["bucket", "Bucket"], ["hardhat", "Hard hat"], ["tophat", "Top hat"], ["cowboy", "Cowboy"], ["headphones", "Headphones"]]],

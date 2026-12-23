@@ -124,7 +124,7 @@ src/
   demo.js        the demo dashboard: made-up hook posts, in place of the live server
   labels.js      all user-facing wording
   appearance.js  the builder's options: validate, randomise, save
-  guys.js        the four guys, drawn in any pose
+  guys.js        the guys, drawn in any pose
   wardrobe.js    their colours, eyes and hats, and the costumes that are not in the builder
   scenes.js      what he does in each state: a pose and one prop
   props.js       the props: bulb, book, terminal and so on

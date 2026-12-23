@@ -47,7 +47,7 @@ Not goals for now: a desktop or menu-bar app of its own, sound.
 - The pet engine: eleven states with a fixed priority, loop detection, test-run
   detection, and three stats (fullness, mood, energy).
 - A director that picks a version of each state from session facts.
-- Build-your-pet: a name, one of four guys, a colour, eyes and a hat, saved in the browser.
+- Build-your-pet: a name, a guy, a colour, eyes and a hat, saved in the browser.
 - A Preview menu that shows any single pose.
 - A stage (`src/stage.js`) between the session and the drawing, which lets
   every animation finish before the next one begins. It never puts the pet

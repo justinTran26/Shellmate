@@ -106,6 +106,30 @@ export const THOUGHTS = Object.freeze({
     for (let i = 1; i < sky.length; i++) if (n >= i) p.line(sky[i - 1], sky[i], 1, HUE.text);
     for (const [i, [x, y]] of sky.entries()) { p.box(x - 1, y, 3, 1, n >= i ? HUE.amber : HUE.text); p.box(x, y - 1, 1, 3, n >= i ? HUE.amber : HUE.text); }
   },
+  /** A fish that swims past, again and again. */
+  fish(p, u) {
+    const x = 47 + Math.round(u * 3) % 12, y = 11 + Math.round(Math.sin(u * Math.PI));
+    p.oval(x, y, 3, 2, HUE.blue, true); p.poly([[x - 3, y], [x - 6, y - 2], [x - 6, y + 3]], HUE.blue);
+    p.put(x + 2, y - 1, "#14122a");
+  },
+  /** The sun, coming up over a field. */
+  sun(p, u) {
+    const y = 17 - Math.min(6, Math.floor(u * 3));
+    p.oval(53, y, 3, 3, HUE.gold, true);
+    if (u > 2) for (const [dx, dy] of [[-5, 0], [5, 0], [0, -5], [-4, -4], [4, -4]]) p.put(53 + dx, y + dy, HUE.orange);
+    p.box(46, 16, 15, 2, "#8fd08f");
+  },
+  /** A tunnel, a little longer each time he looks. */
+  tunnel(p, u) {
+    const long = Math.min(12, 3 + Math.floor(u * 3));
+    p.round(46, 8, 15, 10, 2, "#9c6d4c", true);
+    p.box(46, 12, long, 3, "#4a3440"); p.box(45 + long, 11, 2, 4, "#c9a07c");
+  },
+  /** Something from space, one step at a time: to the right, and back. */
+  invader(p, u) {
+    const n = Math.floor(u * 2), x = 47 + Math.min(n % 8, 7 - n % 8);
+    p.art(n % 2 ? ["..X...X..", "...XXX...", "..X.X.X..", ".XXXXXXX.", "X.XXXXX.X", "..X...X.."] : ["..X...X..", "X..XXX..X", "X.X.X.X.X", "XXXXXXXXX", "..XXXXX..", ".X.....X."], x, 8, HUE.purple);
+  },
 });
 
 /** A mug of something hot, in colour `c` with `mark` on it. The steam above it goes round every 2 seconds. */
