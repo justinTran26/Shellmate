@@ -74,7 +74,7 @@ function drawBackdrop(ctx, { W, H, LEFT, TOP }, sky, ground, floats, shift = 0) 
   else { fill(LEFT + shift + 8, TOP + FLOOR + 1, 25, 1, ground); fill(LEFT + shift + 11, TOP + FLOOR + 2, 19, 1, ground); }
 }
 
-/** The egg before the session starts. The longer it waits, the further the crack runs. */
+/** The egg before the session starts. The longer it waits, the further the crack runs. A "whole" one, for a chat that has no mate, does not crack: nobody is coming. */
 function drawEgg(ctx, a, since, now) {
   const p = new Pen(a), rock = Math.floor(now / 1400) % 2 ? Math.round(Math.sin(now / 180)) : 0;
   p.layer(() => {
@@ -124,7 +124,7 @@ export function createRenderer(ctx) {
     const guy = GUYS[look.guy], colours = coloursOf(look), time = clock / 1000;
     if (state === "egg") {
       drawBackdrop(ctx, SCREEN, mix(colours.a, WHITE, 0.78), mix(colours.a, WHITE, 0.58), true, EGG_SHIFT);
-      drawEgg(ctx, colours.a, since, clock);
+      drawEgg(ctx, colours.a, variant === "whole" ? 0 : since, clock);
       return;
     }
 

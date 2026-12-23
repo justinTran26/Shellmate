@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, ROOM, asTheyAre, callersIn, cardOf, crowd, draftFor, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from "../src/mates.js";
+import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -80,6 +80,41 @@ test("the chats that matter come first: who needs you, who is at work, who finis
   assert.deepEqual(ids(crowd(cards, "me", NOW).cards), ["asking", "working", "just done", "long done"]);
   const lots = crowd(Array.from({ length: 1000 }, (_, i) => card("s" + i, {}, { needsYou: i < 6 })), "me", NOW);
   assert.deepEqual([lots.cards.length, lots.more, lots.needing], [OTHERS_MAX, 1000 - OTHERS_MAX, 6 - OTHERS_MAX]);
+});
+
+test("chats without a mate are all there, each by its own name, and nobody is at work in them", () => {
+  const egg = (id, more = {}, doing = {}) => card(id, { mate: "", ...more }, doing), all = crowd([egg("a"), egg("b", { used: 9 }), egg("c", { used: 9, quiet: 5 }), card("d")], "me", NOW);
+  assert.deepEqual([ids(all.cards), all.busy], [["a", "b", "d", "c"], ["md"]]);
+  assert.equal(lastUses([egg("a")], NOW).size, 0);
+  const names = callersIn({ cards: [egg("a", { title: "Fix the till" }, { needsYou: true }), egg("b", {}, { needsYou: true })], needing: 0 });
+  assert.deepEqual(names, ["Fix the till", "shop"]);
+});
+
+test("a chat that an error stopped comes after those that ask you something and before those at work, and waits for longer", () => {
+  const stopped = card("stopped", { quiet: 5 }, { state: "sick", needsYou: true });
+  assert.deepEqual(ids(crowd([card("working"), card("done", { quiet: 9 }), stopped, card("asking", {}, { needsYou: true })], "me", NOW).cards), ["asking", "stopped", "working", "done"]);
+  assert.deepEqual([isStuck(stopped.scene), restAfter(stopped.scene), restAfter(scene)], [true, STUCK_MS, REST_MS]);
+  assert.equal(isStuck(card("asking", {}, { needsYou: true }).scene), false);
+});
+
+test("a mate can be sent home once his work is done, and not before", () => {
+  const isOver = (state, variant, quiet = 5, needsYou = false) => isDone(card("a", { quiet }, { state, variant, needsYou }));
+  assert.deepEqual([isOver("idle", "done"), isOver("idle", "stopped"), isOver("asleep", "nap")], [true, true, true]);
+  assert.deepEqual([isOver("idle", "calm"), isOver("idle", "done", 0), isOver("working", "test"), isOver("sick", "fever", 5, true)], [false, false, false, false]);
+});
+
+test("whoever was sent home stays away until something happens in his chat", () => {
+  const sent = new Map([["a", 10], ["b", 10], ["c", 10]]);
+  assert.deepEqual(ids(stillOut([card("a", { quiet: 5 }), card("b", { quiet: 15 }), card("c"), card("d", { quiet: 5 })], sent)), ["b", "c", "d"]);
+});
+
+test("those there is no room for are named when you ask, but never a thousand of them", () => {
+  const all = Array.from({ length: 1000 }, (_, i) => card("s" + i, { since: i }, { needsYou: i === 999 })), closed = crowd(all, "me", NOW), open = crowd(all, "me", NOW, NAMED_MAX);
+  assert.deepEqual([closed.rest.length, open.rest.length, open.more, open.cards], [0, NAMED_MAX, 1000 - OTHERS_MAX, closed.cards]);
+  for (let columns = 1; columns <= 250; columns++) {
+    const { shown, hidden } = lineUp(open, columns), both = ids([...shown, ...hidden]);
+    assert.deepEqual([...both].sort(), ids([...open.cards, ...open.rest]).sort(), `nobody twice, nobody lost: ${columns}`);
+  }
 });
 
 test("one mate, one chat: he is where you used him last, at work in the other one or not", () => {

@@ -20,7 +20,7 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 
 | State | When |
 |---|---|
-| Egg | Before the session starts |
+| Egg | Before the session starts. In the plugin's row also a chat that has no mate: that egg does not crack |
 | Thinking | A turn is in progress and nothing else is happening |
 | Talking | The agent said something to you |
 | Swarming | Live only: the turn ended, and helper agents it sent into the background are still at work. He is not done until they are. |
@@ -28,7 +28,7 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 | Waiting for you | A permission request, a question put to you, or a plan waiting for approval. Saying no is not counted as a failure. |
 | Oops | A tool call failed |
 | Dizzy | The very same call repeated (`LOOP_REPEATS` times within the last `LOOP_WINDOW` calls, in `src/rules.js`) and getting the same answer each time, with no edit in between. Fixing and re-running is not a loop; neither is reading different parts of one file. |
-| Feeling sick | An API error ended the turn |
+| Feeling sick | An API error ended the turn. The plugin says what stopped it, such as "Stopped: rate limit", and counts it as needing you |
 | Party | A test run passed, or something was committed, pushed, opened as a pull request or merged (judged by what it printed as well as its exit status), or the session ended cleanly |
 | Asleep | The turn ended, so the next move is yours |
 

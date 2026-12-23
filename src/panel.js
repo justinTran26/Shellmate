@@ -6,7 +6,7 @@
  * No DOM, and nothing of Claude Code's: hooks/register.tsx feeds it.
  */
 import { ageToday } from "./calendar.js";
-import { DONE, GOODBYE, GOODBYES, HATCHING, NEWCOMER, birthdayNote, caption, lookOver } from "./labels.js";
+import { DONE, GOODBYE, GOODBYES, HATCHING, NEWCOMER, birthdayNote, caption, lookOver, stoppedBy } from "./labels.js";
 import { HookMapper } from "./live.js";
 import { LivePlayer } from "./liveplayer.js";
 import { ASK_TOOLS, STUFFED_FROM } from "./rules.js";
@@ -15,6 +15,9 @@ import { HATCH_SHOW_MS, isSettled } from "./svg.js";
 
 /** Stats are rounded to steps: what is drawn from them does not change in between. */
 const stepped = value => Math.round(value * 20) / 20;
+
+/** States in which nothing goes on until you do something: it asks you, or an error ended the turn. */
+const NEEDS_YOU = Object.freeze(["waiting", "sick"]);
 
 /** Whether an event is the session starting to wait for you. */
 const isAsking = event => (event.type === "waiting" && !event.done) || (event.type === "tool_start" && ASK_TOOLS.includes(event.tool));
@@ -112,12 +115,12 @@ export class PanelPet {
     this.player.step();
     const snapshot = this.player.snapshot();
     snapshot.stuffed = snapshot.stats.fullness * this.window >= STUFFED_FROM * Math.min(this.window, this.room || this.window) && this.window > 0;
-    const view = this.stage.show(snapshot, this.now()), { label, detail } = caption(view);
+    const view = this.stage.show(snapshot, this.now()), { label, detail } = view.state === "sick" ? stoppedBy(view.facts.sickCause) : caption(view);
     const scene = {
       state: view.state, tool: view.tool, variant: view.act.variant,
       settled: isSettled(view, view.act.since), hatching: view.state !== "egg" && view.hatch < HATCH_SHOW_MS,
       babies: view.babies, mood: stepped(view.stats.mood), energy: stepped(view.stats.energy), fullness: stepped(view.stats.fullness),
-      stuffed: view.stuffed, wear: view.wear, glance: false, label, detail, needsYou: snapshot.state === "waiting",
+      stuffed: view.stuffed, wear: view.wear, glance: false, label, detail, needsYou: NEEDS_YOU.includes(snapshot.state),
     };
     if (this.egg) return { ...scene, wear: "", ...HATCHING };
     return this.#lookingOver(this.isNewcomer ? this.#ready(scene) : view.state === "asleep" ? { ...scene, label: DONE } : scene);

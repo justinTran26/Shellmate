@@ -40,6 +40,7 @@ export const isSettled = (view, played) => {
 function stretchOf(scene, least) {
   if (scene.hatching) return { from: 0, ms: HATCH_SHOW_MS, loop: false };
   const round = ms => Math.ceil(least / ms) * ms;
+  if (scene.state === "egg" && scene.variant === "whole") return { from: 0, ms: scene.settled ? STEP_MS : round(EGG_ROCK_MS), loop: true };
   if (scene.state === "egg") return scene.settled ? { from: EGG_MS, ms: round(EGG_ROCK_MS), loop: true } : { from: 0, ms: EGG_MS, loop: false };
   const { ms, once } = lengthOf({ state: scene.state, tool: scene.tool, act: { variant: scene.variant } });
   if (once) return scene.settled || !ms ? { from: ms, ms: least, loop: true } : { from: 0, ms, loop: false };

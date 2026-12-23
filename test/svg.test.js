@@ -100,6 +100,14 @@ test("under the pointer he looks up and waves, and is drawn once either way", ()
   for (const greet of [0, 1]) assert.ok(moments.some(t => String(render({ ...scene, hatch: Infinity, greet }, DEFAULT_APPEARANCE, t)) === String(frame(greet))), `greet ${greet}`);
 });
 
+test("the egg of a chat without a mate rocks but does not crack, and lies still when the work is done", () => {
+  const egg = { ...base, state: "egg", variant: "whole" }, rocking = animatedSvg(egg, DEFAULT_APPEARANCE), still = animatedSvg({ ...egg, settled: true }, DEFAULT_APPEARANCE);
+  assert.match(rocking, /<animate /);
+  assert.doesNotMatch(still, /<animate /);
+  const sum = since => { const rects = []; createRenderer({ set fillStyle(c) { this.c = c; }, fillRect(...r) { rects.push([this.c, ...r]); } }).draw("egg", { act: { variant: "whole", since } }, 0, DEFAULT_APPEARANCE); return rects; };
+  assert.deepEqual(sum(9000), sum(0));
+});
+
 test("an egg does not wave, nor does he while he comes out of it", () => {
   for (const scene of [{ ...base, state: "egg", variant: "" }, { ...base, state: "idle", variant: "calm", hatching: true }]) assert.doesNotMatch(animatedSvg(scene, DEFAULT_APPEARANCE), /hover/);
 });

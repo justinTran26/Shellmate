@@ -31,8 +31,10 @@ running the tests, who is done, and who is waiting for you.
   rocket when you push. Nothing is random, though he has a few surprises. Point at
   him and he looks up at you.
 - **All your chats at a glance.** Beside him stand the other chats that matter:
-  those that need you first, then those at work, then those that just finished.
-  Never more than four, each with the name of his chat. Click one to go there.
+  those that need you first, then those an error stopped, then those at work, then
+  those that just finished. Never more than four, each with the name of his chat.
+  Click one to go there, or **+3 more** to see the rest. When one is done, **Send
+  home** comes up beside him.
 - **Nothing to manage.** Chats that have been quiet for 15 minutes tidy
   themselves away, and come back when you use them.
 - **Private.** No account, no AI calls, no network requests.
@@ -132,13 +134,17 @@ and asks the model nothing.
 
 **Can one mate be in several chats?** No. Bring him into another chat, or write in one
 that has him, and he leaves the one he was in, even in the middle of his work. If you
-have a mate who is in no chat, he takes over there by himself. So design a few if you
-work in several chats at once: one that has no mate is not in the row.
+have a mate who is in no chat, he takes over there by himself. If not, that chat stays
+in the row as an egg, under its own name. So design a few if you work in several chats
+at once.
 
-**A chat has gone from the row. Is it lost?** No. Only its mate went: you are using
-him in another chat, nothing had happened there for 15 minutes, or other chats
-matter more right now. **+3 more** at the end of the row counts those there is no room for, and
-says how many of them need you.
+**A chat has gone from the row. Is it lost?** No. You sent its mate home, nothing had
+happened there for 15 minutes, or other chats matter more right now. It is back when
+you write there. **+3 more** at the end of the row counts those there is no room for,
+and says how many of them need you: click it to see them.
+
+**What does "Stopped" mean?** An error ended the turn there, such as a rate limit, and
+nothing goes on until you write in that chat. It waits in the row for up to five hours.
 
 **Can I have a different one in each project?** Yes. A project keeps the mate it
 had last.

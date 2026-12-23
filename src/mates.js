@@ -22,8 +22,12 @@ export const HOMES_MAX = 40;
 
 /** A chat nothing has happened in for this long is resting: its mate goes, there and beside the others, until the chat is used again. */
 export const REST_MS = 15 * 60000;
-/** Other chats' mates shown at once, however many chats there are. */
+/** One that an error stopped waits for you to go on with it, so it stays for longer: as long as the longest wait for a usage limit that is over the same day. */
+export const STUCK_MS = 5 * 3600000;
+/** Other chats' mates shown at once, however many chats there are, */
 export const OTHERS_MAX = 4;
+/** and how many more when you ask who the rest are. */
+export const NAMED_MAX = 8;
 
 /**
  * How much room things take in the row above the message box, in character
@@ -100,6 +104,21 @@ export function cardOf({ mate, look, project, title = "", link = "", since, used
   return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, label, needsYou } };
 }
 
+/** What is drawn from for a chat that has no mate: a plain egg. */
+export const NOBODY = DEFAULT_APPEARANCE;
+
+/** Whether an error ended the turn there, and nothing goes on until you write. */
+export const isStuck = scene => scene.needsYou && scene.state === "sick";
+
+/** How long a chat may be quiet before it rests. */
+export const restAfter = scene => (isStuck(scene) ? STUCK_MS : REST_MS);
+
+/** Whether a chat has finished what you asked, so that its mate may go home. One who is only waiting for your first prompt has nothing to be done with. */
+export const isDone = ({ quiet, scene }) => quiet > 0 && !scene.needsYou && (scene.state === "asleep" || (scene.state === "idle" && ["done", "stopped"].includes(scene.variant)));
+
+/** Without those you have sent home from another chat's row. `sent`: when that was, by the chat's id. Whoever has been at work since is back. */
+export const stillOut = (cards, sent) => cards.filter(card => !(card.quiet > 0 && card.quiet < (sent.get(card.id) ?? 0)));
+
 /** The app's own id for a session, which is all it takes to open it there. Nothing else is ever opened. */
 const isLink = value => typeof value === "string" && /^local_[A-Za-z0-9-]{1,64}$/.test(value);
 export const linkTo = id => (isLink(id) ? "claude://code/continue?session=" + id : "");
@@ -124,10 +143,10 @@ export const isFresh = (card, now) => now - card.at < FRESH_MS;
 
 const isLater = (a, b) => a.used > b.used || (a.used === b.used && a.id > b.id);
 
-/** The chat each mate was last used in. */
+/** The chat each mate was last used in. A chat without a mate is nobody's. */
 export function lastUses(cards, now) {
   const uses = new Map();
-  for (const card of cards) if (isFresh(card, now) && (!uses.has(card.mate) || isLater(card, uses.get(card.mate)))) uses.set(card.mate, card);
+  for (const card of cards) if (card.mate && isFresh(card, now) && (!uses.has(card.mate) || isLater(card, uses.get(card.mate)))) uses.set(card.mate, card);
   return uses;
 }
 
@@ -141,24 +160,29 @@ export function hasLeft(card, uses) {
 export const standIn = (mates, home, uses) => offers(mates, home).find(mate => !uses.has(mate.id));
 
 /**
- * The other chats that matter now, most of all first: those that need you,
- * then those at work, then those that finished last. The rest are only
- * counted, so that this stays short with a thousand chats. Nobody has to tidy it.
- * @returns {{ cards: object[], more: number, needing: number, busy: string[] }}
+ * The other chats that matter now, most of all first: those that ask you
+ * something, those an error has stopped, then those at work, then those that
+ * finished last. A chat without a mate matters as much as one with. The rest
+ * are only counted, so that this stays short with a thousand chats. Nobody has to tidy it.
+ * @param {number} [most] how many of the rest to name as well, because you asked who they are
+ * @returns {{ cards: object[], rest: object[], more: number, needing: number, busy: string[] }}
  *   `needing`: how many of the `more` need you; `busy`: the mates at work in any of them
  */
-export function crowd(cards, me, now) {
-  const rank = card => (card.scene.needsYou ? 0 : card.quiet ? 2 : 1);
+export function crowd(cards, me, now, most = 0) {
+  const rank = card => (isStuck(card.scene) ? 1 : card.scene.needsYou ? 0 : card.quiet ? 3 : 2);
   const uses = lastUses(cards, now), all = cards.filter(card => card.id !== me && isFresh(card, now) && !hasLeft(card, uses))
     .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1));
   const rest = all.slice(OTHERS_MAX);
-  return { cards: all.slice(0, OTHERS_MAX), more: rest.length, needing: needy(rest), busy: [...new Set(all.filter(card => !card.quiet).map(card => card.mate))].sort() };
+  return { cards: all.slice(0, OTHERS_MAX), rest: rest.slice(0, most), more: rest.length, needing: needy(rest), busy: [...new Set(all.filter(card => card.mate && !card.quiet).map(card => card.mate))].sort() };
 }
 
 const needy = cards => cards.filter(card => card.scene.needsYou).length;
 
-/** The names of the mates that need you, from crowd(): those that are shown, and as many more as are only counted. */
-export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.scene.needsYou).map(card => card.look.name), ...new Array(needing).fill("")];
+/** What a chat goes by: its title, or its project's name until it has one. */
+export const chatOf = card => card.title || card.project;
+
+/** The names of the mates that need you, from crowd(), or of the chat where there is none: those that are shown, and as many more as are only counted. */
+export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.scene.needsYou).map(card => (card.mate ? card.look.name : chatOf(card))), ...new Array(needing).fill("")];
 
 /**
  * How to fit them in one row: with their words beside them if there is room
@@ -168,14 +192,15 @@ export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.s
  * them makes way for the count: a row that hides somebody always says so,
  * however wide it is, unless that would leave nobody on it. The count never
  * pushes the row onto a second line.
- * @param {{ cards: object[], more: number, needing: number }} others from crowd()
+ * @param {{ cards: object[], rest?: object[], more: number, needing: number }} others from crowd()
  * @param {number} columns the width of the row, in cells; a usual one if the app does not say
  * @param {boolean} isAlone this session's own mate is not there: the row is all theirs
- * @returns {{ isCompact: boolean, each: number, shown: object[], more: number, needing: number, words: number }}
+ * @returns {{ isCompact: boolean, each: number, shown: object[], hidden: object[], more: number, needing: number, words: number }}
  *   `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
+ *   `hidden`: who those are, as far as crowd() named them, those who matter most first;
  *   `words`: how wide the words of this session's own mate may be
  */
-export function lineUp({ cards, more, needing }, columns, isAlone = false) {
+export function lineUp({ cards, rest = [], more, needing }, columns, isAlone = false) {
   const width = columns > 0 ? columns : USUAL, room = width - (isAlone ? 0 : ROOM.mine), counted = more ? ROOM.more : 0;
   const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length * ROOM.compact + counted <= room;
   const shown = !isCompact || isAll ? [...cards] : cards.slice(0, Math.max(1, Math.floor((room - ROOM.more) / ROOM.compact)));
@@ -189,7 +214,7 @@ export function lineUp({ cards, more, needing }, columns, isAlone = false) {
   const each = isCompact ? Math.max(ROOM.compact, Math.min(ROOM.compactMost, fits)) : ROOM.roomy;
   const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + free - shown.length * each));
   return {
-    isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), words,
+    isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), hidden: [...hidden, ...rest], words,
     more: said, needing: isSaid ? needing + needy(hidden) : 0,
   };
 }

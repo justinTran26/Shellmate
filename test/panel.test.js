@@ -37,6 +37,19 @@ test("a permission request is shown as needing you, and says what for", () => {
   assert.equal(scene.detail, "Wants your OK to run a command");
 });
 
+test("an error that ends the turn needs you too, and says what it was, until you write again", () => {
+  const { after, hear } = setup();
+  for (const [error, label, detail] of [["rate_limit", "Stopped: rate limit", "It hit a rate limit. Write here to go on"], ["server_error", "Stopped: API error", "An error ended the turn. Write here to go on"]]) {
+    hear("UserPromptSubmit"); after(3000);
+    assert.equal(after(1).needsYou, false);
+    hear("StopFailure", { error });
+    const scene = after(5000);
+    assert.deepEqual([scene.state, scene.needsYou, scene.label, scene.detail], ["sick", true, label, detail]);
+  }
+  hear("UserPromptSubmit");
+  assert.equal(after(5000).needsYou, false);
+});
+
 test("once you have said yes he gets to work, however long the command takes", () => {
   const { pet, after, hear, call } = setup();
   hear("UserPromptSubmit"); after(3000);

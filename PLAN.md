@@ -112,7 +112,7 @@ tests passed).
 ### 2.4 The plugin
 
 The direction: you connect a pet to a session, he pops up on screen while you
-work, and you can see the others too. Four rules came out of trying the first
+work, and you can see the others too. Five rules came out of trying the first
 versions:
 
 - **You design him.** Nobody is made up for you. The first thing the plugin
@@ -121,14 +121,18 @@ versions:
   seat it at full size beside the chat, and one mate is not worth that.
   Everything is in the band above the message box.
 - **Nothing to manage.** With a thousand chats open you see the few that matter:
-  those that need you, then those at work, then those that finished last, and
-  a count of the rest. Your mate asks once in a new chat, or never if you like,
-  goes when a chat has been quiet for 15 minutes, and is back when you use it. A
-  new idea that needs tidying up after is not worth it.
+  those that need you, then those an error stopped, then those at work, then those
+  that finished last, and a count of the rest, which shows them when you click it.
+  Your mate asks once in a new chat, or never if you like, goes when a chat has
+  been quiet for 15 minutes, and is back when you use it. You can send another
+  chat's mate home as soon as he is done, but never have to. A new idea that needs
+  tidying up after is not worth it.
+- **The row stays.** The other chats are in sight whatever else is open: the
+  question, the designer, or nothing at all where you have sent your mate home.
 - **One mate, one chat.** He is in the chat you used him in last, and leaves the
   one before it, even in the middle of its work. A mate who is in no chat then
-  takes over that work, so that it stays in sight. A new chat offers a mate who
-  is free first.
+  takes over that work, so that it stays in sight. If there is none, the chat is
+  shown as an egg, under its own name. A new chat offers a mate who is free first.
 
 How it is built:
 

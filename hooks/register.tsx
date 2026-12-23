@@ -15,9 +15,9 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import { NAME_MAX, PARTS, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
-import { COMMAND_WORDS, PLUGIN } from '../src/labels.js'
+import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
-import { BEAT_MS, REST_MS, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, hasLeft, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from '../src/mates.js'
+import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, crowd, draftFor, hasLeft, homeOf, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
 import { GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
@@ -48,10 +48,15 @@ const BEFORE_KEY = 'whenBefore'
 const MATES_KEY = 'mates'
 /** One card for each running session, under its id. */
 const CARD = 'out:'
+/** The same for one that has no mate. A key of its own, since a chat that still runs an older version would draw somebody who does not exist. */
+const EGG_CARD = 'egg:'
+/** Under a session's id: when you sent its mate home from another chat's row. */
+const SENT = 'home:'
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
 const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-4' })
-const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-6' })
+const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], rest: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-7' })
+const unfolded = atom({ plugin: 'shellmate', key: 'unfolded' } as const, false as boolean, { shape: 'unfolded-1' })   // whether you want to see who the "+3 more" are
 const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-4' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
 
@@ -59,13 +64,15 @@ const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choic
 const pet = new PanelPet()
 let mate: Mate | null = null   // set once there is one in this session
 let since = 0                  // when he came
-let lastBusy = 0               // when something last happened here
+let lastBusy = -Infinity       // when something last happened here
+let sentAt = 0                 // when you last sent him home: the chat is out of the others' rows until something happens here
+let hasMates = false           // you have designed one: before that, nobody hears of this chat
 let used = 0                   // when you last wrote here, or brought him in
 let isAway = false             // used in another chat since: he is there until this one is used again
 let isOff = false              // turned off, here or in another session
 let drawn = ''                 // what is on screen, to tell whether anything changed
 let leaving = 0                // when he has finished waving goodbye; 0 when nobody is going
-let told = { id: '', key: '', at: 0 }   // the card the other sessions see
+let told = { id: '', as: CARD, key: '', at: 0 }   // the card the other sessions see, and whether it is a mate's or an egg's
 let greeted = false
 let passed = 0                 // prompts sent while the question was up
 let title = ''                 // what the app calls this chat
@@ -100,17 +107,26 @@ async function changeMates($: EngineInterface, change: (mates: Mate[]) => Mate[]
   $.ui.log(PLUGIN.notSaved)
 }
 
-/** The cards of every session, this one's too. Those left behind by a session that is long gone are cleared away. */
+/** The cards of every session, this one's too, but for those you have sent home. Those left behind by a session that is long gone are cleared away. */
 async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
-  const cards: Card[] = []
+  const cards: Card[] = [], sent = new Map<string, number>()
   for (const key of await $.store.keys()) {
-    if (!key.startsWith(CARD)) continue
-    const card = readCard(key.slice(CARD.length), await $.store.get(key)) as Card | null
+    const kind = [CARD, EGG_CARD, SENT].find(one => key.startsWith(one))
+    if (!kind) continue
+    const id = key.slice(kind.length), value = await $.store.get(key)
+    if (kind === SENT) {
+      const at = Number(value)
+      if (now - at < STALE_MS) sent.set(id, at)
+      else await $.store.delete(key)
+      if (id === told.id && at > sentAt) sentAt = at   // it was you, in another chat: refresh() takes him away
+      continue
+    }
+    const card = readCard(id, value) as Card | null
     if (card && now - card.at < STALE_MS) cards.push(card)
     else await $.store.delete(key)
   }
 
-  return cards
+  return stillOut(cards, sent) as Card[]
 }
 
 /** The mates at work in the other sessions, by id. */
@@ -120,24 +136,31 @@ const loadBusy = async ($: EngineInterface): Promise<string[]> => {
   return (crowd(await loadCards($, now), me, now) as Crowd).busy
 }
 
-/** Tell the other sessions what our mate is doing, when that has changed, and now and then that he is still here. */
+/** Who is in this chat at the moment: nobody while he is in another one. */
+const whoIsHere = () => (isAway ? null : mate)
+
+/** Tell the other sessions what goes on here, and whose mate it is if there is one, when that has changed, and now and then that this chat is still there. */
 async function tell($: EngineInterface, scene: Scene) {
-  const who = mate
-  if (!who || isOver) return
+  const who = whoIsHere(), as = who ? CARD : EGG_CARD
+  if (isOver || (!who && !hasMates)) return
   const now = await $.clock.now(), id = await $.session.id()
-  if (told.id && told.id !== id) await untell($)   // a cleared conversation goes on under another id
-  const card = cardOf({ mate: who.id, look: who.look, project: await project($), title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, scene }, now)
+  if (told.id && (told.id !== id || told.as !== as)) await untell($)   // a cleared conversation goes on under another id
+  const card = cardOf({ mate: who?.id ?? '', look: who?.look ?? NOBODY, project: await project($), title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, scene }, now)
   const key = JSON.stringify({ ...card, at: 0 })
   if (told.id && now - told.at < (key === told.key ? BEAT_MS : CROWD_MS)) return
-  if (mate !== who || isOver || isOff || isAway) return   // sent home, turned off or gone, or the session ended, while this was being worked out
-  told = { id, key, at: now }
-  await $.store.set(CARD + id, card)
+  if (whoIsHere() !== who || isOver || isOff) return   // sent home, turned off or gone, or the session ended, while this was being worked out
+  const isFirst = !told.id
+  told = { id, as, key, at: now }
+  await $.store.set(as + id, card)
+  if (isFirst && told.id === id && told.as === as) await $.store.delete((who ? EGG_CARD : CARD) + id)   // the plugin was reloaded, and does not know what it had told them before
 }
 
 async function untell($: EngineInterface) {
-  const { id } = told
-  told = { id: '', key: '', at: 0 }
-  if (id) await $.store.delete(CARD + id)
+  const { id, as } = told
+  told = { id: '', as: CARD, key: '', at: 0 }
+  if (!id) return
+  await $.store.delete(as + id)
+  if (sentAt) await $.store.delete(SENT + id)   // he has gone, so it need not be said any more
 }
 
 /**
@@ -176,10 +199,10 @@ async function lookAround($: EngineInterface) {
   }
   // Turned off, here or in another chat: nothing is asked any more.
   if (isOff && (up.mode === 'invite' || up.mode === 'swap')) await (mate ? showMates($) : setView($, { mode: 'off' }))
-  const { mode } = await read($, view)
-  if (!mate && mode !== 'invite' && mode !== 'swap') return
+  if (!mate && !greeted) return   // nobody is looking at this session
   // What is on screen is read last: reading the store takes a moment, and you may have answered in it.
   const mates = await loadMates($), home = homeOf(await project($)), asked = await read($, view)
+  hasMates = mates.length > 0
   if (asked.mode === 'invite' && (asked.who || mates.length)) {
     // Your first may have been designed in another chat since you were asked: no need for a second.
     const who = mates.find(one => one.id === asked.who?.id) ?? asked.who ?? (offers(mates, home)[0] as Mate)
@@ -187,21 +210,20 @@ async function lookAround($: EngineInterface) {
     if (!asked.who) await update($, view, (latest): View => (latest.mode === 'invite' && !latest.who ? { mode: 'invite', who } : latest))
   }
   if (refreshAsked(asked, mates) !== asked) await update($, view, latest => refreshAsked(latest, mates))
-  if (!mate && asked.mode !== 'swap' && asked.mode !== 'invite') return
-  const id = mate?.id, saved = mates.find(one => one.id === id), me = await $.session.id(), now = await $.clock.now(), cards = isOff ? [] : await loadCards($, now)
+  const id = mate?.id, saved = mates.find(one => one.id === id), me = await $.session.id(), now = await $.clock.now(), cards = isOff || (!mate && !hasMates) ? [] : await loadCards($, now)
   if (saved && mate?.id === id) mate = saved   // he may have been given another look
   const uses = lastUses(cards, now)
   if (mate) isAway = hasLeft({ id: me, mate: mate.id, used }, uses)   // refresh() takes him off the screen, or puts him back
   // The work here goes on without him: somebody who is free takes over, so that you still see it. Not while you are choosing or designing.
   const taker = isAway && !isQuiet(pet.scene() as Scene) && asked.mode === 'mate' ? standIn(mates, home, uses) as Mate | undefined : undefined
   if (taker) return bring($, taker, false, false)
-  const next = crowd(cards, me, now) as Crowd
+  const next = crowd(cards, me, now, await read($, unfolded) ? NAMED_MAX : 0) as Crowd
   pet.callers = callersIn(next)
-  const strip = (all: Crowd) => JSON.stringify({ ...all, cards: all.cards.map(card => ({ ...card, at: 0 })) })
+  const still = (list: Card[]) => list.map(card => ({ ...card, at: 0 })), strip = (all: Crowd) => JSON.stringify({ ...all, cards: still(all.cards), rest: still(all.rest) })
   if (strip(next) !== strip(await read($, others))) await update($, others, () => next)
 }
 
-const isQuiet = (scene: Scene) => !pet.isBusy && !scene.needsYou
+const isQuiet = (scene: Scene) => !pet.isBusy && (!scene.needsYou || isStuck(scene))
 
 /** He goes: he waves goodbye first, and refresh() takes him away. The other chats' rows lose him at once. */
 async function leave($: EngineInterface, look: Look, why: 'home' | 'away' | 'quiet') {
@@ -220,19 +242,21 @@ async function clear($: EngineInterface) {
   if (!mate) await update($, view, (now): View => (now.mode === 'mate' ? { mode: 'off' } : now))
 }
 
-/** Put what he is doing now on screen, if that is any different from what is there. He goes when nobody uses the chat, or when you use him in another one, and is back when it is used again. */
+/**
+ * Put what he is doing now on screen, if that is any different from what is there. He goes when nobody uses the chat, or
+ * when you use him in another one, and is back when it is used again. What goes on here without him the other chats still see.
+ */
 async function refresh($: EngineInterface) {
   const time = await $.clock.now()
   if (leaving && (isOff || time >= leaving)) await clear($)   // turned off: he does not stay for goodbyes
-  if (!mate) return
   const scene = pet.scene() as Scene
   if (!isQuiet(scene)) lastBusy = time
-  if (isOff || isAway || time - lastBusy >= REST_MS) {
-    if (drawn && !isOff) return leave($, mate.look, isAway ? 'away' : 'quiet')
-    if (drawn) {
-      await clear($)
-      await untell($)
-    }
+  const isResting = lastBusy < sentAt || time - lastBusy >= restAfter(scene)
+  if (!mate || isOff || isAway || isResting) {
+    if (mate && drawn && !isOff) return leave($, mate.look, isAway ? 'away' : 'quiet')
+    if (drawn) await clear($)
+    if (greeted && !isOff && !isResting) await tell($, scene)
+    else await untell($)
 
     return
   }
@@ -339,6 +363,7 @@ async function summon($: EngineInterface, who: { id: string; look: Look }, isDes
 async function sendHome($: EngineInterface) {
   const look = drawn ? mate?.look : undefined
   mate = null
+  sentAt = await $.clock.now()
   await decide($, 'no')
   if (look) {
     await leave($, look, 'home')
@@ -393,10 +418,23 @@ async function finish($: EngineInterface) {
   } finally { isHatching = false }
 }
 
+/** Send another chat's mate home, now that he is done there. That chat hears of it when it next looks around; until then this is what keeps him out of every row. */
+async function sendOff($: EngineInterface, card: Card) {
+  await $.store.set(SENT + card.id, await $.clock.now())
+  await lookAround($)
+}
+
+/** Show who the "+3 more" are, or no longer. */
+async function unfold($: EngineInterface, isAll: boolean) {
+  await update($, unfolded, () => isAll)
+  await lookAround($)
+}
+
 /** Show the chat another mate is in. The app opens it from a link of its own; what is opened is never anything else. */
 async function goTo($: EngineInterface, card: Card) {
   const address = linkTo(card.link), { platform } = await $.session.info()
   if (!address) return
+  if (await read($, unfolded)) await unfold($, false)
   try {
     const { exitCode } = platform === 'windows' ? await $.process.run(['explorer.exe', address])
       : platform === 'macos' ? await $.process.run(['open', address]) : await $.process.run(['xdg-open', address])
@@ -456,7 +494,10 @@ async function greet($: EngineInterface) {
   const when = await $.store.get(WHEN_KEY), busy = await loadBusy($)
   isOff = when === 'never'
   const who = mates.find(one => one.id === before) ?? (when === 'always' ? offers(mates, home, busy)[0] : undefined)
-  if (before === 'no' || isOff) await setView($, { mode: 'off' })
+  if (before === 'no' || isOff) {
+    await setView($, { mode: 'off' })
+    await lookAround($)   // the other chats are there all the same
+  }
   else if (who) await bring($, who, !who.homes.includes(home), !busy.includes(who.id))   // to open a chat does not take him from his work: to write in it does
   else await invite($)
 }
@@ -619,6 +660,8 @@ function drawDesigner($: EngineInterface, { Box, Button, Input, Svg, Text }: Tab
   )
 }
 
+/** What he says about it: that he needs you, or what he is doing. One whom an error has stopped says that. */
+const saying = (pose: Pose) => (pose.needsYou && !isStuck(pose) ? PLUGIN.needsYou : pose.label)
 const mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
 
 /** Room around the words of a button without a frame, in cells: the app lights up all of it under the pointer, and leaves no room itself. */
@@ -633,28 +676,39 @@ function drawPlain({ Box, Button }: Table, button: { key: string; label: string;
   )
 }
 
+/** For a chat without a mate: an egg that rocks while there is work going on, and lies still when it is done. */
+const eggFor = (card: Card): Pose => ({ ...EGG, variant: 'whole', settled: card.quiet > 0 })
+
 /**
  * Another chat's mate: the chat, who is in it, and what he is doing. All of it is one button that takes you to that chat. `each` is all the room he has.
  * Every width is fixed, so nobody moves when somebody's words change. When it is tight his name is left to the picture's description.
+ * Once he is done "Send home" comes up beside that, in the same place, so that nothing moves for it either. A button
+ * cannot be inside another one, so the one that takes you there is then what is left of it. With no room for both words, his flag has to say that he is done.
  */
 function drawOther($: EngineInterface, table: Table, card: Card, isCompact: boolean, each: number) {
-  const { Box, Svg, Text } = table
-  const { scene, look } = card, where = card.title || card.project, doing = scene.needsYou ? PLUGIN.needsYou : scene.label
+  const { Box, Svg, Text } = table, { scene, look } = card
+  const name = card.mate ? look.name : '', where = chatOf(card), isOver = isDone(card), doing = isOver && scene.state === 'idle' ? DONE : saying(scene), width = each - (isCompact ? 2 : 13)
+  const goes = (key: string, inside: RenderChildren) => (card.link ? drawPlain(table, { key: key + card.id, label: PLUGIN.goTo(where, name, doing), onPress: () => goTo($, card) }, inside) : inside)
+  const isTight = isCompact && isOver && Boolean(name) && each < ROOM.compactMost
   // The app takes only a plain image in a button. That moves by itself just the same, but does not know when you point at it: the button lights up instead.
-  const whole = (
-    <Box flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
-      <Svg source={moving(scene, look)} {...sized(SCALE.other)} alt={look.name} isInteractive={!card.link} />
-      <Box flexDirection="column" width={each - (isCompact ? 2 : 13)}>
-        <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
-        <Box columnGap={0.5}>
-          {!isCompact && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(look.name)}</Text>}
-          <Text size="caption" color={mood(scene)} dimColor={!scene.needsYou} wrap="truncate-end" maxLines={1}>{doing}</Text>
+  const picture = <Svg source={moving(card.mate ? scene : eggFor(card), look)} {...sized(SCALE.other)} alt={name || PLUGIN.noMate} isInteractive={!card.link} />
+  const title = <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
+  const words = (
+    <Box columnGap={0.5} width={isOver ? width : undefined}>
+      {!isCompact && name && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text>}
+      {!isTight && <Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{doing}</Text>}
+      {isOver && (
+        <Box flexShrink={0} flexGrow={1} justifyContent={isTight ? 'flex-start' : 'flex-end'}>
+          {drawPlain(table, { key: `off:${card.id}`, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{name ? PLUGIN.hide : PLUGIN.clear}</Text>)}
         </Box>
-      </Box>
+      )}
     </Box>
   )
+  const layout = { flexDirection: isCompact ? 'column' : 'row', alignItems: isCompact ? 'flex-start' : 'center', gap: isCompact ? 'xs' : 'sm' } as const
+  if (!isOver) return <Box key={card.id}>{goes('go:', <Box {...layout}>{picture}<Box flexDirection="column" width={width}>{title}{words}</Box></Box>)}</Box>
+  if (isCompact) return <Box key={card.id} flexDirection="column">{goes('go:', <Box {...layout}>{picture}<Box width={width}>{title}</Box></Box>)}{words}</Box>
 
-  return <Box key={card.id}>{card.link ? drawPlain(table, { key: `go:${card.id}`, label: PLUGIN.goTo(where, look.name, doing), onPress: () => goTo($, card) }, whole) : whole}</Box>
+  return <Box key={card.id} {...layout}>{goes('go:', picture)}<Box flexDirection="column" width={width}>{goes('to:', <Box width={width}>{title}</Box>)}{words}</Box></Box>
 }
 
 /** Whether he is only waving goodbye: there is nothing more to do with him. */
@@ -696,13 +750,34 @@ function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene,
   )
 }
 
+/** How many more there are, and how many of them need you: a button that shows who they are. */
+function drawCount($: EngineInterface, table: Table, more: number, needing: number, isAll: boolean) {
+  const { Box, Text } = table
+
+  return (
+    <Box alignSelf="center">
+      {drawPlain(table, { key: 'more-chats', label: PLUGIN.moreChats(more, needing, isAll), onPress: () => unfold($, !isAll) }, (
+        <Box flexDirection="column" width={ROOM.more - 1 - LIT.across}>
+          <Box columnGap={0.5}>
+            <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.more(more)}</Text>
+            <Text size="caption" dimColor>{isAll ? '▴' : '▾'}</Text>
+          </Box>
+          {needing > 0 && <Text size="caption" color="warning" wrap="truncate-end" maxLines={1}>{PLUGIN.needing(needing)}</Text>}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 /**
  * Yours on the left and the other chats' together on the right, their tops in line. `mine` is null while this chat
- * rests: the others are still there. Under them, what you opened: his menu, or your other mates to swap him for.
+ * rests or has no mate: the others are still there. Under them, whoever there was no room for if you asked, and then
+ * what is open: the question, the designer, his menu, or your other mates to swap him for (`under`).
  */
-function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd, now: View & { mode: 'mate' | 'swap' }, columns: number) {
-  const { Box, Text } = table, isOpen = now.mode === 'swap' || now.isOpen
-  const { isCompact, each, shown, more, needing, words } = lineUp(others, columns, !mine) as { isCompact: boolean; each: number; shown: Card[]; more: number; needing: number; words: number }
+function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd, { isOpen, isAll, columns, under }: { isOpen: boolean; isAll: boolean; columns: number; under: RenderChildren }) {
+  const { Box, Text } = table
+  const { isCompact, each, shown, hidden, more, needing, words } = lineUp(others, columns, !mine) as { isCompact: boolean; each: number; shown: Card[]; hidden: Card[]; more: number; needing: number; words: number }
+  const left = more - hidden.length
 
   return (
     <Box flexDirection="column" gap="sm">
@@ -710,22 +785,23 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
         <Box alignItems="flex-start" justifyContent="space-between" columnGap="md" rowGap="sm" flexWrap="wrap">
           {mine && drawMine($, table, mine, isOpen, words)}
           {shown.length > 0 && (
-            <Box flexDirection="column" gap="xs" paddingRight={more > 0 ? 0 : LIT.across}>
+            <Box flexDirection="column" gap="xs" paddingRight={LIT.across}>
               {!isCompact && <Text size="caption" dimColor>{PLUGIN.others}</Text>}
               <Box alignItems={isCompact ? 'flex-start' : 'center'} gap="md">
                 {shown.map(card => drawOther($, table, card, isCompact, each))}
-                {more > 0 && (
-                  <Box flexDirection="column" alignSelf="center" width={ROOM.more - 1}>
-                    <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.more(more)}</Text>
-                    {needing > 0 && <Text size="caption" color="warning" wrap="truncate-end" maxLines={1}>{PLUGIN.needing(needing)}</Text>}
-                  </Box>
-                )}
+                {more > 0 && drawCount($, table, more, needing, isAll)}
               </Box>
             </Box>
           )}
         </Box>
       )}
-      {now.mode === 'swap' ? drawSwap($, table, now, others.busy) : mine && isOpen && !isGoing(mine) && drawMenu($, table, mine)}
+      {isAll && more > 0 && hidden.length > 0 && (
+        <Box alignItems="flex-start" gap="md" flexWrap="wrap" paddingX={LIT.across}>
+          {hidden.map(card => drawOther($, table, card, true, ROOM.compactMost))}
+          {left > 0 && <Box alignSelf="center"><Text size="caption" dimColor>{PLUGIN.more(left)}</Text></Box>}
+        </Box>
+      )}
+      {under}
     </Box>
   )
 }
@@ -785,6 +861,7 @@ export const register: Register = on => {
     title = e.session_title || title
     // You have seen the question and gone on working. It does not stay in the way, and neither does the list it leads to.
     const now = await read($, view)
+    if (await read($, unfolded)) await update($, unfolded, () => false)
     if ((now.mode === 'invite' || (now.mode === 'swap' && !mate)) && ++passed >= PATIENCE) await setView($, { mode: 'off' })
 
     return next(e)
@@ -824,22 +901,24 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const now = await read($, view), mine = await read($, shown)
-    if (now.mode === 'off' || e.props.hasSurvey) return next(e)
+    if (e.props.hasSurvey) return next(e)
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)
 
-      if (!mine) return next(e)
+      if (now.mode === 'off' || !mine) return next(e)
       const { scene, look } = mine
 
-      return scene.needsYou ? <Text color="warning">{PLUGIN.line(look.name, PLUGIN.needsYou)}</Text> : <Text dimColor>{PLUGIN.line(look.name, scene.label)}</Text>
+      return <Text color={mood(scene)} dimColor={!scene.needsYou}>{PLUGIN.line(look.name, saying(scene))}</Text>
     }
 
-    const table = $.ui.resolve(e) as Table
-    if (now.mode === 'design') return drawDesigner($, table, now)
-    const rest = await read($, others)
-    if (now.mode === 'invite') return now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table)
-    if (now.mode === 'swap' && !mate) return drawSwap($, table, now, rest.busy)   // nobody is here yet, so there is no row to keep
+    // Whatever is open, the other chats stay in sight above it. Yours does too, but not while you are asked about him or are changing him: then he is in there.
+    const table = $.ui.resolve(e) as Table, rest = await read($, others), isAll = await read($, unfolded)
+    const isMineThere = now.mode === 'mate' || now.mode === 'swap', me = isMineThere ? mine : null, isOpen = now.mode === 'swap' || (now.mode === 'mate' && now.isOpen)
+    const under = now.mode === 'design' ? drawDesigner($, table, now)
+      : now.mode === 'invite' ? (now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table))
+        : now.mode === 'swap' ? drawSwap($, table, now, rest.busy)
+          : me && isOpen && !isGoing(me) ? drawMenu($, table, me) : null
 
-    return now.mode === 'swap' || mine || rest.cards.length ? drawMates($, table, mine, rest, now, e.props.bodyColumns) : next(e)
+    return under || me || rest.cards.length ? drawMates($, table, me, rest, { isOpen, isAll, columns: e.props.bodyColumns, under }) : next(e)
   })
 }

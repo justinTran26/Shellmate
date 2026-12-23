@@ -80,6 +80,13 @@ export const lookOver = who => (who.length === 1 ? who[0] + " needs you" : who.l
 /** In the plugin, a turn that ended a while ago: what you want to know from another chat is that it is done, not that he sleeps. */
 export const DONE = "Done";
 
+/** In the plugin, a turn that an error ended: what stopped it, by the name Claude Code has for it, and what to do about that. */
+const STOPPERS = Object.freeze({ rate_limit: "rate limit", overloaded: "Claude is busy", billing_error: "billing", authentication_failed: "sign in again", max_output_tokens: "reply too long" });
+export const stoppedBy = cause => ({
+  label: "Stopped: " + (STOPPERS[cause] || "API error"),
+  detail: (cause === "rate_limit" ? "It hit a rate limit" : "An error ended the turn") + ". Write here to go on",
+});
+
 /** What a particular version of a state means, in words. Falls back to STATE_DETAILS. */
 export const VARIANT_DETAILS = Object.freeze({
   calm: "Working out the next step", pondering: "Taking in your prompt", puzzling: "Piecing it together", restless: "Thinking hard about this one",
@@ -346,8 +353,11 @@ export const PLUGIN = Object.freeze({
   menu: (name, isOpen) => name + (isOpen ? ": hide what you can do" : ": show what you can do"), edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
   needsYou: "Needs you", mine: (name, needsYou) => (needsYou ? name + " needs you" : name), line: (name, label) => name + ": " + label,
   others: "In other chats", who: name => name + " ·",
+  moreChats: (count, needing, isOpen) => `${count} more ${count === 1 ? "chat" : "chats"}${needing ? `, ${needing} ${needing === 1 ? "needs" : "need"} you` : ""}: ${isOpen ? "hide them" : "show them"}`,
+  noMate: "An egg: no Shellmate is in this chat", clear: "Clear",
+  sendOff: (name, where) => (name ? `Send ${name} home` : `Clear ${where} from the row`) + `. ${name ? "He is" : "It is"} back when you write there`,
   needing: count => count + (count === 1 ? " needs you" : " need you"),
-  goTo: (where, name, label) => `${where}. ${name}: ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.", notSaved: "Shellmate could not save your mates.",
+  goTo: (where, name, label) => `${where}. ${name ? name + ": " : ""}${label}. Go to this chat`, noWay: "Shellmate could not open that chat.", notSaved: "Shellmate could not save your mates.",
   nobody: "No Shellmate is in this chat. /shellmate brings one in.",
   left: name => (name || "Your Shellmate") + " was sent home from this chat. /shellmate brings him back, and /shellmate-off turns Shellmate off everywhere.",
   on: "Shellmate is on, and asks in each new chat.",

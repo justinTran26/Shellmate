@@ -48,8 +48,12 @@ your machine:
   words, such as "Running the tests", with the name of the tool. Never a prompt,
   a file, a command or its output, though a title may be made from what you
   asked. The card is removed when the session ends or has been quiet for 15
-  minutes; one left by a session that was cut off is removed by the next session
-  with a mate, once it is an hour old.
+  minutes, or five hours if an error stopped it; one left by a session that was
+  cut off is removed by another session, once it is an hour old. A session
+  without a mate keeps such a card too, with no mate on it, but not before you
+  have designed your first. When you send another chat's mate home, the time you
+  did so is kept under that session's id until that session has seen it, or for
+  an hour at most.
 - To notice that you have renamed the chat, the plugin looks once a second
   whether the session's own transcript has grown, and if so reads the last 64 KB
   of it. It takes the chat's name from there and nothing else.
