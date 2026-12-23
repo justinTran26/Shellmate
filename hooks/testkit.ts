@@ -21,9 +21,9 @@ export const card = (name: string, more = {}, doing = {}) =>
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
-/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. */
-export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {} }: { surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown> } = {}) {
-  const seen = { panes: 0, asked: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. */
+export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript }: { surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
+  const seen = { panes: 0, asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
   on('store.set', (_, e) => {
@@ -40,7 +40,9 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   on('session.root', () => ({ value: '/work/shop' }))
   on('session.id', () => ({ value: 'me' }))
   on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000, ...context } } }))
-  on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' } }))
+  on('session.info', () => ({ value: { transcriptPath: transcript ? '/chats/me.jsonl' : '', platform: 'macos' } }))
+  on('fs.stat', () => ({ value: { kind: 'file', size: transcript!.text.length, mtimeMs: 0, isLink: false, version: 1 } }) as never)
+  on('fs.read', (_, e) => { seen.bytes += e.length ?? transcript!.text.length; return { value: transcript!.text.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? Infinity)) } })
   on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? HERE : undefined }))
   on('process.run', (_, e) => { seen.ran.push(e.argv); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
   on('ui.toast', (_, e) => { seen.said.push(String(e.text)); return { value: undefined } as never })

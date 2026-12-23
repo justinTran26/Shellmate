@@ -50,6 +50,9 @@ your machine:
   asked. The card is removed when the session ends or has been quiet for 15
   minutes; one left by a session that was cut off is removed by the next session
   with a mate, once it is an hour old.
+- To notice that you have renamed the chat, the plugin looks once a second
+  whether the session's own transcript has grown, and if so reads the last 64 KB
+  of it. It takes the chat's name from there and nothing else.
 - The plugin runs one program, and only when you click another chat's mate: the
   system's own command for opening a link (`open`, `explorer.exe` or
   `xdg-open`), with a link to that chat in the Claude app. The link is built

@@ -34,6 +34,21 @@ export const inContext = u => (u.input_tokens || 0) + (u.cache_read_input_tokens
 /** Tokens a reply processed for the first time: new input, input written to the cache, and output. Context re-read from the cache is not spent again. */
 export const spent = u => (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
 
+/**
+ * What the app calls a chat, from the end of its transcript, or "" if that does not say. Every rename adds a line, so
+ * the last one counts. The first line may be cut off, and the last one still being written.
+ */
+export function chatTitle(tail) {
+  for (const line of String(tail).split("\n").reverse()) {
+    if (!line.includes('"custom-title"')) continue;
+    try {
+      const { type, customTitle } = JSON.parse(line);
+      if (type === "custom-title" && typeof customTitle === "string" && customTitle.trim()) return customTitle.trim();
+    } catch { /* half a line */ }
+  }
+  return "";
+}
+
 function readObjects(text) {
   const src = String(text).trim();
   let objs = [];

@@ -19,6 +19,7 @@ import { PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
 import { BEAT_MS, REST_MS, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, hasLeft, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from '../src/mates.js'
 import { GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
+import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
 import { EGG_MS, animatedSvg, stillSvg, swatchSvg } from '../src/svg.js'
 import { COLORS } from '../src/wardrobe.js'
@@ -28,6 +29,8 @@ import type { Card, Choice, Crowd, Look, Mate, Pose, Scene, Shown, View } from '
 const LOOK_MS = 250
 /** How often to look at what the other sessions' mates are doing, and at most how often to tell them about ours. */
 const CROWD_MS = 1000
+/** The end of a transcript, in bytes, that has the chat's name in it: Claude Code writes it there again whenever it gets far from the end. */
+const TAIL = 65536
 /** Screen pixels to one of his. */
 const SCALE = { mine: 1.5, other: 1, preview: 2 }
 /** Said to the drawing's element and not in the drawing, so that one drawing does for every size. */
@@ -66,6 +69,7 @@ let told = { id: '', key: '', at: 0 }   // the card the other sessions see
 let greeted = false
 let passed = 0                 // prompts sent while the question was up
 let title = ''                 // what the app calls this chat
+let lastRead = ''              // the transcript, and how long it was, when that was last looked up in it
 let link = ''                  // the app's id for it, for the other sessions to open it by
 let windowSize = 0             // of the model he was last measured against
 let isOver = false             // the session has ended: nothing more to tell the others
@@ -131,6 +135,21 @@ async function untell($: EngineInterface) {
   const { id } = told
   told = { id: '', key: '', at: 0 }
   if (id) await $.store.delete(CARD + id)
+}
+
+/**
+ * See whether you have renamed this chat, for the other sessions to call it by. No event says so, but it is in the
+ * chat's own transcript at once, also while nothing is going on here. Only the name is taken from it.
+ */
+async function readTitle($: EngineInterface) {
+  if (!told.id) return   // no card for it to be on
+  const { transcriptPath } = await $.session.info()
+  if (!transcriptPath) return
+  const { size } = await $.fs.stat(transcriptPath), now = transcriptPath + ':' + size
+  if (now === lastRead) return
+  const offset = Math.max(0, size - TAIL)
+  title = chatTitle(await $.fs.read(transcriptPath, { offset, length: size - offset })) || title
+  lastRead = now
 }
 
 /** The mates you are being asked about, as they look now: one may have been changed in another chat since the question came up. */
@@ -668,6 +687,7 @@ export const register: Register = on => {
     })
     $.clock.every(LOOK_MS, alone(() => refresh($)))
     $.clock.every(CROWD_MS, alone(() => lookAround($)))
+    $.clock.every(CROWD_MS, alone(() => readTitle($)))
     const started = await next(e)
     link = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''
     greeted = false

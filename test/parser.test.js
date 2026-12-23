@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GAP_MAX, REST_MAX, callKey, restGap } from "../src/events.js";
-import { CONTEXT_LIMITS, inferContextLimit, parseTranscript } from "../src/parser.js";
+import { CONTEXT_LIMITS, chatTitle, inferContextLimit, parseTranscript } from "../src/parser.js";
 
 const fixture = readFileSync(new URL("../fixtures/sample-session.jsonl", import.meta.url), "utf8");
 
@@ -304,4 +304,12 @@ test("what was shipped is known from the command and from what it printed", () =
     says(4, "m3", [bash("c", "gh pr create --fill")]), user(5, [result("c", "https://example.test/pull/1")]),
   );
   assert.deepEqual(ev.filter(e => e.type === "tool_end").map(e => e.ships ?? ""), ["commit", "", "pr"]);
+});
+
+test("a chat is called what it was last renamed to, whatever else the end of its transcript says", () => {
+  const named = customTitle => JSON.stringify({ type: "custom-title", customTitle, sessionId: "s" });
+  const quoted = JSON.stringify({ type: "user", message: { role: "user", content: named("Not a name") } });
+  assert.equal(chatTitle([named("New shop"), named(" Till repairs "), quoted].join("\n")), "Till repairs");
+  assert.equal(chatTitle(named("Cut off").slice(9) + "\n" + named("Whole") + "\n" + named("Half").slice(0, -9)), "Whole");
+  for (const nothing of ["", quoted, named(""), named(7), '{"type":"custom-title"}']) assert.equal(chatTitle(nothing), "", nothing);
 });
