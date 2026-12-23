@@ -12,7 +12,7 @@
  * plugin's own store, is listed in SECURITY.md.
  */
 import { atom, read, update } from 'claude-code'
-import type { ElementTable, EngineInterface, Register } from 'claude-code'
+import type { ElementTable, EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import { NAME_MAX, PARTS, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
 import { PLUGIN } from '../src/labels.js'
@@ -503,11 +503,24 @@ function drawDesigner($: EngineInterface, { Box, Button, Input, Svg, Text }: Tab
 
 const mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
 
+/** Room around the words of a button without a frame, in cells: the app lights up all of it under the pointer, and leaves no room itself. */
+const LIT = { across: 0.75, down: 0.4 }
+
+/** Words that are a button. The Box around it takes the room back, so that the words are in line with whatever is above and below them. */
+function drawWords({ Box, Button }: Table, button: { key: string; label: string; onPress: () => unknown }, words: RenderChildren) {
+  return (
+    <Box marginX={-LIT.across} marginY={-LIT.down}>
+      <Button {...button} plain><Box paddingX={LIT.across} paddingY={LIT.down}>{words}</Box></Button>
+    </Box>
+  )
+}
+
 /**
  * Another chat's mate: the chat, who is in it, and what he is doing. The words are a button that takes you to that chat. `each` is all the room he has.
  * Every width is fixed, so nobody moves when somebody's words change. When it is tight his name is left to the picture's description.
  */
-function drawOther($: EngineInterface, { Box, Button, Svg, Text }: Table, card: Card, isCompact: boolean, each: number) {
+function drawOther($: EngineInterface, table: Table, card: Card, isCompact: boolean, each: number) {
+  const { Box, Svg, Text } = table
   const { scene, look } = card, where = card.title || card.project, doing = scene.needsYou ? PLUGIN.needsYou : scene.label
   const words = (
     <Box flexDirection="column" width={each - (isCompact ? 2 : 13)}>
@@ -522,26 +535,27 @@ function drawOther($: EngineInterface, { Box, Button, Svg, Text }: Table, card: 
   return (
     <Box key={card.id} flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
       <Svg source={moving(scene, look)} {...sized(SCALE.other)} alt={look.name} isInteractive />
-      {card.link ? <Button key={`go:${card.id}`} plain label={PLUGIN.goTo(where, look.name, doing)} onPress={() => goTo($, card)}>{words}</Button> : words}
+      {card.link ? drawWords(table, { key: `go:${card.id}`, label: PLUGIN.goTo(where, look.name, doing), onPress: () => goTo($, card) }, words) : words}
     </Box>
   )
 }
 
 /**
  * This chat's mate, with his menu in his name. `words` is how wide what he says may be.
- * The name is in a Box because the app draws a button without one as tall as any other, over the line below it.
  */
-function drawMine($: EngineInterface, { Box, Button, Svg, Text }: Table, { scene, look }: NonNullable<Shown>, isOpen: boolean, words: number) {
+function drawMine($: EngineInterface, table: Table, { scene, look }: NonNullable<Shown>, isOpen: boolean, words: number) {
+  const { Box, Svg, Text } = table
+
   return (
     <Box alignItems="center" gap="sm">
       <Svg source={moving(scene, look)} {...sized(SCALE.mine)} alt={PLUGIN.mine(look.name, scene.needsYou)} isInteractive />
       <Box flexDirection="column" alignItems="flex-start" width={words}>
-        <Button key="menu" plain label={PLUGIN.menu(look.name, isOpen)} onPress={() => showMates($, !isOpen)}>
+        {drawWords(table, { key: 'menu', label: PLUGIN.menu(look.name, isOpen), onPress: () => showMates($, !isOpen) }, (
           <Box alignItems="center" columnGap={0.5}>
             <Text weight="semibold">{look.name}</Text>
             <Text dimColor>{isOpen ? '▴' : '▾'}</Text>
           </Box>
-        </Button>
+        ))}
         <Text color={mood(scene)} wrap="truncate-end" maxLines={1}>{scene.label}</Text>
         <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{scene.detail || ' '}</Text>
       </Box>
@@ -575,7 +589,7 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
         <Box alignItems="flex-start" justifyContent="space-between" columnGap="md" rowGap="sm" flexWrap="wrap">
           {mine && drawMine($, table, mine, isOpen, words)}
           {shown.length > 0 && (
-            <Box flexDirection="column" gap="xs">
+            <Box flexDirection="column" gap="xs" paddingRight={more > 0 ? 0 : LIT.across}>
               {!isCompact && <Text size="caption" dimColor>{PLUGIN.others}</Text>}
               <Box alignItems={isCompact ? 'flex-start' : 'center'} gap="md">
                 {shown.map(card => drawOther($, table, card, isCompact, each))}

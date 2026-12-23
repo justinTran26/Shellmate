@@ -188,6 +188,23 @@ describe('the mates', () => {
     await ui.unmount()
   })
 
+  test('words you can press have room around them to light up in, and are still in line with the rest', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { title: 'Fix the till', link: 'local_a' }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await clock.advance(1500)
+    const boxes = await ui.findAll({ type: 'Box' })
+    for (const key of ['menu', 'go:a']) {
+      const inner = (await ui.find({ key }))?.children?.[0] as { props: Record<string, number> }, { paddingX, paddingY } = inner.props
+      expect(paddingX! > 0 && paddingY! > 0).toBe(true)
+      // The Box around the button gives back exactly what the one in it takes.
+      const outer = boxes.find(box => (box.children?.[0] as { props?: { key?: string } } | undefined)?.props?.key === key)
+      expect(outer?.props).toMatchObject({ marginX: -paddingX!, marginY: -paddingY! })
+    }
+    await ui.unmount()
+  })
+
   test('somebody who is free takes over when yours leaves in the middle of the work, and stays', async ($, on) => {
     const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, FIG = { ...BO, id: 'fig', look: { ...BO.look, name: 'Fig' } }
     const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO] } }), who = async () => (await ui.find({ key: 'menu' }))?.text ?? ''
