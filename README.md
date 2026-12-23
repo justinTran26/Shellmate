@@ -87,6 +87,21 @@ What to know:
 - With both the plugin and [live mode](#live-mode) installed, the two work side
   by side and know nothing of each other.
 
+To update it, get the latest list first, then the plugin, and start a new
+session:
+
+```bash
+claude plugin marketplace update shellmate
+```
+
+```bash
+claude plugin update shellmate@shellmate
+```
+
+Or let Claude Code do it: type `/plugin`, open the **Marketplaces** tab, choose
+Shellmate and turn on auto-update. Installed from a copy of this repository, it
+is read from that folder, so pulling the latest is enough.
+
 To remove it: `claude plugin uninstall shellmate@shellmate`.
 
 ## Run it

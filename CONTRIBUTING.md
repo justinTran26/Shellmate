@@ -38,6 +38,10 @@ The tests are the `hooks/*.test.tsx` files, one for each subject, since files
 run side by side. What they share, a stand-in for Claude Code, is in
 `hooks/testkit.ts`.
 
+`validate` also suggests a `version` in `plugin.json`. Leave it out: without one,
+each commit counts as a new version, and with one, people get no update until
+somebody remembers to change it.
+
 `validate` warns that it finds no type declarations for the files in `src/`.
 That is expected: they are plain JavaScript. Keep `hooks/register.tsx` to wiring:
 anything that can be worked out without Claude Code belongs in `src/`, where
