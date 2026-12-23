@@ -23,7 +23,7 @@ export const WELCOME = { when: 'always', mates: [BO] }
 
 /** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. */
 export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript }: { surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
-  const seen = { panes: 0, asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+  const seen = { panes: 0, asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const clock = mock.clock(on), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => ({ value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }))
   on('store.set', (_, e) => {
@@ -34,7 +34,7 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   })
   on('store.delete', (_, e) => { delete kept[e.key]; return { value: undefined } as never })
   on('store.keys', () => ({ value: Object.keys(kept) }))
-  on('command.register', () => ({ value: { command: 'shellmate' } }))
+  on('command.register', (_, e) => { seen.commands.push(e.name); return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.surfaces', () => ({ value: surfaces }))
   on('session.root', () => ({ value: '/work/shop' }))

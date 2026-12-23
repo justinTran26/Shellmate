@@ -26,8 +26,8 @@ export type Look = { name: string; guy: string; color: string; eyes: string; hat
 /** A mate you designed. `homes` stand for the projects he comes to by himself. */
 export type Mate = { id: string; homes: string[]; look: Look }
 
-/** This session's mate, and what he is doing: nothing until there is one, and while the chat rests. */
-export type Shown = { scene: Scene; look: Look } | null
+/** This session's mate, what he is doing, and what the chat is called: nothing until there is one, and while the chat rests. */
+export type Shown = { scene: Scene; look: Look; chat: string } | null
 
 /** Another session's mate, as that session last described him. `title` is what the chat is called, `link` the app's id for it; either can be "". `used` is when you last wrote there or brought him in, `quiet` when it was last busy, 0 while it is. */
 export type Card = { id: string; mate: string; look: Look; project: string; title: string; link: string; since: number; used: number; quiet: number; at: number; scene: Pose }

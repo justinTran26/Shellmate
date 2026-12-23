@@ -15,7 +15,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import { NAME_MAX, PARTS, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
-import { PLUGIN } from '../src/labels.js'
+import { COMMAND_WORDS, PLUGIN } from '../src/labels.js'
 import { projectName } from '../src/live.js'
 import { BEAT_MS, REST_MS, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, crowd, draftFor, hasLeft, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from '../src/mates.js'
 import { GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
@@ -50,7 +50,7 @@ const MATES_KEY = 'mates'
 const CARD = 'out:'
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
-const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-3' })
+const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-4' })
 const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-6' })
 const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-4' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
@@ -82,6 +82,9 @@ const setView = ($: EngineInterface, next: View) => update($, view, () => next)
 const decide = ($: EngineInterface, answer: Choice) => update($, choice, () => answer, { lasts: 'transcript' })
 
 const project = async ($: EngineInterface) => projectName(await $.session.root()) || 'project'
+
+/** What this chat is called: a new one has no name yet, and goes by its project. */
+const chatName = async ($: EngineInterface) => title || project($)
 
 /* ---- the store, which every session shares ---- */
 
@@ -163,8 +166,14 @@ const refreshAsked = (now: View, saved: Mate[]): View => {
 
 /** See what the other sessions' mates are doing, and whether anything was changed there that goes for all of them. */
 async function lookAround($: EngineInterface) {
-  const when = await $.store.get(WHEN_KEY), up = await read($, view)
+  const when = await $.store.get(WHEN_KEY), up = await read($, view), wasOff = isOff
   isOff = when === 'never'
+  if (wasOff && !isOff && !mate && greeted && up.mode === 'off') {
+    // Turned on again in another chat, and this one was opened while it was off: the mate it had is back, and if you have not said yet whether you want one, you are asked.
+    const before = await read($, choice), who = (await loadMates($)).find(one => one.id === before)
+    if (who) return bring($, who, false, false)
+    if (!before && when !== 'always') return invite($)
+  }
   // Turned off, here or in another chat: nothing is asked any more.
   if (isOff && (up.mode === 'invite' || up.mode === 'swap')) await (mate ? showMates($) : setView($, { mode: 'off' }))
   const { mode } = await read($, view)
@@ -198,7 +207,8 @@ const isQuiet = (scene: Scene) => !pet.isBusy && !scene.needsYou
 async function leave($: EngineInterface, look: Look, why: 'home' | 'away' | 'quiet') {
   drawn = ''
   leaving = (await $.clock.now()) + GOODBYE_MS
-  await update($, shown, () => ({ scene: goodbye(why) as Scene, look }))
+  const chat = await chatName($)
+  await update($, shown, () => ({ scene: goodbye(why) as Scene, look, chat }))
   await untell($)
 }
 
@@ -226,9 +236,10 @@ async function refresh($: EngineInterface) {
 
     return
   }
+  const chat = await chatName($)
   if (!mate) return
   leaving = 0
-  const now = { scene, look: mate.look }, key = JSON.stringify(now)
+  const now = { scene, look: mate.look, chat }, key = JSON.stringify(now)
   if (key !== drawn) {
     drawn = key
     await update($, shown, () => now)
@@ -391,6 +402,47 @@ async function goTo($: EngineInterface, card: Card) {
       : platform === 'macos' ? await $.process.run(['open', address]) : await $.process.run(['xdg-open', address])
     if (exitCode && platform !== 'windows') $.ui.toast(PLUGIN.noWay)   // Explorer says 1 when all is well
   } catch { $.ui.toast(PLUGIN.noWay) }
+}
+
+/** What you asked for with /shellmate: the word after it, or "" for nothing more. */
+async function obey($: EngineInterface, what: string): Promise<{ text: string }> {
+  if (what === 'hide') {
+    const name = mate?.look.name
+    await sendHome($)
+
+    return { text: name ? PLUGIN.left(name) : PLUGIN.nobody }
+  }
+  if (what === 'off' || what === 'never') {
+    await turn($, 'never')
+    if ((await read($, view)).mode === 'design') await goBack($)   // the designer is his too
+
+    return { text: PLUGIN.off }
+  }
+  const isOn = what === 'on' || what === 'ask' || what === 'always'
+  if (what && what !== 'design' && !isOn) return { text: PLUGIN.unknown(what) }
+  const wasOff = isOff
+  if (what === 'ask' || what === 'always') await turn($, what)
+  // "/shellmate" by itself asks for him, so it is on again, also where he cannot be shown.
+  const when = what === 'on' || (!what && wasOff) ? await turnBackOn($) : what, said = when === 'always' ? PLUGIN.willCome : PLUGIN.on
+  if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: isOn || (!what && wasOff) ? said : PLUGIN.desktopOnly }
+
+  greeted = true
+  const mates = await loadMates($), before = await read($, choice), [who] = offers(mates, homeOf(await project($)), await loadBusy($)), had = mates.find(one => one.id === before)
+  if (what === 'design' || (!mate && !who)) await design($, null)
+  else if (mate) {
+    if (isOff) await turnBackOn($)
+    used = lastBusy = await $.clock.now()   // he may have been resting, or in another chat
+    isAway = false
+    await refresh($)
+    await showMates($, !isOn)
+  } else if (had) await summon($, had)   // this chat was opened while Shellmate was off
+  else if (isOn && when === 'ask') {
+    // To be asked is what you have chosen: he does not walk in. With "on" you are asked here too, whatever you said before.
+    if (what === 'on' || before !== 'no') await invite($)
+  } else if (who) await summon($, who)
+
+  // With nobody to bring there is the designer, and nothing to promise yet.
+  return { text: isOn && (mate || who) ? said : PLUGIN.look }
 }
 
 /** The start of a session somebody is looking at. You are asked, unless you have answered in this chat before or have said that he can always come. */
@@ -609,15 +661,16 @@ function drawOther($: EngineInterface, table: Table, card: Card, isCompact: bool
 const isGoing = (mine: Shown) => mine?.scene.variant === 'goodbye'
 
 /**
- * This chat's mate, with his menu in his name. `words` is how wide what he says may be.
+ * This chat's mate, with the chat's name over his own, which has his menu in it. `words` is how wide what he says may be.
  */
 function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, isOpen: boolean, words: number) {
-  const { Box, Svg, Text } = table, { scene, look } = mine
+  const { Box, Svg, Text } = table, { scene, look, chat } = mine
 
   return (
     <Box alignItems="center" gap="sm">
       <Svg source={moving(scene, look)} {...sized(SCALE.mine)} alt={PLUGIN.mine(look.name, scene.needsYou)} isInteractive />
       <Box flexDirection="column" alignItems="flex-start" width={words}>
+        <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{chat}</Text>
         {isGoing(mine) ? <Text weight="semibold">{look.name}</Text> : drawPlain(table, { key: 'menu', label: PLUGIN.menu(look.name, isOpen), onPress: () => showMates($, !isOpen) }, (
           <Box alignItems="center" columnGap={0.5}>
             <Text weight="semibold">{look.name}</Text>
@@ -682,9 +735,12 @@ export const register: Register = on => {
     await $.command.register({
       name: 'shellmate',
       description: PLUGIN.command,
-      argumentHint: '[design | hide | ask | always | off]',
+      argumentHint: `[${COMMAND_WORDS.join(' | ')}]`,
       immediate: true,
     })
+    // The switch has names of its own, so that it is in the list you get when you type a slash.
+    await $.command.register({ name: 'shellmate-on', description: PLUGIN.commandOn, immediate: true })
+    await $.command.register({ name: 'shellmate-off', description: PLUGIN.commandOff, immediate: true })
     $.clock.every(LOOK_MS, alone(() => refresh($)))
     $.clock.every(CROWD_MS, alone(() => lookAround($)))
     $.clock.every(CROWD_MS, alone(() => readTitle($)))
@@ -705,44 +761,9 @@ export const register: Register = on => {
     return attached
   })
 
-  on('command.run', { command: 'shellmate' }, async ($, e) => {
-    const what = e.args.trim().toLowerCase()
-    if (what === 'hide') {
-      const name = mate?.look.name
-      await sendHome($)
-
-      return { text: name ? PLUGIN.left(name) : PLUGIN.nobody }
-    }
-    if (what === 'off' || what === 'never') {
-      await turn($, 'never')
-      if ((await read($, view)).mode === 'design') await goBack($)   // the designer is his too
-
-      return { text: PLUGIN.off }
-    }
-    const isOn = what === 'on' || what === 'ask' || what === 'always'
-    if (what && what !== 'design' && !isOn) return { text: PLUGIN.unknown(what) }
-    const wasOff = isOff
-    if (what === 'ask' || what === 'always') await turn($, what)
-    // "/shellmate" by itself asks for him, so it is on again, also where he cannot be shown.
-    const when = what === 'on' || (!what && wasOff) ? await turnBackOn($) : what, said = when === 'always' ? PLUGIN.willCome : PLUGIN.on
-    if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: isOn || (!what && wasOff) ? said : PLUGIN.desktopOnly }
-
-    greeted = true
-    const [who] = offers(await loadMates($), homeOf(await project($)), await loadBusy($))
-    if (what === 'design' || (!mate && !who)) await design($, null)
-    else if (mate) {
-      if (isOff) await turnBackOn($)
-      used = lastBusy = await $.clock.now()   // he may have been resting, or in another chat
-      isAway = false
-      await refresh($)
-      await showMates($, !isOn)
-    } else if (what === 'ask') {
-      if ((await read($, choice)) !== 'no') await invite($)   // to ask is what you asked for: he does not walk in
-    } else if (who) await summon($, who)
-
-    // With nobody to bring there is the designer, and nothing to promise yet.
-    return { text: isOn && (mate || who) ? said : PLUGIN.look }
-  })
+  on('command.run', { command: 'shellmate' }, ($, e) => obey($, e.args.trim().toLowerCase()))
+  on('command.run', { command: 'shellmate-on' }, $ => obey($, 'on'))
+  on('command.run', { command: 'shellmate-off' }, $ => obey($, 'off'))
 
   /* ---- what the session is doing: heard, and passed on as it was ---- */
 

@@ -32,7 +32,7 @@ running the tests, who is done, and who is waiting for you.
   him and he looks up at you.
 - **All your chats at a glance.** Beside him stand the other chats that matter:
   those that need you first, then those at work, then those that just finished.
-  Never more than four. Click one to go to his chat.
+  Never more than four, each with the name of his chat. Click one to go there.
 - **Nothing to manage.** Chats that have been quiet for 15 minutes tidy
   themselves away, and come back when you use them.
 - **Private.** No account, no AI calls, no network requests.
@@ -106,9 +106,10 @@ would rather type:
 | `/shellmate` | Bring your mate back into this chat, or open his menu |
 | `/shellmate design` | Design a new one |
 | `/shellmate hide` | Send him home from this chat |
-| `/shellmate ask` | Ask in each new chat (how it starts out); also turns Shellmate on again |
+| `/shellmate ask` | Ask in each new chat (how it starts out) |
 | `/shellmate always` | Let him come to every chat without asking |
-| `/shellmate off` | Turn Shellmate off in every chat. `/shellmate` turns it on again, asking or not as before |
+| `/shellmate-off` | Turn Shellmate off in every chat |
+| `/shellmate-on` | Turn it on again in every chat, asking or not as before |
 
 ## Privacy
 

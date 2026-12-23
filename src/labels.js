@@ -327,9 +327,13 @@ export function answerHint(seconds) {
 
 /* ---- the plugin ---- */
 
+/** What can come after /shellmate. On and off work there too, but have commands of their own: /shellmate-on and /shellmate-off. */
+export const COMMAND_WORDS = Object.freeze(["design", "hide", "ask", "always"]);
+
 /** What the plugin says (hooks/register.tsx). The answers are buttons under the question. */
 export const PLUGIN = Object.freeze({
   command: "Bring your Shellmate into this chat, or design a new one",
+  commandOn: "Turn Shellmate on in every chat, asking or not as before", commandOff: "Turn Shellmate off in every chat",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
   ask: name => "Bring " + name + " into this chat?", asking: isBusy => (isBusy ? "He is working in another chat, and will leave it to come here." : "He will act out what Claude is doing."), someone: "Someone else", always: "Always bring him",
@@ -345,13 +349,13 @@ export const PLUGIN = Object.freeze({
   needing: count => count + (count === 1 ? " needs you" : " need you"),
   goTo: (where, name, label) => `${where}. ${name}: ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.", notSaved: "Shellmate could not save your mates.",
   nobody: "No Shellmate is in this chat. /shellmate brings one in.",
-  left: name => (name || "Your Shellmate") + " was sent home from this chat. /shellmate brings him back, and /shellmate off turns Shellmate off everywhere.",
+  left: name => (name || "Your Shellmate") + " was sent home from this chat. /shellmate brings him back, and /shellmate-off turns Shellmate off everywhere.",
   on: "Shellmate is on, and asks in each new chat.",
   willCome: "Your Shellmate now comes to every chat by himself. /shellmate ask makes him ask again.",
-  off: "Shellmate is off in every chat. Type /shellmate to turn it on again.",
+  off: "Shellmate is off in every chat. Type /shellmate-on to turn it on again.",
   look: "Look above the message box.",
   desktopOnly: "Shellmates live in the Claude desktop app. This chat is not open there.",
-  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, ask, always or off.`,
+  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or with one of these after it: ${COMMAND_WORDS.join(", ")}. /shellmate-on and /shellmate-off turn it on and off.`,
 });
 
 /** 83000 -> "1:23"; 3725000 -> "1:02:05" */

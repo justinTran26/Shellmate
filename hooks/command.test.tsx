@@ -3,10 +3,10 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { BAND, START, WELCOME, card, engine } from './testkit'
 
-const run = (args: string) => ({ command: 'shellmate', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as never
+const run = (args: string, command = 'shellmate') => ({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as never
 
 describe('/shellmate', () => {
-  const say = async ($: { command: { run: (e: never) => Promise<unknown> } }, args: string) => (await $.command.run(run(args)) as { text: string }).text
+  const say = async ($: { command: { run: (e: never) => Promise<unknown> } }, args: string, command?: string) => (await $.command.run(run(args, command)) as { text: string }).text
 
   test('goes straight to the designer when you have no mates, turned off or not, and sends him home', async ($, on) => {
     const { clock, kept } = engine(on, { store: { when: 'never' } })
@@ -49,6 +49,51 @@ describe('/shellmate', () => {
     await ui.unmount()
   })
 
+  test('has a switch of its own in the list of commands, and turned on it offers you a mate rather than bringing him', async ($, on) => {
+    const { seen, clock, kept } = engine(on, { store: { mates: WELCOME.mates } })
+    await $.session.start(START)
+    await clock.settle()
+    expect(seen.commands).toEqual(['shellmate', 'shellmate-on', 'shellmate-off'])
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'no' })   // not now, in this chat
+    expect(await say($, '', 'shellmate-off')).toMatch(/off in every chat\. Type \/shellmate-on/)
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    expect(kept['when']).toBe('never')
+    expect(await say($, '', 'shellmate-on')).toMatch(/asks in each new chat/)
+    expect(kept['when']).toBe('ask')
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()
+    await ui.press({ key: 'yes' })
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+
+    await say($, '', 'shellmate-off')   // with him here it takes him away, and brings back him and nobody else
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await say($, '', 'shellmate-on')
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  for (const [when, key] of [['ask', 'yes'], ['always', '']] as const) {
+    test(`turned on in another chat, one that was opened while it was off ${key ? 'asks too' : 'leaves him where he is'}: ${when}`, async ($, on) => {
+      const { clock, kept } = engine(on, { store: { mates: WELCOME.mates, when: 'never' } })
+      await $.session.start(START)
+      await clock.settle()
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      expect(await ui.find({ type: 'Button' })).toBeUndefined()
+      kept['when'] = when
+      await clock.advance(1500)
+      expect(Boolean(await ui.find({ type: 'Button' }))).toBe(Boolean(key))
+      if (key) {
+        await ui.press({ key: 'no' })
+        kept['when'] = 'never'
+        await clock.advance(1500)
+        kept['when'] = when
+        await clock.advance(1500)
+        expect(await ui.find({ type: 'Button' })).toBeUndefined()   // your no in this chat stands
+      }
+      await ui.unmount()
+    })
+  }
+
   for (const [before, after] of [['always', 'always'], ['ask', 'ask'], [undefined, 'ask']] as const) {
     test(`turned off and on again, it is as it was: ${before ?? 'never set'}`, async ($, on) => {
       const { clock, kept } = engine(on, { store: { mates: WELCOME.mates, ...(before && { when: before }) } })
@@ -80,7 +125,7 @@ describe('/shellmate', () => {
     const { clock, kept } = engine(on, { surfaces: ['terminal'], store: { ...WELCOME } })
     await $.session.start({ ...START, surface: 'terminal' })
     await clock.settle()
-    expect(await say($, 'off')).toMatch(/Type \/shellmate to turn it on again/)
+    expect(await say($, 'off')).toMatch(/Type \/shellmate-on to turn it on again/)
     expect(await say($, '')).toMatch(/by himself/)
     expect(kept['when']).toBe('always')
     expect(await say($, '')).toMatch(/desktop app/)   // on already: all there is to say is where he lives
@@ -177,6 +222,6 @@ describe('/shellmate', () => {
 
   test('does not guess at a word it does not know', async ($, on) => {
     engine(on)
-    expect(await say($, 'dance')).toMatch(/does not know "dance"/)
+    expect(await say($, 'dance')).toMatch(/does not know "dance".* design, hide, ask, always\. \/shellmate-on and \/shellmate-off/)
   })
 })

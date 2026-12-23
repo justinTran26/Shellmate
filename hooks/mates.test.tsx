@@ -49,8 +49,11 @@ describe('the mates', () => {
     const { seen, clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { title: 'Fix the till', at: 0 }) }, transcript })
     await $.session.start(START)
     await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /^shop$/ })).toBeDefined()   // over yours: the project, until the chat has a name
     await clock.advance(2000)
     expect(kept['out:me']).toMatchObject({ title: 'New shop' })
+    expect(await ui.find({ type: 'Text', text: /^New shop$/ })).toBeDefined()
     const { bytes } = seen
     expect(bytes).toBeLessThan(100000)   // the end of it, not all of it
     await clock.advance(5000)
@@ -59,12 +62,12 @@ describe('the mates', () => {
     transcript.text += named('Till repairs')
     await clock.advance(2000)
     expect(kept['out:me']).toMatchObject({ title: 'Till repairs' })
+    expect(await ui.find({ type: 'Text', text: /^Till repairs$/ })).toBeDefined()
     transcript.text += 'y'.repeat(100000) + '\n'   // so much at once that the name is out of sight
     await clock.advance(2000)
     expect(kept['out:me']).toMatchObject({ title: 'Till repairs' })
 
     // And the other way round: a chat that was renamed over there is called that here.
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await ui.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()
     kept['out:a'] = card('Zed', { title: 'Spring sale', at: clock.now() })
     await clock.advance(1000)

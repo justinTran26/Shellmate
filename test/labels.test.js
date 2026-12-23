@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { ASK_FAILED, DETAIL_MAX, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
+import { ASK_FAILED, COMMAND_WORDS, DETAIL_MAX, PLUGIN, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
 import { STATES } from "../src/pet.js";
 
 test("every state has a label, and every preview is a real state", () => {
@@ -191,4 +192,15 @@ test("formatClock", () => {
   assert.equal(formatClock(3600000), "1:00:00");
   assert.equal(formatClock(3725000), "1:02:05");
   assert.equal(formatClock(-5), "0:00");
+});
+
+test("the README lists every command of the plugin, and nothing it says names one that is not there", () => {
+  const commands = ["/shellmate", ...COMMAND_WORDS.map(word => "/shellmate " + word), "/shellmate-off", "/shellmate-on"];
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.deepEqual([...readme.matchAll(/^\| `(\/shellmate[^`]*)` \|/gm)].map(match => match[1]), commands);
+  const said = Object.values(PLUGIN).map(text => (typeof text === "function" ? String(text("Pip")) : text)).join("\n");
+  for (const [, command, word] of said.matchAll(/(\/shellmate(?:-[a-z]+)?)(?: ([a-z]+))?/g)) {
+    assert.ok(commands.includes(command), command);
+    assert.ok(!word || COMMAND_WORDS.includes(word) || /^(?:brings|makes|and|turn|turns|to)$/.test(word), command + " " + word);
+  }
 });
