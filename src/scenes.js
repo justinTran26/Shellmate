@@ -208,6 +208,23 @@ export function helper(p, guy, x, hop, a, b) {
   p.box(x - 1, y - 1, 1, 2, eyes); p.box(x + 1, y - 1, 1, 2, eyes);
 }
 
+/* ---- his turn is over, and his helpers are still at it ---- */
+
+/** They hop one after the other: a wave that goes round every SWARM_S seconds. */
+const SWARM_S = 1.2;
+const hop = (t, i, n) => { const u = (((t - i * SWARM_S / n) % SWARM_S) + SWARM_S) % SWARM_S; return u < 0.5 ? -round(sin(u / 0.5 * PI) * 3) : 0; };
+/** `spots`: where each one stands, as [x, how far up]. Those at the back are named first, so that the front ones are drawn over them. */
+const swarm = spots => (t, { guy }) => ({
+  pose: { look: [1, 0], mouth: "smile" },
+  prop(p, { a, b }) { spots.forEach(([x, up], i) => helper(p, guy, x, hop(t, i, spots.length) - up, a, b)); },
+});
+const swarming = {
+  // One or two of them. (How many there are is not drawn beyond that: the words say it.)
+  buzz: (t, info) => swarm(info.babies === 1 ? [[52, 0]] : [[48, 0], [58, 0]])(t, info),
+  // A huddle of three, one behind the other two: side by side they would not fit beside him.
+  hive: swarm([[52, 7], [47, 0], [57, 0]]),
+};
+
 /* ---- waiting for you ---- */
 
 const waiting = {
@@ -267,7 +284,7 @@ const asleep = {
 };
 
 /** Every scene there is. Names match VARIANTS and TOOL_VARIANTS in direct.js. */
-export const SCENES = Object.freeze({ idle, talking, working, waiting, sad, dizzy, sick, party, asleep });
+export const SCENES = Object.freeze({ idle, talking, working, swarming, waiting, sad, dizzy, sick, party, asleep });
 
 /** The scene for a state, a tool family and a version of it; the first version when there is no such one. */
 export function sceneFor(state, family, variant) {

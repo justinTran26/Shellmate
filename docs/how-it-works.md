@@ -20,6 +20,7 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 | Egg | Before the session starts |
 | Thinking | A turn is in progress and nothing else is happening |
 | Talking | The agent said something to you |
+| Swarming | Live only: the turn ended, and helper agents it sent into the background are still at work. He is not done until they are. |
 | Working | A tool is running, with a pose per tool: reading, editing, writing, running a command, searching, looking something up on the web, calling a helper agent, updating its to-do list, using a connector (an MCP tool) |
 | Waiting for you | A permission request, a question put to you, or a plan waiting for approval. Saying no is not counted as a failure. |
 | Oops | A tool call failed |
@@ -37,7 +38,7 @@ failed call and recovers with each success, faster when tests pass (`MOOD_DROP`,
 `MOOD_LIFT`, `MOOD_CHEER` in `src/pet.js`); when it is low the pet stops smiling. **Energy** drains as
 the session spends tokens (new input and output, not re-read cache), and the
 pet breathes more slowly as it runs out.
-Counters show tokens used, test runs passed, failures and how often it got
+Counters show tokens used, test runs passed, failures and how often he got
 dizzy.
 
 ### Versions of each state
@@ -49,12 +50,13 @@ below are there).
 | State | Versions | Chosen by |
 |---|---|---|
 | Thinking | pondering, calm, restless | Nothing done yet this turn; in the middle of one; a pause that really was long (`LONG_THINK_MS`) |
+| Swarming | buzz, hive | One or two helpers still at work; three or more (`SWARM_HIVE`) |
 | Talking | aside, explain, report | A short remark mid-turn; a long one (`LONG_REPLY_TOKENS`); the last word of a turn, reporting back to you |
 | Reading | code, docs, data | The file's extension |
 | Running a command | run, test, git, install | The command |
 | Searching | magnifier, folders | Looking inside files (Grep); looking for files (Glob) |
 | Web | globe, download | A search; fetching a page |
-| Waiting for you | notice, wave, impatient | How long you have kept it waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`) |
+| Waiting for you | notice, wave, impatient | How long you have kept him waiting (`WAVE_AFTER_MS`, `IMPATIENT_AFTER_MS`) |
 | Oops | wince, crushed, raincloud | One failure; failing tests; several failures in a row (`RAINCLOUD_STREAK`) |
 | Dizzy | woozy, spinning | The first loop; a repeat loop, or one that goes on (`SPINNING_AFTER_MS`) |
 | Feeling sick | thermometer, fever | The first API error; any after that |

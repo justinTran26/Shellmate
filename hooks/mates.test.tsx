@@ -1,7 +1,8 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
-import { OTHERS_MAX, REST_MS } from '../src/mates.js'
+import { DETAIL_MAX } from '../src/labels.js'
+import { OTHERS_MAX, REST_MS, ROOM } from '../src/mates.js'
 import { BAND, BO, HERE, START, THERE, WELCOME, card, engine } from './testkit'
 
 describe('the mates', () => {
@@ -34,6 +35,45 @@ describe('the mates', () => {
     await ui.unmount()
   })
 
+  test('of your other chats are there by name, and three of them fit beside yours', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { link: THERE, title: 'Fix the till' }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 75 }, surface: 'desktop' })
+    for (const text of [/^In other chats$/, /^Zed ·$/]) expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    expect((await ui.find({ key: 'go:a' }))?.props).toMatchObject({ label: 'Fix the till. Zed: Running the tests. Go to this chat' })
+    expect((await ui.find({ key: 'menu' }))?.children).toMatchObject([{ type: 'Box' }])   // without one the app draws it over the line below
+    for (const id of ['b', 'c']) kept['out:' + id] = card('Fig ' + id, { at: clock.now() })
+    await clock.advance(1000)
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(4)
+    expect(await ui.find({ type: 'Text', text: /more$/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('stay in sight while you choose who to swap yours for, and those you can choose are pictures too', async ($, on) => {
+    const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, FIG = { ...BO, id: 'fig', look: { ...BO.look, name: 'Fig' } }
+    const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO], 'out:a': card('Zed', { title: 'Fix the till' }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await ui.findAll({ type: 'Svg' })).length
+    expect(await count()).toBe(2)
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'swap' })
+    expect(await count()).toBe(4)   // yours, the other chat's, and the two you can choose
+    expect(await ui.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()
+    expect(await ui.find({ key: 'bring:bo' })).toBeUndefined()   // he is here already
+    await ui.press({ key: 'menu' })   // his name closes the list, as it does his menu
+    expect(await count()).toBe(2)
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'swap' })
+    await ui.press({ key: 'bring:zed' })
+    expect(await count()).toBe(2)
+    expect(await ui.find({ type: 'Text', text: /^Zed$/ })).toBeDefined()
+    await clock.advance(1000)   // the other chats are told at most once a second
+    expect(kept['out:me']).toMatchObject({ mate: 'zed' })
+    await ui.unmount()
+  })
+
   test('of a thousand chats only those that matter are shown, and nobody has to tidy them', async ($, on) => {
     const lots = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ['out:' + i, card('Zed' + i, { since: i, quiet: 1 + i, project: 'chat ' + i }, { state: 'asleep', label: 'Done' })]))
     lots['out:500'] = card('Fig', { project: 'the urgent one' }, { needsYou: true, label: 'Needs you' })
@@ -42,9 +82,55 @@ describe('the mates', () => {
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'desktop' })
     expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1 + OTHERS_MAX)
-    for (const text of [/the urgent one/, /chat 999/]) expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    for (const text of [/the urgent one/, /chat 999/, /^\+996 more$/]) expect(await ui.find({ type: 'Text', text })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /chat 7$/ })).toBeUndefined()
     await ui.unmount()
+  })
+
+  test('those there is no room for are counted, and it says when one of them needs you', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('A'), 'out:b': card('B'), 'out:c': card('C') } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 70 }, surface: 'desktop' })
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(2)
+    expect((await ui.find({ type: 'Text', text: /^\+2 more$/ }))?.props).toMatchObject({ dimColor: true })
+    expect(await ui.find({ type: 'Text', text: /need/ })).toBeUndefined()
+    for (const id of ['a', 'b']) kept['out:' + id] = card(id, { at: clock.now() }, { needsYou: true })
+    await clock.advance(1000)
+    expect((await ui.find({ type: 'Text', text: /^1 needs you$/ }))?.props).toMatchObject({ color: 'warning' })
+    await ui.unmount()
+  })
+
+  test('yours has the room for his words that nobody else needs', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const width = async () => Math.max(...(await ui.findAll({ type: 'Box' })).map(box => Number(box.props.width) || 0))
+    expect(await width()).toBe(DETAIL_MAX)
+    kept['out:a'] = card('Zed', { at: clock.now() })
+    await clock.advance(1000)
+    expect(await width()).toBe(ROOM.words + BAND.props.bodyColumns - ROOM.mine - ROOM.roomy)
+    for (const id of ['b', 'c', 'd']) kept['out:' + id] = card('Zed ' + id, { at: clock.now() })
+    await clock.advance(1000)
+    expect(await width()).toBe(ROOM.words + BAND.props.bodyColumns - ROOM.mine - 4 * ROOM.compactMost)   // the others have theirs first
+    await ui.unmount()
+  })
+
+  test('yours says that he needs you, also in a terminal and to a screen reader', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    on('classic.PermissionRequest', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect((await terminal.find({ type: 'Text', text: /^Bo: / }))?.props).toMatchObject({ dimColor: true })
+    expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ alt: 'Bo' })
+    await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'npm test' } })
+    await clock.advance(1000)
+    expect((await terminal.find({ type: 'Text', text: /^Bo: Needs you$/ }))?.props).toMatchObject({ color: 'warning' })
+    expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ alt: 'Bo needs you' })
+    await ui.unmount()
+    await terminal.unmount()
   })
 
   test('yours goes when the chat has been quiet for long, here and in the others, and comes back when you use it', { timeoutMs: 30000 }, async ($, on) => {   // it lives through every tick of that time
@@ -67,6 +153,117 @@ describe('the mates', () => {
     await clock.advance(300)
     expect(await ui.find({ key: 'menu' })).toBeDefined()
     expect(kept['out:me']).toMatchObject({ quiet: 0 })
+    await ui.unmount()
+  })
+
+  test('yours leaves when you use him in another chat, in the middle of his work too, and is back when you use this one again', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } }), isHere = async () => Boolean(await ui.find({ key: 'menu' }))
+    on('classic.UserPromptSubmit', () => ({}))
+    await clock.advance(5000)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await clock.advance(5000)
+    expect(await isHere()).toBe(true)
+    const there = (more = {}) => { kept['out:a'] = card('Bo', { mate: 'bo', used: 10000, at: clock.now(), title: 'Fix the till', ...more }) }
+    there()
+    await clock.advance(1500)
+    expect(await isHere()).toBe(false)
+    expect(kept['out:me']).toBeUndefined()   // so he is gone from here in the other chats too
+    expect(await ui.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()   // and here you see where he is
+
+    there()
+    await $.classic.UserPromptSubmit({ prompt: 'back to this one' })
+    await clock.advance(1500)
+    expect(await isHere()).toBe(true)
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)   // now it is the other one that he has left
+
+    there({ used: clock.now() })
+    await clock.advance(1500)
+    expect(await isHere()).toBe(false)
+    delete kept['out:a']   // he is free again, and there is still work here
+    await clock.advance(1500)
+    expect(await isHere()).toBe(true)
+    await ui.unmount()
+  })
+
+  test('somebody who is free takes over when yours leaves in the middle of the work, and stays', async ($, on) => {
+    const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, FIG = { ...BO, id: 'fig', look: { ...BO.look, name: 'Fig' } }
+    const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO] } }), who = async () => (await ui.find({ key: 'menu' }))?.text ?? ''
+    const there = (id: string, more = {}) => { kept['out:' + id] = card(id, { mate: id, at: clock.now(), used: clock.now(), ...more }) }
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.Stop', () => ({}))
+    await clock.advance(5000)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await clock.advance(5000)
+    expect(await who()).toMatch(/Bo/)
+    const before = kept['mates']
+    there('fig', { quiet: 1 })   // he is done, but that is where you see that he is
+    there('bo')
+    await clock.advance(1500)
+    expect(await who()).toMatch(/Zed/)
+    expect(kept['out:me']).toMatchObject({ mate: 'zed' })
+    expect(kept['mates']).toEqual(before)   // nobody was asked, so whose project this is has not changed
+
+    delete kept['out:bo']
+    await $.classic.UserPromptSubmit({ prompt: 'go on' })
+    await clock.advance(1500)
+    expect(await who()).toMatch(/Zed/)
+
+    await $.classic.Stop({ stop_hook_active: false } as never)
+    delete kept['out:fig']
+    there('zed')
+    await clock.advance(1500)
+    expect(await who()).toBe('')   // the work is done: there is nothing to take over
+    await ui.unmount()
+  })
+
+  test('whoever comes to a chat that needs you says so too, whether he takes over or you chose him', async ($, on) => {
+    const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, BO] } })
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.PermissionRequest', () => ({}))
+    await clock.advance(5000)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await $.tool.call({ tool: 'Bash', command: 'npm run build', tool_use_id: 'build' } as const)
+    await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'npm run build' } })
+    await clock.advance(5000)
+    expect(kept['out:me']).toMatchObject({ mate: 'bo', scene: { needsYou: true } })
+    const { since } = kept['out:me'] as { since: number }
+    kept['out:a'] = card('Bo', { mate: 'bo', at: clock.now(), used: clock.now() })
+    await clock.advance(5000)
+    expect(kept['out:me']).toMatchObject({ mate: 'zed', since, scene: { needsYou: true } })   // in the same place in the row
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'swap' })
+    await ui.press({ key: 'bring:bo' })
+    await clock.advance(5000)
+    expect(kept['out:me']).toMatchObject({ mate: 'bo', scene: { needsYou: true } })
+    await ui.unmount()
+  })
+
+  test('nobody takes over while you are choosing', async ($, on) => {
+    const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, BO] } })
+    on('classic.UserPromptSubmit', () => ({}))
+    await clock.advance(5000)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'swap' })
+    await clock.advance(1000)
+    kept['out:a'] = card('Bo', { mate: 'bo', at: clock.now(), used: clock.now() })
+    await clock.advance(1500)
+    expect(await ui.find({ key: 'bring:zed' })).toBeDefined()
+    await ui.press({ key: 'keep' })
+    await clock.advance(1500)
+    expect((await ui.find({ key: 'menu' }))?.text).toMatch(/Zed/)
     await ui.unmount()
   })
 
@@ -98,6 +295,40 @@ describe('the mates', () => {
     await ui.unmount()
   })
 
+  test('yours needs you only until you have said yes, not until the command is done', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } }), call = { tool: 'Bash', command: 'npm run build', tool_use_id: 'build' } as const
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.PermissionRequest', () => ({}))
+    on('tool.run', () => ({ result: { stdout: 'fine', stderr: '' } }) as never)
+    await $.session.start(START)
+    await clock.settle()
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await $.tool.call(call)   // nothing says it has ended: as far as he knows it is still going
+    await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: call.command } })
+    await clock.advance(5000)
+    expect(kept['out:me']).toMatchObject({ scene: { needsYou: true } })
+    await $.tool.run(call as never)
+    await clock.advance(5000)
+    expect(kept['out:me']).toMatchObject({ scene: { needsYou: false } })   // his pose follows in real time, which stands still here: see test/panel.test.js
+  })
+
+  test('yours swarms while the helpers he sent out are still at work, and is done when they are', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.Stop', () => ({}))
+    on('classic.SubagentStop', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const quiet = () => (kept['out:me'] as { quiet: number }).quiet
+    await $.classic.UserPromptSubmit({ prompt: 'review it, all of you' })
+    await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'a', type: 'subagent', status: 'running', description: '' }] } as never)
+    await clock.advance(5000)
+    expect(quiet()).toBe(0)   // at work, as the other chats see it. (How he looks meanwhile: test/panel.test.js, which can wind his own clock on.)
+    await $.classic.SubagentStop({ stop_hook_active: false, agent_id: 'a', agent_type: 'general-purpose', agent_transcript_path: '' } as never)
+    await clock.advance(5000)
+    expect(quiet()).toBeGreaterThan(0)
+  })
+
   test('yours can be changed, swapped or sent home', async ($, on) => {
     const { clock, kept } = engine(on, { store: { ...WELCOME } })
     await $.session.start(START)
@@ -121,11 +352,12 @@ describe('the mates', () => {
   })
 
   test('every screen can be drawn on every surface', async ($, on) => {
-    const { clock } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed') } })
+    const { clock } = engine(on, { store: { ...WELCOME, ...Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map(id => ['out:' + id, card(id)])) } })
     await $.session.start(START)
     await clock.settle()
     const all = await Promise.all((['desktop', 'vscode', 'mobile', 'terminal'] as const).map(surface => $.ui.mount({ ...BAND, surface })))
     const [ui] = all
+    for (const one of all.slice(0, 3)) expect(await one.find({ type: 'Text', text: /^\+1 more$/ })).toBeDefined()
     await ui!.press({ key: 'menu' })
     for (const part of [null, 'guy', 'color', 'eyes', 'hat']) {
       await ui!.press({ key: part ? `part:${part}` : 'edit' })

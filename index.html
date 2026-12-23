@@ -17,23 +17,23 @@
     <h1>Shellmate</h1>
     <div class="row session">
       <button class="quiet" id="back" type="button" hidden>Dashboard</button>
-      <button class="quiet liveonly" id="popOut" type="button" title="Keep the pets in a small window on top of your other apps">Pop out</button>
+      <button class="quiet liveonly" id="popOut" type="button" title="Show the pets in a small window of their own">Pop out</button>
       <button class="quiet" id="sessionButton" type="button" popovertarget="sessionMenu">Change session</button>
     </div>
   </header>
   <noscript><p class="notice">Shellmate needs JavaScript to draw the pet and read your transcript.</p></noscript>
-  <p class="notice" id="boot">Starting… If this message stays, the page was opened straight from disk. Run <code>npm start</code> in the project folder and open the address it prints.</p>
+  <p class="notice" id="boot">Starting… If this message stays, the page was opened straight from disk. Run <code>npm start</code> in the project folder and open the link it prints.</p>
 
   <div class="stage">
     <!-- One card: the pet, what he is doing, and the controls for the session he is acting out. -->
-    <section class="habitat" aria-label="Your pet">
+    <section class="habitat" id="habitat" aria-label="Your pet">
       <header class="habitat-head">
         <span class="nameplate" id="petName"></span>
         <span class="project session" id="project"></span>
         <button class="quiet session" id="edit" type="button">Edit pet</button>
       </header>
       <div class="screen">
-        <canvas id="screen" width="78" height="52" role="img" aria-label="Pixel pet" aria-describedby="caption"></canvas>
+        <canvas id="screen" width="78" height="52" role="img" aria-label="Pixel pet"></canvas>
         <span class="tag" id="poseTag" hidden></span>
       </div>
       <!-- Not a live region: it changes several times a second at speed. #live carries a slowed-down copy. -->
@@ -83,7 +83,7 @@
       <section aria-label="Stats">
         <div class="meter"><span>Fullness <small>context window used</small></span><b id="vFull"></b><div class="bar" aria-hidden="true"><i id="mFull"></i></div></div>
         <div class="meter"><span>Mood <small>recent tool success</small></span><b id="vMood"></b><div class="bar" aria-hidden="true"><i id="mMood"></i></div></div>
-        <div class="meter"><span>Energy <small>session tokens left</small></span><b id="vEnergy"></b><div class="bar" aria-hidden="true"><i id="mEnergy"></i></div></div>
+        <div class="meter"><span>Energy <small>drops as tokens are spent</small></span><b id="vEnergy"></b><div class="bar" aria-hidden="true"><i id="mEnergy"></i></div></div>
         <dl class="counters">
           <div><dt>Tokens used</dt><dd id="cTokens">0</dd></div>
           <div><dt>Tests passed</dt><dd id="cPass">0</dd></div>

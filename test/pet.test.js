@@ -147,20 +147,40 @@ test("a clean session end is a party, then sleep; an errored one is not", () => 
   assert.equal(errored.stateAt(101), "sick");
 });
 
-test("priority: party beats sick beats dizzy beats sad beats waiting beats working beats talking", () => {
+test("with helpers still out when the turn ends it swarms, and is done when the last one is", () => {
+  const pet = petAfter(start, { t: 10, type: "prompt" }, { t: 100, type: "turn_end", helpers: 2 });
+  assert.deepEqual([pet.stateAt(101), pet.sinceAt(600)], ["swarming", 500]);
+  pet.feed({ t: 2000, type: "helpers", count: 1 });
+  assert.deepEqual([pet.stateAt(2001), pet.swarm], ["swarming", 1]);
+  // Your next prompt is his turn again; the helpers are still counted, and he swarms again after it.
+  pet.feed({ t: 3000, type: "prompt" });
+  assert.equal(pet.stateAt(3001), "idle");
+  pet.feed({ t: 4000, type: "turn_end" });   // a turn end that does not say leaves the count as it was
+  assert.equal(pet.stateAt(4001), "swarming");
+  pet.feed({ t: 5000, type: "helpers", count: 0 });
+  assert.deepEqual([pet.stateAt(5001), pet.sinceAt(5400)], ["asleep", 400], "asleep since the last helper came back");
+  // Something to say, a party or a question comes first.
+  const busy = petAfter(start, { t: 10, type: "prompt" }, { t: 100, type: "turn_end", helpers: 1 });
+  busy.talkUntil = 500;
+  assert.deepEqual([busy.stateAt(200), busy.stateAt(600)], ["talking", "swarming"]);
+  assert.equal(petAfter(start, { t: 100, type: "turn_end", helpers: 0 }).stateAt(101), "asleep");
+  assert.equal(petAfter(start, { t: 100, type: "turn_end", helpers: 3 }, { t: 200, type: "session_end" }).swarm, 0);
+});
+
+test("priority: party beats waiting beats sick beats dizzy beats sad beats working beats talking", () => {
   const pet = petAfter(start);
   pet.talkUntil = 1000;
   assert.equal(pet.stateAt(1), "talking");
   pet.stack.push({ tool: "Bash", target: "x" });
   assert.equal(pet.stateAt(1), "working");
-  pet.asks.push({ tool: "", target: "" });
-  assert.equal(pet.stateAt(1), "waiting");
   pet.sadUntil = 1000;
   assert.equal(pet.stateAt(1), "sad");
   pet.dizzy = true;
   assert.equal(pet.stateAt(1), "dizzy");
   pet.sick = true;
   assert.equal(pet.stateAt(1), "sick");
+  pet.asks.push({ tool: "", target: "" });
+  assert.equal(pet.stateAt(1), "waiting", "it is stuck until you answer, however it feels");
   pet.partyUntil = 1000;
   assert.equal(pet.stateAt(1), "party");
 });

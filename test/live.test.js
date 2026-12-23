@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { ASK_DETAIL_MAX, HOOK_EVENTS, HookMapper, describeAsk, permissionResponse, questionResponse, projectName } from "../src/live.js";
+import { ASK_DETAIL_MAX, HELPERS_QUIET_MS, HOOK_EVENTS, HookMapper, describeAsk, permissionResponse, questionResponse, projectName } from "../src/live.js";
 import { Pet } from "../src/pet.js";
 
 /** A hook post as Claude Code sends it: the common fields, plus whatever the event adds. All content is made up. */
@@ -176,6 +176,57 @@ test("a helper's own calls are marked as its own, and its permission request sti
   again.map(pre("h2", "Bash", input, { agent_id: "agent-7" }));
   const second = again.map(post("PermissionRequest", { tool_name: "Bash", tool_input: input, agent_id: "agent-7" }));
   assert.deepEqual(again.settle(second.waitId, "allow"), [{ type: "waiting", id: second.waitId, done: true }]);
+});
+
+test("a turn that ends with helpers in the background says how many, and each one that stops is one fewer", () => {
+  const mapper = new HookMapper();
+  const tasks = [{ id: "a1", type: "subagent", status: "running" }, { id: "a2", type: "subagent", status: "running" }, { id: "w1", type: "workflow", status: "running" },
+    { id: "s1", type: "shell", status: "running" }, null];
+  mapper.map(post("UserPromptSubmit"));
+  assert.deepEqual(mapper.map(post("Stop", { background_tasks: tasks })).events, [{ type: "turn_end", helpers: 3 }]);
+  assert.deepEqual([mapper.busy, mapper.helpers], [false, 3]);
+  // A helper's own steps do not make it this session's turn again.
+  mapper.map(pre("h1", "Bash", { command: "ls" }, { agent_id: "a1" }));
+  assert.equal(mapper.busy, false);
+  // The list may still name the one that is stopping.
+  assert.deepEqual(mapper.map(post("SubagentStop", { agent_id: "a1", background_tasks: tasks })).events, [{ type: "helpers", count: 2 }]);
+  assert.deepEqual(mapper.map(post("SubagentStop", { agent_id: "a2" })).events, [{ type: "helpers", count: 1 }], "with no list, one fewer");
+  assert.deepEqual(mapper.map(post("SubagentStop", { agent_id: "x", background_tasks: tasks })).events, [], "it never goes up here");
+  assert.deepEqual(mapper.map(post("SubagentStop", { agent_id: "w1", background_tasks: [] })).events, [{ type: "helpers", count: 0 }]);
+  assert.deepEqual(mapper.map(post("SubagentStop", { agent_id: "late" })).events, []);
+  assert.deepEqual(mapper.map(post("SubagentStop")).events, []);
+
+  // An older Claude Code does not say: then nothing is claimed.
+  assert.deepEqual(new HookMapper().map(post("Stop")).events, [{ type: "turn_end" }]);
+  assert.deepEqual(new HookMapper().map(post("Stop", { background_tasks: [{ id: "s", type: "shell" }] })).events, [{ type: "turn_end", helpers: 0 }]);
+  assert.deepEqual(new HookMapper().map(post("Stop", { background_tasks: [{ id: "a", type: "subagent", status: "completed" }] })).events, [{ type: "turn_end", helpers: 0 }]);
+
+  // A stop that was never heard: helpers that have been silent for long are taken to have finished. One that is at work is heard at every step.
+  const silent = new HookMapper();
+  silent.map(post("Stop", { background_tasks: tasks }), 1000);
+  assert.deepEqual(silent.tidy(1000 + HELPERS_QUIET_MS - 1), []);
+  silent.map(pre("h2", "Read", { file_path: "a.js" }, { agent_id: "a1" }), 500000);
+  assert.deepEqual(silent.tidy(1000 + HELPERS_QUIET_MS), []);
+  assert.deepEqual(silent.tidy(500000 + HELPERS_QUIET_MS), [{ type: "helpers", count: 0 }]);
+  assert.deepEqual([silent.helpers, silent.tidy(9e9)], [0, []]);
+
+  const over = new HookMapper();
+  over.map(post("Stop", { background_tasks: tasks }));
+  over.map(post("SessionEnd"));
+  assert.equal(over.helpers, 0);
+});
+
+test("a call that has been allowed ends its own wait, a helper's too, and no other", () => {
+  for (const more of [{}, { agent_id: "agent-7" }]) {
+    const mapper = new HookMapper(), input = { command: "npm publish" };
+    mapper.map(pre("a", "Bash", input, more));
+    mapper.map(pre("b", "Bash", { command: "ls" }, more));
+    const { waitId } = mapper.map(post("PermissionRequest", { tool_name: "Bash", tool_input: input, ...more }));
+    assert.deepEqual(mapper.allowed("b"), [], "it never had to ask");
+    assert.deepEqual(mapper.allowed("a"), [{ type: "waiting", id: waitId, done: true }]);
+    assert.deepEqual(mapper.allowed("a"), [], "once");
+    assert.deepEqual(mapper.allowed("unknown"), []);
+  }
 });
 
 test("a question put to the user waits from the call's start to its end, and names its wait", () => {

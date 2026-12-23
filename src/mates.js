@@ -6,6 +6,7 @@
  */
 import { DEFAULT_APPEARANCE, normalizeAppearance } from "./appearance.js";
 import { hash, recruit } from "./crew.js";
+import { DETAIL_MAX } from "./labels.js";
 import { STATES } from "./pet.js";
 
 /** Mates remembered. The one not brought out for longest is forgotten first. */
@@ -26,10 +27,13 @@ export const OTHERS_MAX = 4;
 
 /**
  * How much room things take in the row above the message box, in character
- * cells: this session's mate, and another one with his words beside him or,
- * when it gets tight, under him.
+ * cells: this session's mate, his words alone, another one with his words
+ * beside him or, when it gets tight, under him (at least, and with room to
+ * spare), and how many more there are.
  */
-export const ROOM = Object.freeze({ mine: 38, roomy: 31, compact: 17 });
+export const ROOM = Object.freeze({ mine: 36, words: 18, roomy: 31, compact: 13, compactMost: 15, more: 11 });
+/** The width of a row whose width the app does not say. */
+const USUAL = 100;
 
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -57,10 +61,21 @@ export function moveIn(mates, { id, look }, home, leaving = "") {
   return [...others, { id, look, homes: [...homes.filter(h => h !== home), home].slice(-HOMES_MAX) }].slice(-MATES_MAX);
 }
 
-/** The mates for a session, the one it should have first: this project's own, then the latest seen. */
-export function offers(mates, home) {
-  const all = [...mates].reverse();
-  return [...all.filter(mate => mate.homes.includes(home)), ...all.filter(mate => !mate.homes.includes(home))];
+/** The mates for a session, the one it should have first: this project's own, then the latest seen. Those at work in another chat (`busy`) come last, since they would have to leave it. */
+export function offers(mates, home, busy = []) {
+  const rank = mate => (busy.includes(mate.id) ? 2 : 0) + (mate.homes.includes(home) ? 0 : 1);
+  return [...mates].reverse().sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * Mates that have been on screen for a while -> the same ones as they look
+ * now. The very same list if none of them has changed, so that nothing is
+ * drawn again for it. One who is not there any more stays as he was.
+ */
+export function asTheyAre(mates, saved) {
+  const isSame = (a, b) => Object.keys(b).every(key => a[key] === b[key]);
+  const now = mates.map(mate => { const found = saved.find(one => one.id === mate.id); return found && !isSame(mate.look, found.look) ? found : mate; });
+  return now.some((mate, i) => mate !== mates[i]) ? now : mates;
 }
 
 /** Where designing starts: the plain robot for your first, and after that somebody unlike the ones you have. */
@@ -71,11 +86,12 @@ export function draftFor(mates) {
 /**
  * What the other sessions are told about this one. What he is doing goes in as
  * a pose and two words ("Running the tests"), never which file or command.
- * `quiet` is when it was last busy, or 0 while it is or while it needs you.
+ * `used` is when you last wrote there or brought him in, and `quiet` when it
+ * was last busy, or 0 while it is or while it needs you.
  */
-export function cardOf({ mate, look, project, title = "", link = "", since, quiet = 0, scene }, now) {
+export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, scene }, now) {
   const { state, tool, variant, settled, hatching, babies, mood, energy, label, needsYou } = scene;
-  return { mate, look, project, title, link, since, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, label, needsYou } };
+  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, label, needsYou } };
 }
 
 /** The app's own id for a session, which is all it takes to open it there. Nothing else is ever opened. */
@@ -85,10 +101,10 @@ export const linkTo = id => (isLink(id) ? "claude://code/continue?session=" + id
 /** A card as it was stored -> one that is safe to draw, or null. Another version of the plugin may have written it. */
 export function readCard(id, card) {
   if (!isObject(card) || !isObject(card.scene) || !STATES.includes(card.scene.state) || !Number.isFinite(card.at)) return null;
-  const { scene } = card, share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1);
+  const { scene } = card, share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1), since = Number.isFinite(card.since) ? card.since : 0;
   return {
     id, mate: text(card.mate, 40), look: normalizeAppearance(card.look), project: text(card.project, 60), title: text(card.title, 80), link: isLink(card.link) ? card.link : "",
-    since: Number.isFinite(card.since) ? card.since : 0, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, at: card.at,
+    since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, at: card.at,
     scene: {
       state: scene.state, tool: text(scene.tool, 80), variant: text(scene.variant, 40), settled: scene.settled === true, hatching: scene.hatching === true,
       babies: Number.isInteger(scene.babies) ? Math.max(0, Math.min(9, scene.babies)) : 0, mood: share(scene.mood), energy: share(scene.energy),
@@ -99,29 +115,71 @@ export function readCard(id, card) {
 
 export const isFresh = (card, now) => now - card.at < FRESH_MS;
 
+const isLater = (a, b) => a.used > b.used || (a.used === b.used && a.id > b.id);
+
+/** The chat each mate was last used in. */
+export function lastUses(cards, now) {
+  const uses = new Map();
+  for (const card of cards) if (isFresh(card, now) && (!uses.has(card.mate) || isLater(card, uses.get(card.mate)))) uses.set(card.mate, card);
+  return uses;
+}
+
+/** One mate, one chat: whether he has left this one because you used him in another since, at work here or not. He is back when you use this one again. */
+export function hasLeft(card, uses) {
+  const last = uses.get(card.mate);
+  return Boolean(last) && last.id !== card.id && isLater(last, card);
+}
+
+/** Who takes over in a chat that is still at work when its mate has left it: the first one who is in no chat at all, if there is one. */
+export const standIn = (mates, home, uses) => offers(mates, home).find(mate => !uses.has(mate.id));
+
 /**
  * The other chats that matter now, most of all first: those that need you,
- * then those at work, then those that finished last. The rest are left out,
- * so that this stays short with a thousand chats. Nobody has to tidy it.
+ * then those at work, then those that finished last. The rest are only
+ * counted, so that this stays short with a thousand chats. Nobody has to tidy it.
+ * @returns {{ cards: object[], more: number, needing: number, busy: string[] }}
+ *   `needing`: how many of the `more` need you; `busy`: the mates at work in any of them
  */
 export function crowd(cards, me, now) {
   const rank = card => (card.scene.needsYou ? 0 : card.quiet ? 2 : 1);
-  return cards.filter(card => card.id !== me && isFresh(card, now))
-    .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1))
-    .slice(0, OTHERS_MAX);
+  const uses = lastUses(cards, now), all = cards.filter(card => card.id !== me && isFresh(card, now) && !hasLeft(card, uses))
+    .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1));
+  const rest = all.slice(OTHERS_MAX);
+  return { cards: all.slice(0, OTHERS_MAX), more: rest.length, needing: needy(rest), busy: [...new Set(all.filter(card => !card.quiet).map(card => card.mate))].sort() };
 }
+
+const needy = cards => cards.filter(card => card.scene.needsYou).length;
 
 /**
  * How to fit them in one row: with their words beside them if there is room
  * for all, else under them, and if that is still too many, those who matter
- * most. They stand in the order they came, so that they keep their places.
- * @param {object[]} others from crowd()
+ * most and a count of the rest. They stand in the order they came, so that
+ * they keep their places. Whoever is left out is counted, and the last of
+ * them makes way for the count: a row that hides somebody always says so,
+ * however wide it is, unless that would leave nobody on it. The count never
+ * pushes the row onto a second line.
+ * @param {{ cards: object[], more: number, needing: number }} others from crowd()
  * @param {number} columns the width of the row, in cells; a usual one if the app does not say
  * @param {boolean} isAlone this session's own mate is not there: the row is all theirs
- * @returns {{ isCompact: boolean, shown: object[] }}
+ * @returns {{ isCompact: boolean, each: number, shown: object[], more: number, needing: number, words: number }}
+ *   `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
+ *   `words`: how wide the words of this session's own mate may be
  */
-export function lineUp(others, columns, isAlone = false) {
-  const room = (columns > 0 ? columns : 100) - (isAlone ? 0 : ROOM.mine), isCompact = others.length * ROOM.roomy > room;
-  const shown = isCompact ? others.slice(0, Math.max(1, Math.floor(room / ROOM.compact))) : [...others];
-  return { isCompact, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)) };
+export function lineUp({ cards, more, needing }, columns, isAlone = false) {
+  const width = columns > 0 ? columns : USUAL, room = width - (isAlone ? 0 : ROOM.mine), counted = more ? ROOM.more : 0;
+  const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length * ROOM.compact + counted <= room;
+  const shown = !isCompact || isAll ? [...cards] : cards.slice(0, Math.max(1, Math.floor((room - ROOM.more) / ROOM.compact)));
+  const hidden = cards.slice(shown.length), least = shown.length * (isCompact ? ROOM.compact : ROOM.roomy);
+  // Too narrow for even one beside yours: he goes on a line of his own, where the count may fit after him.
+  const isSaid = room - least >= ROOM.more || (room < ROOM.compact && width >= ROOM.compact + ROOM.more);
+  const said = isSaid ? more + hidden.length : 0;
+  // What is left over goes to the others first, until their words fit under them, and then to his, up to the longest thing he says.
+  // That depends on how many stand there and never on what anybody says, so nobody moves when somebody's words change.
+  const free = room - (said ? ROOM.more : 0), fits = Math.floor(free / shown.length);
+  const each = isCompact ? Math.max(ROOM.compact, Math.min(ROOM.compactMost, fits)) : ROOM.roomy;
+  const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + free - shown.length * each));
+  return {
+    isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), words,
+    more: said, needing: isSaid ? needing + needy(hidden) : 0,
+  };
 }

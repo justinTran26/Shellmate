@@ -25,8 +25,11 @@ export type Mate = { id: string; homes: string[]; look: Look }
 /** This session's mate, and what he is doing: nothing until there is one, and while the chat rests. */
 export type Shown = { scene: Scene; look: Look } | null
 
-/** Another session's mate, as that session last described him. `title` is what the chat is called, `link` the app's id for it; either can be "". `quiet` is when it was last busy, 0 while it is. */
-export type Card = { id: string; mate: string; look: Look; project: string; title: string; link: string; since: number; quiet: number; at: number; scene: Pose }
+/** Another session's mate, as that session last described him. `title` is what the chat is called, `link` the app's id for it; either can be "". `used` is when you last wrote there or brought him in, `quiet` when it was last busy, 0 while it is. */
+export type Card = { id: string; mate: string; look: Look; project: string; title: string; link: string; since: number; used: number; quiet: number; at: number; scene: Pose }
+
+/** The other sessions' mates that matter most, and how many more there are, `needing` of whom need you. `busy` are the ids of the mates at work in any of them. */
+export type Crowd = { cards: Card[]; more: number; needing: number; busy: string[] }
 
 /** What is above the message box. */
 export type View =
@@ -47,7 +50,7 @@ declare module 'claude-code' {
   interface PluginState {
     shellmate: {
       shown: Shaped<Shown>
-      others: Shaped<Card[]>
+      others: Shaped<Crowd>
       view: Shaped<View>
       choice: Shaped<Choice>
     }

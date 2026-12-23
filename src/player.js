@@ -13,7 +13,7 @@ export function viewOf(pet, cur) {
     kind: (active && active.kind) || "",                        // what a shell command is for, where the event said (see events.js)
     others: Math.max(0, pet.stack.length - 1),                  // other tool calls running at the same time
     asking: asking ? { tool: asking.tool, target: asking.target } : null,   // what it wants your go-ahead for
-    babies: pet.babies,
+    babies: pet.babies + pet.swarm,                             // helpers at work: called in this turn, or still out from an earlier one
     hatch: pet.hatched ? cur - pet.hatchedAt : Infinity,        // ms since hatching
     stats: pet.stats(),
     counters: { tokens: pet.spent, passed: pet.passed, failed: pet.failed, dizzy: pet.dizzyCount },

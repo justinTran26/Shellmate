@@ -177,6 +177,7 @@ export function createLive({ secret = readSecret, answerSeconds = ANSWER_SECONDS
   /** Let go of the sessions that are over, or have said nothing for hours. */
   function sweep() {
     for (const session of [...sessions.values()]) {
+      emit(session, session.mapper.tidy(now()));   // helpers that were never heard to stop
       const quiet = now() - session.lastSeen;
       if (quiet > QUIET_MS || (session.over && quiet > OVER_MS)) drop(session);
     }
@@ -236,7 +237,7 @@ export function createLive({ secret = readSecret, answerSeconds = ANSWER_SECONDS
     const name = payload && payload.hook_event_name, sessionId = payload && payload.session_id;
     const session = typeof name === "string" && typeof sessionId === "string" && sessionId ? follow(sessionId, name, payload.cwd) : null;
     if (!session) { nothing(res); return; }
-    const { events, waitId } = session.mapper.map(payload);
+    const { events, waitId } = session.mapper.map(payload, now());
     emit(session, events);
     if (name === "SessionEnd") session.over = true;
     if (USAGE_EVENTS.includes(name) && !payload.agent_id) readUsageSoon(session, payload.transcript_path, name === "Stop" ? USAGE_LATE_MS : USAGE_DELAY_MS);

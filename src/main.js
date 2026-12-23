@@ -2,9 +2,10 @@
 import { DEFAULT_APPEARANCE, loadAppearance, saveAppearance } from "./appearance.js";
 import { createBuilder } from "./builder.js";
 import { Crew } from "./crew.js";
-import { createDashboard } from "./dashboard.js";
+import { STILL, createDashboard, still } from "./dashboard.js";
 import { Demo } from "./demo.js";
-import { ASK_BUTTONS, LIVE, PREVIEWS, answerHint, askNote, askTitle, caption, dashboardLabel, describeEvent, formatClock, shortCaption } from "./labels.js";
+import { SWARM_HIVE } from "./direct.js";
+import { ASK_BUTTONS, ASK_FAILED, LIVE, POP_OUT, PREVIEWS, answerHint, askNote, askSpoken, askTitle, caption, dashboardLabel, describeEvent, formatClock, needsYouNote, tileCaption } from "./labels.js";
 import { LivePlayer } from "./liveplayer.js";
 import { parseTranscript } from "./parser.js";
 import { Player, SPEEDS, speedFor } from "./player.js";
@@ -30,8 +31,34 @@ const renderer = createRenderer(canvas.getContext("2d"));
  */
 const replay = { player: new Player(), stage: new Stage() }, nobody = { player: new LivePlayer(), stage: new Stage() };
 let { player, stage } = replay;
-/** People who ask their system for less motion get a still picture until they press Play. */
+/**
+ * People who ask their system for less motion get a still picture until they press Play. A live session has no Play
+ * and no pause, so there the picture stays still, and changes only when what the pet is doing does.
+ */
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const stillLive = () => following && !posing && calm.matches;
+const staged = (on, view) => (stillLive() ? still(view) : on.show(view, clock));
+const drawnAt = () => (stillLive() ? STILL.clock : clock);
+
+/** Put the keyboard on something that is not a control. It is not a stop for Tab, and a stray key press there does nothing. */
+function land(node) {
+  node.tabIndex = -1;
+  // Taken away again once the keyboard has moved on; not when it is the whole window that lost it, which also says "blur".
+  const tidy = () => { if (document.activeElement === node) return; node.removeAttribute("tabindex"); node.removeEventListener("blur", tidy); };
+  node.addEventListener("blur", tidy);
+  node.focus({ preventScroll: true });
+}
+
+/**
+ * Make a change that may take away the control the keyboard is on. If it does, the keyboard moves to what is on
+ * screen now, not back to the top of the page; and not onto a button, which the next key press would set off.
+ */
+function keepFocus(change) {
+  const on = document.activeElement;
+  change();
+  if (!on || on === document.body || (on.isConnected && on.getClientRects().length)) return;
+  land($(asking ? "askTitle" : boardShown ? "mates" : "habitat"));
+}
 
 function say(text, isError = false) {
   setText($("msg"), text);
@@ -126,10 +153,10 @@ function currentView() {
   if (posing) {
     // A previewed pose runs on its own clock, so time-based touches (pages turning, tests ticking) still show.
     const [state, tool, variant] = $("preview").value.split(":");
-    Object.assign(view, { state, tool, target: "", babies: tool === "Agent" ? 1 : 0, hatch: Infinity,
+    Object.assign(view, { state, tool, target: "", babies: state === "swarming" ? (variant === "hive" ? SWARM_HIVE : 1) : tool === "Agent" ? 1 : 0, hatch: Infinity,
       act: { variant, since: 0 } });
     view.act.since = previewTime(view, clock - poseStarted, POSE_LOOP_MS);
-  } else view = stage.show(view, clock);
+  } else view = staged(stage, view);
   const text = caption(view);
   return { ...view, ...text, fullDetail: text.full || "" };   // fullDetail: the caption before it was cut to fit, for a tooltip
 }
@@ -166,14 +193,19 @@ let announced = "", announcedAt = -Infinity;
 function announce(text, now) {
   if (text === announced || now - announcedAt < ANNOUNCE_EVERY_MS) return;
   announced = text;
-  announcedAt = now;
+  tell(text);
+}
+
+/** Say something to screen readers at once. The caption then waits its turn, so that it does not cut this short. */
+function tell(text) {
+  announcedAt = performance.now();
   $("live").textContent = text;
 }
 
 /**
  * `clock` is the time the picture is drawn at. It runs with real time, except that with
  * reduced motion it only runs while something the user started is on screen: a playing
- * session or a previewed pose. Otherwise the picture holds still.
+ * session or a previewed pose. Otherwise the picture holds still. (Live sessions: see `calm`.)
  */
 let scrubbing = false, last = performance.now(), clock = last;
 function frame(now) {
@@ -191,7 +223,7 @@ function tick(now) {
   if (following) drawCrew();
   if (boardShown) return;
   const view = currentView();
-  renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, ...view.stats }, clock, look);
+  renderer.draw(view.state, { tool: view.tool, act: view.act, babies: view.babies, hatch: view.hatch, ...view.stats }, drawnAt(), look);
 
   setText($("stateLabel"), view.label);
   if ($("stateDetail").textContent !== view.detail) { $("stateDetail").textContent = view.detail; $("stateDetail").title = view.fullDetail || view.detail; }
@@ -202,7 +234,7 @@ function tick(now) {
   setText($("cDizzy"), String(view.counters.dizzy));
   if (following) {
     setText($("liveTime"), formatClock(player.cur));
-    if (asking) setText($("askNote"), askNote(asking, Math.ceil((asking.until - Date.now()) / 1000)));
+    if (asking) noteAsk();
   } else {
     setText($("play"), player.playing ? "Pause" : player.ended ? "Replay" : "Play");
     if (!scrubbing) $("timeline").value = String(Math.round(player.progress * 1000));
@@ -213,7 +245,8 @@ function tick(now) {
     }
   }
   renderLog();
-  if (!building && (posing || player.playing || player.ended)) announce(view.detail ? view.label + ": " + view.detail : view.label, now);
+  // A request beside him has been read out in full already: "Waiting for you" would only say it again.
+  if (!building && !(asking && view.state === "waiting") && (posing || player.playing || player.ended)) announce(view.detail ? view.label + ": " + view.detail : view.label, now);
 }
 
 /* ---- sessions ---- */
@@ -247,7 +280,7 @@ let opening = 0;
 async function openFile(file, others = 0) {
   if (!file) return;
   const ticket = ++opening, name = shortName(file.name);
-  const also = others > 0 ? " Only the first of the " + (others + 1) + " files was opened." : "";
+  const also = others > 0 ? " Only the first of the " + (others + 1) + " files was tried." : "";
   if (file.size > MAX_FILE_BYTES) {
     say(name + " is " + Math.round(file.size / 1048576).toLocaleString() + " MB, which is more than this page can load (the limit is 256 MB)." + also, true);
     return;
@@ -296,6 +329,7 @@ function takeKey() {
 const asks = new Map();   // questions Claude Code is holding for an answer from here, oldest first
 let asking = null;        // the one on screen, always one of the session that is open
 let askedAt = 0;          // since when
+let askFailed = false;    // the last click on it did not reach the server
 
 /**
  * The sessions running now, by the name the server gives each, oldest first: { id, project, place, look, player, stage }.
@@ -307,11 +341,27 @@ const ALL = "all";
 let open = null, boardShown = false;
 let picked = "";               // what was chosen by hand: a session, or ALL. Otherwise it is one session if there is only one
 let live = false, crewDrawnAt = -Infinity;
-const openMate = id => { pick(id); $("back").focus({ preventScroll: true }); };
+/** Open one from the dashboard. If he is asking something, the keyboard goes to that. */
+let byHand = false;
+const openMate = id => {
+  byHand = true;
+  pick(id);
+  byHand = false;
+  if (!asking) { $("back").focus({ preventScroll: true }); return; }
+  land($("askTitle"));
+  $("askTitle").scrollIntoView({ block: "nearest" });   // in a low window the request is under the pet, out of sight
+};
 const board = createDashboard($("mates"), openMate);
 let popped = null, popping = false;   // the same pets in a small window of their own, when that is open
 const boards = () => (popped ? [board, popped.board] : [board]);
-const dismiss = () => { for (const one of boards()) one.keep(guys); };   // take away the screens of those who have gone
+const dismiss = () => keepFocus(() => { for (const one of boards()) one.keep(guys); });   // take away the screens of those who have gone
+
+/** The button says what a click on it does now. */
+function labelPopOut(isOut) {
+  const [text, hint] = isOut ? POP_OUT.back : POP_OUT.out;
+  setText($("popOut"), text);
+  $("popOut").title = hint;
+}
 
 async function togglePopOut() {
   if (popping) return;
@@ -321,12 +371,12 @@ async function togglePopOut() {
     onOpen(id) { window.focus(); openMate(id); },
     // A browser stops drawing a page that is out of sight. The small window is not, so it keeps everything going.
     onFrame() { if (document.hidden) tick(performance.now()); },
-    onClose() { popped = null; setText($("popOut"), "Pop out"); },
+    onClose() { popped = null; labelPopOut(false); },
   });
   popping = false;
   if (!opened) { say(LIVE.noWindow, true); return; }
   popped = opened;
-  setText($("popOut"), "Put back");
+  labelPopOut(true);
   if (!following) popped.close();   // live mode was left while the window was opening
 }
 
@@ -350,8 +400,9 @@ function pick(what) {
 }
 
 /** Decide what live mode shows, and show it: one session, the dashboard, or a pet waiting for the first session. */
-function arrange() {
-  if (building) return;
+function arrange() { if (!building) keepFocus(rearrange); }
+
+function rearrange() {
   if (picked !== ALL && !guys.has(picked)) picked = "";
   // Another session starting is no reason to take away a request someone may be about to click on.
   const stay = !picked && asking && guys.get(open.id) === open;
@@ -371,6 +422,7 @@ function arrange() {
   applyLook(open ? open.look : mine);
   if (all) document.title = "Dashboard · Shellmate";
   setText($("project"), open ? open.project : "");
+  $("project").title = open ? open.project : "";   // for when it is cut to fit
   shownLog = null;
   announced = "";
   showAsk();
@@ -383,15 +435,20 @@ const needsYou = (guy, view) => view.state === "waiting" || [...asks.values()].s
 function drawCrew() {
   if (last - crewDrawnAt < BOARD_EVERY_MS) return;
   crewDrawnAt = last;
+  // The small screens are nobody's to pause, so with reduced motion they are still whatever is on the big one.
+  const isStill = following && calm.matches, at = isStill ? STILL.clock : clock, called = [];
   let waiting = 0;
   for (const guy of guys.values()) {
     const now = guy.player.snapshot(), calling = needsYou(guy, now);
     if (calling && guy !== open) waiting++;
+    if (calling && !guy.calling && guy !== open && ![...asks.values()].some(ask => ask.s === guy.id)) called.push(needsYouNote(guy.look.name));   // a request to answer here has said so itself
+    guy.calling = calling;
     if (!boardShown && !popped) continue;
-    const view = guy.stage.show(now, clock), shown = { look: guy.look, project: guy.project, view, text: shortCaption(view), needsYou: calling };
-    if (boardShown) board.draw(guy.id, shown, clock);
-    if (popped) popped.board.draw(guy.id, shown, clock);
+    const view = isStill ? still(now) : guy.stage.show(now, clock), shown = { look: guy.look, project: guy.project, view, text: tileCaption(view), needsYou: calling };
+    if (boardShown) board.draw(guy.id, shown, at);
+    if (popped) popped.board.draw(guy.id, shown, at);
   }
+  if (called.length) tell(called.join(" "));   // all in one: several may start waiting at once, and each would cut the last one short
   if (!boardShown) setText($("back"), dashboardLabel(waiting));
 }
 
@@ -443,7 +500,7 @@ const heard = {
     asks.set(ask.id, ask);
     showAsk();
     const guy = guys.get(ask.s);
-    if (guy && guy !== open) $("live").textContent = guy.look.name + " needs you. " + askTitle(ask, guy.project) + ".";
+    if (guy && guy !== open) tell(needsYouNote(guy.look.name, askTitle(ask, guy.project)));
   },
   ask_done(done) { asks.delete(done.id); showAsk(); if (live) arrange(); },
 };
@@ -501,7 +558,9 @@ async function answer(ask, body) {
   if (performance.now() - askedAt < ASK_SETTLE_MS) return;
   if (demo) { demo.answer(ask.id, body); return; }
   const buttons = Array.from($("askActions").querySelectorAll("button"));
+  if ($("askActions").contains(document.activeElement)) land($("askTitle"));   // a disabled button would drop the keyboard
   for (const b of buttons) b.disabled = true;
+  if (askFailed) { askFailed = false; noteAsk(); }   // trying again: the last try's failure is no longer the news
   let sent = false;
   try {
     const res = await fetch("live/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-Shellmate-Key": pageKey }, body: JSON.stringify({ id: ask.id, ...body }) });
@@ -509,10 +568,14 @@ async function answer(ask, body) {
   } catch { /* said below */ }
   if (sent) { asks.delete(ask.id); showAsk(); return; }
   if (asking === ask) {
-    setText($("askNote"), "That did not get through. Try again, or answer in Claude Code.");
+    askFailed = true;
+    noteAsk();
+    tell(ASK_FAILED);
     for (const b of buttons) b.disabled = false;
   }
 }
+
+const noteAsk = () => setText($("askNote"), askNote(asking, Math.ceil((asking.until - Date.now()) / 1000), askFailed));
 
 function button(label, onClick, primary = false) {
   const b = document.createElement("button");
@@ -526,8 +589,12 @@ function button(label, onClick, primary = false) {
 /** Put the opened session's oldest question beside its pet, or take the panel away. Everything from the session is set as text, never as markup. */
 function showAsk() {
   const next = (open && [...asks.values()].find(ask => ask.s === open.id)) || null;
-  if (next === asking) return;
+  if (next !== asking) keepFocus(() => putAsk(next));
+}
+
+function putAsk(next) {
   asking = next;
+  askFailed = false;
   askedAt = performance.now();
   $("ask").hidden = !asking;
   $("askBody").replaceChildren();
@@ -582,8 +649,8 @@ function showAsk() {
   actions.push(button(ASK_BUTTONS.pass, () => answer(ask, { action: "pass" })));
   $("askBody").replaceChildren(...body);
   $("askActions").replaceChildren(...actions);
-  setText($("askNote"), askNote(ask, Math.ceil((ask.until - Date.now()) / 1000)));
-  $("live").textContent = askTitle(ask, open.project) + ". Answer beside the pet, or in Claude Code.";
+  noteAsk();
+  if (!byHand) tell(askSpoken(askTitle(ask, open.project)));   // opened by hand, the keyboard goes to the title, which is read out then
 }
 
 /* ---- controls ---- */
@@ -626,6 +693,8 @@ window.addEventListener("pagehide", () => { if (popped) popped.close(); });
 $("back").addEventListener("click", () => { const from = open; pick(ALL); crewDrawnAt = -Infinity; drawCrew(); if (from) board.focus(from.id); });
 /** Choosing a session closes the menu it was chosen from. (A browser without popovers shows the menu in the page instead.) */
 const closeMenu = () => { if ($("sessionMenu").hidePopover) $("sessionMenu").hidePopover(); };
+/** Tabbing on past its end closes it too: it would lie on top of the control the keyboard is on. */
+document.addEventListener("focusin", e => { if (!$("sessionMenu").contains(e.target) && e.target !== $("sessionButton")) closeMenu(); });
 $("sample").addEventListener("click", () => { closeMenu(); startSample(true); });
 $("watch").addEventListener("click", () => { closeMenu(); startLive(); });
 $("demo").addEventListener("click", () => { closeMenu(); startDemo(); });
@@ -647,7 +716,7 @@ timeline.addEventListener("keydown", e => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape") { cancelBuilder(); return; }
   // Space plays and pauses, unless a control that uses Space itself has focus. (The timeline does not.)
   const on = e.target instanceof Element ? e.target : document.body;

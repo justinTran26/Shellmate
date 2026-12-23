@@ -24,6 +24,8 @@
  *     command: true,          // prompt, optional: a slash command
  *     queued: true,           // prompt, optional: typed while the agent was busy, delivered mid-turn
  *     interrupted: true,      // turn_end, optional: the user stopped the turn
+ *     helpers: 2,             // turn_end, live only: how many helpers are still at work in the background. Absent: not known.
+ *     count: 1,               // helpers (live only): how many of them are still at work now
  *     reason: "rate_limit",   // error, optional: the kind of API error
  *     contextUsed: 0.42,      // share of the context window in use (0..1), when known
  *     agentId: null,          // set for subagent events
@@ -37,7 +39,7 @@ import { ASK_TOOLS, PARTY_MS, SAD_MS, TALK_MIN_MS, isTestRun, talkMs } from "./r
 
 export const EVENT_TYPES = Object.freeze([
   "session_start", "prompt", "tool_start", "tool_end", "assistant_text",
-  "subagent_start", "subagent_end", "waiting", "compact", "turn_end", "error", "session_end",
+  "subagent_start", "subagent_end", "waiting", "compact", "turn_end", "helpers", "error", "session_end",
 ]);
 
 /*

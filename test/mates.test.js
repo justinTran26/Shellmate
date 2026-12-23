@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_APPEARANCE } from "../src/appearance.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, cardOf, crowd, draftFor, homeOf, lineUp, linkTo, moveIn, offers, readCard, readMates } from "../src/mates.js";
+import { DETAIL_MAX } from "../src/labels.js";
+import { FRESH_MS, HOMES_MAX, MATES_MAX, OTHERS_MAX, ROOM, asTheyAre, cardOf, crowd, draftFor, homeOf, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, standIn } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -65,17 +66,102 @@ const ids = cards => cards.map(c => c.id);
 
 test("the chats that matter come first: who needs you, who is at work, who finished last; not yours, nor any that are gone", () => {
   const cards = [card("me"), card("long done", { quiet: 5 }), card("just done", { quiet: 9 }), card("working"), card("asking", {}, { needsYou: true }), card("gone", { at: NOW - FRESH_MS })];
-  assert.deepEqual(ids(crowd(cards, "me", NOW)), ["asking", "working", "just done", "long done"]);
-  assert.equal(crowd(Array.from({ length: 1000 }, (_, i) => card("s" + i)), "me", NOW).length, OTHERS_MAX);
+  assert.deepEqual(ids(crowd(cards, "me", NOW).cards), ["asking", "working", "just done", "long done"]);
+  const lots = crowd(Array.from({ length: 1000 }, (_, i) => card("s" + i, {}, { needsYou: i < 6 })), "me", NOW);
+  assert.deepEqual([lots.cards.length, lots.more, lots.needing], [OTHERS_MAX, 1000 - OTHERS_MAX, 6 - OTHERS_MAX]);
+});
+
+test("one mate, one chat: he is where you used him last, at work in the other one or not", () => {
+  const bob = (id, used, quiet = 0, more = {}) => card(id, { mate: "bob", used, quiet, ...more }), seen = cards => ids(crowd(cards, "me", NOW).cards);
+  assert.deepEqual(seen([bob("old", 10, 20), bob("new", 30)]), ["new"]);
+  assert.deepEqual(seen([bob("old", 10), bob("new", 30, 40)]), ["new"]);
+  assert.deepEqual(seen([bob("old", 10), bob("me", 30)]), []);   // that may be this very chat
+  assert.deepEqual(seen([bob("old", 10), card("new", { mate: "pip", used: 30 })]), ["new", "old"]);
+  assert.deepEqual(seen([bob("old", 10), bob("gone", 30, 0, { at: NOW - FRESH_MS })]), ["old"]);
+  assert.deepEqual(seen([bob("a", 10), bob("b", 10), bob("c", 10)]), ["c"]);   // at the very same moment: still only one
+  assert.equal(readCard("a", { at: NOW, since: 7, scene: { state: "idle" } }).used, 7);   // a card of the version before
+});
+
+test("a mate who is free is offered before one who would have to leave his work", () => {
+  const shop = homeOf("shop"), all = [mate("a", [shop]), mate("b"), mate("c"), mate("d", [shop])];
+  assert.deepEqual(offers(all, shop, ["d", "c"]).map(m => m.id), ["a", "b", "d", "c"]);
+  assert.deepEqual(offers([mate("a", [shop])], shop, ["a"]).map(m => m.id), ["a"]);   // he is all you have
+});
+
+test("whoever takes over is in no other chat, not even one that is done", () => {
+  const shop = homeOf("shop"), all = [mate("a"), mate("b"), mate("c", [shop])], uses = (...cards) => lastUses(cards, NOW), at = (id, more = {}) => card("in " + id, { mate: id, ...more });
+  assert.equal(standIn(all, shop, uses(at("a"))).id, "c");
+  assert.equal(standIn(all, shop, uses(at("a"), at("c", { quiet: 5 }))).id, "b");
+  assert.equal(standIn(all, shop, uses(at("a"), at("b"), at("c"))), undefined);
+  assert.equal(standIn(all, shop, uses(at("a"), at("b"), at("c", { at: NOW - FRESH_MS }))).id, "c");   // that chat is gone
+});
+
+test("the mates at work in other chats are known, each of them once, however many chats there are", () => {
+  const busy = cards => crowd(cards, "me", NOW).busy;
+  assert.deepEqual(busy([card("a", { mate: "pip" }), card("b", { mate: "bob" }), card("c", { mate: "bob" }), card("d", { mate: "bit", quiet: 5 }), card("me", { mate: "zed" })]), ["bob", "pip"]);
+  assert.equal(busy(Array.from({ length: 9 }, (_, i) => card("s" + i))).length, 9);
 });
 
 test("they keep their places, stand closer when it gets tight, and those who matter most stay", () => {
   const some = n => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i === n - 1 })), "me", NOW);
   assert.deepEqual([lineUp(some(2), 100).isCompact, ids(lineUp(some(2), 100).shown)], [false, ["s0", "s1"]]);
   assert.deepEqual([lineUp(some(4), 110).isCompact, ids(lineUp(some(4), 110).shown)], [true, ["s0", "s1", "s2", "s3"]]);
-  assert.deepEqual(ids(lineUp(some(4), 75).shown), ["s0", "s3"]);
+  assert.deepEqual(ids(lineUp(some(4), 85).shown), ["s0", "s3"]);
   assert.equal(lineUp(some(3), 100, true).isCompact, false);   // the row is all theirs
+  assert.deepEqual(ids(lineUp(some(3), 75).shown), ["s0", "s1", "s2"]);   // three chats beside yours in a window of a usual width
+  assert.deepEqual([75, 84, 120].map(columns => lineUp(some(3), columns).each), [ROOM.compact, ROOM.compactMost, ROOM.compactMost]);   // room to spare goes to their words first
   for (const columns of [undefined, NaN, 0, 10]) assert.ok(lineUp(some(4), columns).shown.length >= 1);
+});
+
+test("those who do not fit are counted, and so are those of them who need you", () => {
+  const some = (n, needing) => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i < needing })), "me", NOW);
+  const said = (...args) => { const { shown, more, needing } = lineUp(...args); return [shown.length, more, needing]; };
+  assert.deepEqual(said(some(4, 1), 110), [4, 0, 0]);
+  assert.deepEqual(said(some(4, 1), 87), [3, 1, 0]);
+  assert.deepEqual(said(some(4, 4), 85), [2, 2, 2]);
+  assert.deepEqual(said(some(9, 6), 300), [4, 5, 2]);   // four at most, however wide it is
+  assert.deepEqual(said(some(9, 0), 55), [1, 0, 0]);    // no room to say so on this line
+  assert.deepEqual(said(some(4, 0), 65), [1, 3, 0]);    // two would fit, but a row that hides somebody says so
+  for (let columns = ROOM.mine + ROOM.compact + ROOM.more; columns <= 250; columns++) {
+    const { shown, more, needing } = lineUp(some(6, 6), columns);
+    assert.deepEqual([shown.length + more, needing], [6, 6 - shown.length], `resizing never loses the count: ${columns}`);
+  }
+  assert.deepEqual(said(some(9, 0), 48), [1, 8, 0]);    // he is on a line of his own here, and it fits after him
+});
+
+test("the count never pushes the row onto another line, and nobody is lost from it", () => {
+  for (const isAlone of [false, true]) for (let n = 1; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
+    const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { each, shown, more } = lineUp(others, columns, isAlone);
+    const mates = shown.length * each, mine = isAlone ? 0 : ROOM.mine;
+    if (!more) continue;
+    assert.equal(shown.length + more, n);
+    assert.ok((mine + mates <= columns ? mine : 0) + mates + ROOM.more <= columns, `${n} in ${columns}`);
+  }
+  // His words take what is left, and no more than that.
+  for (let n = 0; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
+    const { each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
+    const rest = shown.length * each + (more ? ROOM.more : 0);
+    assert.ok(words >= ROOM.words && words <= DETAIL_MAX);
+    if (words > ROOM.words) assert.ok(ROOM.mine - ROOM.words + words + rest <= columns, `${n} in ${columns}`);
+  }
+});
+
+test("his words have the whole row when he is by himself, and what the others leave when he is not", () => {
+  const none = crowd([], "me", NOW), one = crowd([card("a")], "me", NOW), words = (others, columns) => lineUp(others, columns).words;
+  assert.equal(words(none, 60), 60 - (ROOM.mine - ROOM.words));
+  for (const columns of [100, 400, undefined, NaN, 0]) assert.equal(words(none, columns), DETAIL_MAX);
+  assert.equal(words(none, 20), ROOM.words);
+  assert.equal(words(one, ROOM.mine + ROOM.compact), ROOM.words);   // no room to spare beside the other one
+  assert.equal(words(one, 60), ROOM.words + 60 - ROOM.mine - ROOM.compactMost);
+  assert.equal(words(one, 80), ROOM.words + 80 - ROOM.mine - ROOM.roomy);
+  assert.equal(words(one, 400), DETAIL_MAX);
+});
+
+test("mates on screen are brought up to date, and left alone when nothing about them has changed", () => {
+  const before = [mate("a"), mate("b")], bobby = mate("b", ["h"], { name: "Bobby" });
+  assert.equal(asTheyAre(before, [mate("b", ["h"]), mate("a")]), before);   // another project is nothing to see
+  assert.equal(asTheyAre(before, []), before);
+  assert.deepEqual(asTheyAre(before, [bobby, mate("c")]), [before[0], bobby]);
 });
 
 test("a chat is opened by the app's own id for it, and by nothing else", () => {

@@ -42,7 +42,7 @@ Not goals for now: a desktop or menu-bar app of its own, sound.
 - Replay of a transcript, or of the built-in sample session: play, pause,
   1x to 50x, a timeline to scrub, a log of recent events.
 - A parser for Claude Code transcripts, isolated in one file, best effort.
-- The pet engine: ten states with a fixed priority, loop detection, test-run
+- The pet engine: eleven states with a fixed priority, loop detection, test-run
   detection, and three stats (fullness, mood, energy).
 - A director that picks a version of each state from session facts.
 - Build-your-pet: a name, one of four guys, a colour, eyes and a hat, saved in the browser.
@@ -119,9 +119,14 @@ versions:
   seat it at full size beside the chat, and one mate is not worth that.
   Everything is in the band above the message box.
 - **Nothing to manage.** With a thousand chats open you see the few that matter:
-  those that need you, then those at work, then those that finished last. Your
-  mate asks once in a new chat, or never if you like, goes when a chat has been
-  quiet for 15 minutes, and is back when you use it. A new idea that needs tidying up after is not worth it.
+  those that need you, then those at work, then those that finished last, and
+  a count of the rest. Your mate asks once in a new chat, or never if you like,
+  goes when a chat has been quiet for 15 minutes, and is back when you use it. A
+  new idea that needs tidying up after is not worth it.
+- **One mate, one chat.** He is in the chat you used him in last, and leaves the
+  one before it, even in the middle of its work. A mate who is in no chat then
+  takes over that work, so that it stays in sight. A new chat offers a mate who
+  is free first.
 
 How it is built:
 
@@ -211,7 +216,8 @@ Events the pet listens to (`HOOK_EVENTS`):
 | `PostToolBatch` | `tool_calls` | A call that is still open never ran: you said no to it |
 | `Notification` | `notification_type` | Waiting, for `permission_prompt` and the two elicitation kinds, if nothing showed it sooner |
 | `PostCompact` | `trigger` | Fullness drops |
-| `Stop` | `last_assistant_message` | Report back (by its length), then rest |
+| `Stop` | `last_assistant_message`, `background_tasks` | Report back (by its length), then rest; or swarm, if helpers are still at work |
+| `SubagentStop` | `agent_id`, `background_tasks` | One helper fewer; done when the last has stopped |
 | `StopFailure` | `error` | Feeling sick |
 | `Interrupt` | | The turn ends where it is |
 | `SessionEnd` | `reason` | Night |
@@ -236,10 +242,16 @@ What the reference settled, against the earlier draft of this section:
   written, but it runs before the text is shown and can hold it up, so it is
   not used.) Live, the pet reports back at the end of a turn and does not
   talk mid-turn.
-- **`SubagentStart` and `SubagentStop` exist** and are not used yet. They
-  are what the baby pets of v3 would listen to. Today a helper shows as the
-  `Agent` tool's pose, as in a replay, and what a helper does inside is not
-  shown.
+- **Helpers in the background.** `Stop` says what is still running
+  (`background_tasks`), so a turn that ends with helper agents still at
+  work is not shown as done: the pet swarms, with as many helpers as there
+  are, until `SubagentStop` has been heard for the last of them. A shell left
+  running is not a helper. Helpers that are silent for ten minutes
+  (`HELPERS_QUIET_MS`) are taken to have finished, in case a stop is never
+  heard. `SubagentStart` is not used: a helper called in
+  the turn shows as the `Agent` tool's pose, as in a replay, and what a
+  helper does inside is not shown. A transcript does not record what was
+  still running, so a replay never swarms (the sample does, by hand).
 
 ### 3.3 Answering through the pet (built)
 
@@ -303,14 +315,15 @@ they run out. The durations are constants in the same file.
 |---|---|---|---|
 | 0 | Egg | The session has not started | Until the first event |
 | 1 | Party | A test command succeeded, or the session ended cleanly | `PARTY_MS` |
-| 2 | Feeling sick | An API error ended the turn | Until the next prompt |
-| 3 | Dizzy | A loop (5.3) | Until a different call, or the turn ends |
-| 4 | Oops | A tool call failed | `SAD_MS` |
-| 5 | Waiting for you | A permission request, or a tool that asks the user (`ASK_TOOLS` in `src/rules.js`) | Until answered |
+| 2 | Waiting for you | A permission request, or a tool that asks the user (`ASK_TOOLS` in `src/rules.js`) | Until answered |
+| 3 | Feeling sick | An API error ended the turn | Until the next prompt |
+| 4 | Dizzy | A loop (5.3) | Until a different call, or the turn ends |
+| 5 | Oops | A tool call failed | `SAD_MS` |
 | 6 | Working | A tool is running; the pose depends on the tool (5.2) | While it runs |
 | 7 | Talking | The agent said something to the user | `TALK_MIN_MS` to `TALK_MAX_MS`, by length |
-| 8 | Thinking | A turn is in progress and nothing else is happening | |
-| 9 | Asleep | The turn ended (the next move is the user's), or the session is over | Until the next prompt |
+| 8 | Swarming | Live only: the turn ended with helpers still at work in the background (`Stop.background_tasks`) | Until the last of them stops (`SubagentStop`), or the next turn |
+| 9 | Thinking | A turn is in progress and nothing else is happening | |
+| 10 | Asleep | The turn ended (the next move is the user's), or the session is over | Until the next prompt |
 
 ### 5.2 Poses and versions
 

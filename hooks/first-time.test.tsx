@@ -1,7 +1,7 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAND, START, engine } from './testkit'
+import { BAND, BO, START, engine } from './testkit'
 
 describe('the first time', () => {
   test('you are asked, you design him, and he hatches: no pane, no dialog', async ($, on) => {
@@ -27,6 +27,18 @@ describe('the first time', () => {
     await ui.unmount()
   })
 
+  test('two quick clicks on Hatch make one mate', async ($, on) => {
+    const { clock, kept } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'design' })
+    await Promise.all([ui.press({ key: 'done' }), ui.press({ key: 'done' })])
+    expect(kept['mates']).toHaveLength(1)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await ui.unmount()
+  })
+
   test('what you typed survives choosing something else', async ($, on) => {
     const { clock } = engine(on)
     await $.session.start(START)
@@ -36,6 +48,19 @@ describe('the first time', () => {
     await ui.input({ key: 'name', text: 'Mochi', kind: 'change' })
     await ui.press({ key: 'random' })
     expect((await ui.find({ key: 'name' }))?.props).toMatchObject({ value: 'Mochi' })
+    await ui.unmount()
+  })
+
+  test('a first mate designed in another chat is the one you are asked about here', async ($, on) => {
+    const { clock, kept } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'design' })).toBeDefined()
+    kept['mates'] = [BO]
+    await clock.advance(1000)
+    expect(await ui.find({ type: 'Text', text: /Bring Bo into this chat/ })).toBeDefined()
+    expect(await ui.find({ key: 'design' })).toBeUndefined()   // nothing steers you into making a second
     await ui.unmount()
   })
 

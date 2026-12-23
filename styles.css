@@ -24,21 +24,29 @@ code { color: var(--ink); background: var(--control); border-radius: 4px; paddin
 /*
  * ---- layout: the pet, in the middle, as large as the window allows ----
  * --w is the width of his card. It follows the height of the window too, so that he and his controls fit without
- * scrolling. Everything else lines up with it.
+ * scrolling: --controls is how tall all the rest is. Everything else lines up with it.
  */
 .wrap {
-  --w: clamp(280px, min(100vw - 32px, (100vh - 345px) * 1.5 + 34px), 814px);
+  --controls: 345px;
+  --w: clamp(288px, min(100vw - 32px, (100vh - var(--controls)) * 1.5 + 34px), 814px);
   padding: 20px 16px 24px; display: flex; flex-direction: column; align-items: center; gap: 16px;
 }
 .wrap > * { width: var(--w); min-width: 0; }
+/* The top line is as wide as the card, except in a low window, where the card is narrow and there may be three buttons to fit. */
+.wrap { --top: var(--w); }
+.wrap:has(#back:not([hidden])), html.live .wrap { --top: max(var(--w), min(100vw - 32px, 570px)); }
+.wrap > .masthead { width: var(--top); }
 .masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
 .stage { display: flex; flex-direction: column; gap: 14px; }
-/* On a phone, with a way back to the dashboard on it, the top line is for the two buttons. */
-@media (max-width: 480px) {
-  .masthead:has(#back:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* On a phone, with a way back to the dashboard on it, the top line is for the two buttons. (The editor hides those, so there the title stays.) */
+@media (max-width: 520px) {
+  html:not(.building) .masthead:has(#back:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .masthead:has(#back:not([hidden])) .row { width: 100%; justify-content: space-between; flex-wrap: nowrap; }
   .masthead:has(#back:not([hidden])) button { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+  #back { overflow: hidden; text-overflow: ellipsis; }
+  #sessionButton { flex: none; }
 }
+@media (max-width: 340px) { .masthead:has(#back:not([hidden])) button { font-size: 11px; } }   /* "Dashboard · 2 need you" still fits */
 html.building .session, .building .tag { display: none !important; }
 /* main.js puts "live" on <html> while a running session is being followed. */
 .liveonly, .live .replayonly { display: none !important; }
@@ -52,7 +60,7 @@ html.building .session, .building .tag { display: none !important; }
   border: 3px solid var(--pet); box-shadow: 0 6px 0 rgb(0 0 0 / 0.28);
 }
 .habitat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-height: 30px; }
-.nameplate { min-width: 0; font-weight: 700; font-size: 17px; letter-spacing: 2px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nameplate { flex: none; max-width: 100%; font-weight: 700; font-size: 17px; letter-spacing: 2px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #edit { flex: none; margin-left: auto; }
 .screen { position: relative; }
 canvas {
@@ -84,22 +92,33 @@ canvas {
 }
 .mate .screen { display: block; }
 .mate canvas { border-radius: 7px; }
-.mate:focus-visible { outline-color: var(--ink); }
+.mate:hover { background: var(--control); }   /* the project's name has to stay readable on it */
+.mate:focus-visible, .habitat:focus-visible { outline-color: var(--ink); }   /* their own edge is in the pet's colour */
+.mate.calling:focus-visible { outline-offset: 6px; }   /* clear of the ring that says he is waiting */
 .who { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .who strong { flex: none; font-size: 14px; }
 .who .project { font-size: 12px; }
+/* What he is doing, and to what: on one line where there is room for both. */
 .doing { display: block; min-height: 1.45em; font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail:not(:empty)::before { content: " · "; }
 /* The same in a small window of its own (popout.js): as many side by side as fit, and only what you need at a glance. */
 .mini { padding: 6px; }
 .mini .mates { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .mini .mates li { width: auto; min-width: 0; }
 .mini .mates li:has(.calling) { order: -1; }   /* first, so that he is never below the edge of a small window */
+.mini .mates { reading-flow: grid-order; }   /* and first for the keyboard too, where the browser knows how */
 .mini .mates:empty::before { content: "No sessions yet"; padding: 12px; color: var(--muted); font-size: 12px; text-align: center; }
 .mini .mate { padding: 5px 5px 6px; border-radius: 10px; box-shadow: none; }
 .mini .mate.calling { box-shadow: 0 0 0 3px var(--ink); }
+.mini .mate.calling:focus-visible { outline-offset: -5px; }   /* no room outside the ring, so inside it */
 .mini .who { margin-top: 4px; gap: 6px; }
 .mini .who strong { font-size: 12px; }
 .mini .who .project, .mini .doing { font-size: 11px; }
+/* A narrow card has two lines for it, always: the state whole, then the detail as far as it fits. (The same for #mates below.) */
+.mini .doing { height: 2.9em; white-space: normal; }
+.mini .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mini .detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini .detail::before { content: none; }
 @media (max-width: 600px) { #popOut { display: none !important; } }   /* no room, and a phone has no windows to float over */
 /* Someone is waiting for you: said in words on his screen, and with a ring that shows from across the room. */
 .mate.calling { box-shadow: 0 0 0 4px var(--ink); }
@@ -109,6 +128,10 @@ canvas {
   #mates li { width: auto; }
   #mates .who { display: block; }
   #mates .who > * { display: block; }
+  #mates .doing { height: 2.9em; white-space: normal; }
+  #mates .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #mates .detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mates .detail::before { content: none; }
 }
 
 /* What Claude Code is asking, under the pet, when it can be answered here. */
@@ -127,17 +150,25 @@ canvas {
 .choice small { display: block; color: var(--muted); font-size: 12px; }
 .choice span { min-width: 0; overflow-wrap: anywhere; }
 .ask .hint { margin-top: 8px; }
-/* While he is asking, the request goes beside him if there is room; if not, he makes himself small above it. */
+/* While he is asking, the request goes beside him if there is room; if not, he makes himself small above it. (Not in the editor, which hides the request.) */
 @media (min-width: 900px) {
   .wrap:has(#ask:not([hidden])) { --w: min(100vw - 32px, 1040px); }
-  .habitat:has(#ask:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-content: start; }
-  .habitat:has(#ask:not([hidden])) > * { grid-column: 1; }
-  .habitat:has(#ask:not([hidden])) > .ask { grid-column: 2; grid-row: 1 / span 5; margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--control); }
+  html:not(.building) .habitat:has(#ask:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-content: start; }
+  html:not(.building) .habitat:has(#ask:not([hidden])) > * { grid-column: 1; }
+  html:not(.building) .habitat:has(#ask:not([hidden])) > .ask { grid-column: 2; grid-row: 1 / span 5; margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--control); }
 }
 @media (max-width: 899px) {
-  .habitat:has(#ask:not([hidden])) .screen { width: 240px; margin: 0 auto; }
+  html:not(.building) .wrap:has(#ask:not([hidden])) { --w: min(100vw - 32px, 814px); }   /* the window's height no longer matters */
+  html:not(.building) .habitat:has(#ask:not([hidden])) .screen { width: 240px; margin: 0 auto; }
+}
+@media (max-width: 480px) {
+  html:not(.building) .habitat:has(#ask:not([hidden])) #stateDetail { display: none; }   /* no room for it, and the request below says it in full */
 }
 button:disabled { opacity: 0.5; cursor: default; }
+button:disabled:active { transform: none; }
+button:disabled:not(.primary):hover { background: var(--control); }
+button.primary:disabled:hover { filter: none; }
+.check:has(input:disabled) { color: var(--muted); cursor: default; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 
 /* ---- panels and controls ---- */
@@ -160,7 +191,6 @@ button.quiet:hover { background: var(--control); }
 /* Keyboard focus is always visible; a mouse click does not leave a ring behind. */
 :focus-visible, .filebtn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .filebtn input:focus-visible { outline: none; }
-[tabindex="-1"]:focus { outline: none; }
 @supports not selector(:has(*)) {
   .filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
@@ -169,6 +199,7 @@ button.quiet:hover { background: var(--control); }
 .playback { margin-top: 12px; }
 #timeline { flex: 1 1 0; min-width: 0; height: 20px; margin: 0; accent-color: var(--accent); }
 #play { min-width: 84px; }
+#popOut { min-width: calc(8ch + 20px); align-items: center; justify-content: center; }   /* room for "Put back" */
 .time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .replayonly .time { min-width: calc((var(--clock) * 2 + 3) * 1ch); text-align: right; }
 @media (max-width: 599px) {
@@ -211,12 +242,13 @@ button.quiet:hover { background: var(--control); }
 
 /* the menu of sessions, under its button */
 .wrap > .menu {
-  inset: 62px max(16px, 50vw - var(--w) / 2) auto auto; width: min(330px, 100vw - 32px); margin: 0; border: 1px solid var(--line);
-  color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); max-height: calc(100vh - 78px); overflow: auto;
+  inset: 62px max(16px, 50vw - var(--top) / 2) auto auto; width: min(330px, 100vw - 32px); margin: 0; border: 1px solid var(--line);
+  color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); max-height: calc(100vh - 78px); max-height: calc(100dvh - 78px); overflow: auto;
 }
 .menu h2 { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); margin-bottom: 10px; }
 .menu > button, .menu .filebtn { display: block; width: 100%; margin-bottom: 8px; padding: 9px 12px; text-align: left; color: var(--ink); }
 .menu small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.menu > button:hover small, .menu .filebtn:hover small { color: var(--ink); }
 .menu .hint { margin-top: 10px; font-size: 12px; }
 details p { margin-top: 6px; }
 summary { width: fit-content; border-radius: 4px; }
@@ -249,7 +281,7 @@ summary:hover { color: var(--ink); }
 @media (max-width: 480px) { .tiles.eyes { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tile { font-size: 11px; } }
 .tiles.color { grid-template-columns: repeat(8, minmax(0, 34px)); }
 .tile { position: relative; cursor: pointer; min-width: 0; color: var(--ink); font-size: 12px; text-align: center; }
-.tile input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }   /* over all of it, so that the keyboard scrolls all of it into view */
 .tile canvas, .tile i { display: block; border-radius: 9px; outline: 2px solid transparent; outline-offset: 2px; }
 .tile canvas { width: 100%; aspect-ratio: 1; margin-bottom: 5px; }
 .tile i { aspect-ratio: 1; }
@@ -264,6 +296,12 @@ summary:hover { color: var(--ink); }
 }
 .actions .primary { min-width: 84px; }
 .actions button:first-child { margin-right: auto; }
+@media (max-width: 350px) {   /* the smallest phones: every word on one line still */
+  .tiles.hat { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .actions { gap: 6px; }
+  .actions button { padding-inline: 8px; font-size: 14px; }
+  .actions .primary { min-width: 0; }
+}
 
 /* While building (main.js puts the class on <html>), the pet stays in view next to (or above) the options. */
 .building .stage { position: sticky; top: 16px; z-index: 2; }
@@ -294,6 +332,20 @@ summary:hover { color: var(--ink); }
 @media (max-width: 420px) {
   .nameplate { font-size: 16px; letter-spacing: 1px; }
   .time { font-size: 12px; }   /* so "1:02:05 / 1:41:07" still shares a row with Play and the speed menu */
+}
+
+/* For fingers: everything you press is at least 40px tall. Nothing here applies to a mouse. */
+@media (pointer: coarse) {
+  .wrap { --controls: 372px; }
+  button, button.quiet, select, .filebtn, .builder input[type=text] { min-height: 40px; }
+  summary { padding-block: 10px; }
+  .menu summary { padding-block: 12px; }   /* smaller text, so more around it */
+  .more > summary { padding-block: 11px; }
+  .choice { padding-block: 10px; }
+  .check { padding-block: 9px; }
+  #timeline { height: 40px; margin-block: -8px; }   /* it reaches into the gaps around it, so the card grows only a little */
+  .tiles.color input { inset: -6px -5px; width: calc(100% + 10px); height: calc(100% + 12px); }   /* the same for the swatches */
+  .wrap > .menu { top: 66px; max-height: calc(100vh - 82px); max-height: calc(100dvh - 82px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -20,7 +20,7 @@ import { toolFamily } from "./rules.js";
 export const HURRY_MS = 1500;
 
 /** What the pet does when there is nothing to show; and a wait, which means nothing once it is over. Not worth catching up on. */
-const FILLER = Object.freeze(["idle", "asleep"]), PASSING = Object.freeze([...FILLER, "egg", "waiting"]);
+const FILLER = Object.freeze(["idle", "asleep"]), PASSING = Object.freeze([...FILLER, "egg", "waiting", "swarming"]);
 
 /** Goes round for ever; `ms` is once round. */
 const loop = ms => Object.freeze({ ms, once: false });
@@ -35,6 +35,7 @@ export const LENGTHS = Object.freeze({
   egg: { egg: once(0) },   // hatching is what ends it
   idle: { calm: loop(1400), pondering: loop(1400), restless: loop(1600), still: once(0) },
   talking: { aside: once(1300), explain: loop(3400), report: once(1600) },
+  swarming: { buzz: loop(1200), hive: loop(1200) },
   waiting: { notice: once(600), wave: loop(2400), impatient: loop(640) },
   sad: { wince: once(600), crushed: once(800), raincloud: loop(2000) },
   dizzy: { woozy: loop(2094), spinning: loop(898) },

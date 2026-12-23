@@ -29,8 +29,20 @@ import { ASK_TOOLS, commandKind, testsFailed } from "./rules.js";
  */
 export const HOOK_EVENTS = Object.freeze([
   "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PostToolBatch",
-  "Notification", "PostCompact", "Stop", "StopFailure", "Interrupt", "SessionEnd",
+  "Notification", "PostCompact", "Stop", "SubagentStop", "StopFailure", "Interrupt", "SessionEnd",
 ]);
+
+/** Work in the background that is a helper: an agent, or a workflow of them. A shell left running is not. */
+export const HELPER_TASKS = Object.freeze(["subagent", "workflow"]);
+/** Work that is listed though it is over, should a list ever name any. */
+const OVER = Object.freeze(["completed", "failed", "killed", "stopped", "cancelled", "canceled"]);
+/** Helpers nothing has been heard from for this long are taken to have finished: not every stop is sure to be heard. */
+export const HELPERS_QUIET_MS = 10 * 60 * 1000;
+/** How many helpers are at work in the background, from a hook's `background_tasks`; undefined if it does not say. `but`: one that is just stopping. */
+function helpersIn(tasks, but = "") {
+  if (!Array.isArray(tasks)) return undefined;
+  return tasks.filter(task => task && typeof task === "object" && HELPER_TASKS.includes(task.type) && !OVER.includes(task.status) && task.id !== but).length;
+}
 
 /** Notifications that mean something is waiting on the user. A permission prompt is normally reported sooner, by PermissionRequest. */
 export const WAITING_NOTIFICATIONS = Object.freeze(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog"]);
@@ -70,20 +82,35 @@ const agentOf = payload => (typeof payload.agent_id === "string" && payload.agen
  */
 export class HookMapper {
   constructor() {
-    this.calls = new Map();     // tool_use_id -> { id, tool, target, key, kind, agentId, asked, waiting }
+    this.calls = new Map();     // tool_use_id -> { id, tool, target, key, kind, agentId, asked, waiting, waitId }
     this.loose = new Map();     // wait id -> agentId, for a wait that belongs to no call the pet is showing
     this.seq = 0;
     this.contextWindow = 0;     // tokens, when a payload says
     this.busy = false;          // a turn is in progress
+    this.helpers = 0;           // helpers at work in the background, as last heard
+    this.helpersAt = 0;         // when one of them, or their number, was last heard of
+  }
+
+  /**
+   * Call this now and then. Helpers that have been silent for long are taken to have finished.
+   * @param {number} now ms, on the clock map() is given
+   * @returns {object[]} events
+   */
+  tidy(now) {
+    if (!(this.helpers > 0) || now - this.helpersAt < HELPERS_QUIET_MS) return [];
+    this.helpers = 0;
+    return [{ type: "helpers", count: 0 }];
   }
 
   /**
    * @param {object} payload one hook post, as Claude Code sent it
+   * @param {number} [now] when it came, in ms on any clock: only tidy() uses it
    * @returns {{ events: object[], waitId?: number }} waitId: the id of the wait this post is about
    *   (a permission request, or a question put to the user), for settle()
    */
-  map(payload) {
+  map(payload, now = 0) {
     if (!payload || typeof payload !== "object") return { events: [] };
+    if (agentOf(payload) || payload.hook_event_name === "Stop") this.helpersAt = now;   // a helper's every step is heard, so one that is at work is not silent for long
     const size = payload.context_window && Number(payload.context_window.context_window_size);
     if (size > 0 && !agentOf(payload)) this.contextWindow = size;
     switch (payload.hook_event_name) {
@@ -98,8 +125,19 @@ export class HookMapper {
       case "Stop": {
         const said = typeof payload.last_assistant_message === "string" ? payload.last_assistant_message.trim().length : 0;
         this.#rest();
+        // The turn is over, but helpers it sent into the background may still be at work: then it is not done.
+        const helpers = helpersIn(payload.background_tasks);
+        if (helpers !== undefined) this.helpers = helpers;
         // About four characters to a token, as in the parser; the pet talks for longer when more was said.
-        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end" }] };
+        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end", ...(helpers !== undefined && { helpers }) }] };
+      }
+      case "SubagentStop": {
+        // One helper fewer. The list, where there is one, may still name the one that is stopping, and during a
+        // turn it may name helpers that are not in the background at all: so the count only ever goes down here.
+        const listed = helpersIn(payload.background_tasks, agentOf(payload) || ""), helpers = Math.min(this.helpers, listed ?? Math.max(0, this.helpers - 1));
+        if (!agentOf(payload) || helpers === this.helpers) return { events: [] };
+        this.helpers = helpers;
+        return { events: [{ type: "helpers", count: helpers }] };
       }
       case "StopFailure": {
         this.#rest();
@@ -107,7 +145,7 @@ export class HookMapper {
         return { events: [reason ? { type: "error", reason } : { type: "error" }] };
       }
       case "Interrupt": this.#rest(); return { events: [{ type: "turn_end", interrupted: true }] };
-      case "SessionEnd": this.#rest(); return { events: [{ type: "session_end" }] };
+      case "SessionEnd": this.#rest(); this.helpers = 0; return { events: [{ type: "session_end" }] };
       default: return { events: [] };
     }
   }
@@ -140,7 +178,7 @@ export class HookMapper {
     // A shell command is judged whole here: the target keeps only its first 200 characters.
     if (tool === "Bash" && input && typeof input.command === "string") call.kind = commandKind(input.command);
     this.calls.set(useId, call);
-    this.busy = true;
+    if (!agentId) this.busy = true;   // a helper at work in the background does not make it this session's turn
     const start = { type: "tool_start", tool, target: call.target, key: call.key, id: call.id, agentId };
     if (call.kind) start.kind = call.kind;
     return { events: [...(agentId ? this.#moveOn(agentId) : []), start], ...(ASK_TOOLS.includes(tool) && { waitId: call.id }) };
@@ -159,8 +197,8 @@ export class HookMapper {
       return { events: [{ type: "waiting", tool, target, id: call.id }], waitId: call.id };
     }
     // A helper's call (the pet does not show those), or a call this mapper never saw start: the wait stands by itself.
-    if (call) call.asked = true;
     const id = ++this.seq;
+    if (call) { call.asked = true; call.waitId = id; }
     this.loose.set(id, agentId);
     return { events: [{ type: "waiting", tool, target, id }], waitId: id };
   }
@@ -206,6 +244,17 @@ export class HookMapper {
       return [{ type: "waiting", tool: open[0].tool, target: open[0].target, id: open[0].id }];
     }
     return [{ type: "waiting" }];
+  }
+
+  /**
+   * A call has been allowed and runs now, so nobody is waited for on its account.
+   * Only the plugin hears of this; no hook post says it.
+   * @param {string} useId the call's tool_use_id
+   * @returns {object[]} events
+   */
+  allowed(useId) {
+    const call = this.calls.get(useId);
+    return call ? this.settle(call.waitId ?? call.id, "allow") : [];
   }
 
   /**

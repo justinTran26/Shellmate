@@ -33,8 +33,9 @@ export function sampleSession() {
   s(1200, { type: "waiting", tool: "Bash", target: "npm test" });                     // may I run the tests?
   run(4500, "Bash", "npm test", 3000, 0.50, 3600);            // they pass
   say(4000, 300, { final: true, contextUsed: 0.53 });         // reports back
-  s(300, { type: "turn_end" });
-  s(11000, { type: "prompt" });                               // you were away for a bit
+  s(300, { type: "turn_end", helpers: 2 });                   // two helpers are still tidying up in the background
+  s(6000, { type: "helpers", count: 0 });                     // and now they are done too
+  s(7500, { type: "prompt" });                                // you were away for a bit
   run(2200, "Write", "README.md", 15600, 0.60, 3600);
   s(1200, { type: "error" });
   s(4500, { type: "prompt" });

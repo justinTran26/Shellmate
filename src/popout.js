@@ -7,7 +7,7 @@
 import { createDashboard } from "./dashboard.js";
 
 /** Room for one pet, and the most of them side by side at first. The window can be resized, and they rearrange themselves. */
-const TILE_W = 168, TILE_H = 170, ACROSS = 4, EDGE = 12;
+const TILE_W = 168, TILE_H = 186, ACROSS = 4, EDGE = 12;
 
 /** Opens the window, on top if possible. Has to be called from a click. Null when the browser will not have it. */
 async function openWindow(width, height) {

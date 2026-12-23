@@ -168,7 +168,7 @@ test("a wait that is over lets the pet get back to work before the call ends", (
   live.push(5000, { type: "waiting", id: 1, done: true });
   assert.equal(live.state(), "working");
   assert.equal(describeEvent({ type: "waiting", id: 1, done: true }), null, "not worth a line in the log");
-  assert.equal(describeEvent({ type: "waiting", tool: "Bash", id: 1 }), "Asked your OK to run a command");
+  assert.equal(describeEvent({ type: "waiting", tool: "Bash", id: 1 }), "Asked for your OK to run a command");
 });
 
 test("energy drains towards a fixed budget, not the session's unknown total", () => {

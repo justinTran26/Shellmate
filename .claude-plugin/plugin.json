@@ -1,6 +1,6 @@
 {
   "name": "shellmate",
-  "description": "Design a pixel pet that stands above the message box and acts out what Claude is doing, next to the pets of your other sessions.",
+  "description": "Design a pixel pet that stands above the message box and acts out what Claude is doing, next to those of your other chats.",
   "author": { "name": "The Shellmate contributors" },
   "license": "MIT",
   "types": "./types/index.d.ts"

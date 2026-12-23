@@ -95,7 +95,7 @@ claude plugin uninstall shellmate@shellmate
    plain words, and turns to you when Claude needs your OK.
 3. **Open another chat.** It asks **Bring Pip into this chat?**, or whatever you
    named him. One click and he is in. Go on working and the question goes away by
-   itself; press **Always** and he comes without asking.
+   itself; press **Always bring him** and he comes without asking.
 
 Click his name to change his look, swap him for another, or send him home. If you
 would rather type:
@@ -107,7 +107,7 @@ would rather type:
 | `/shellmate hide` | Send him home from this chat |
 | `/shellmate ask` | Ask in each new chat (how it starts out); also turns Shellmate on again |
 | `/shellmate always` | Let him come to every chat without asking |
-| `/shellmate off` | Turn Shellmate off in every chat |
+| `/shellmate off` | Turn Shellmate off in every chat. `/shellmate` turns it on again, asking or not as before |
 
 ## Privacy
 
@@ -128,9 +128,15 @@ Shellmate does not offer itself there.
 **Does he use up my tokens?** No. He listens to what the session is doing already
 and asks the model nothing.
 
-**A chat has gone from the row. Is it lost?** No. Only its mate went, because
-nothing had happened there for 15 minutes or because other chats matter more
-right now. A chat that is waiting for you stays.
+**Can one mate be in several chats?** No. Bring him into another chat, or write in one
+that has him, and he leaves the one he was in, even in the middle of his work. If you
+have a mate who is in no chat, he takes over there by himself. So design a few if you
+work in several chats at once: one that has no mate is not in the row.
+
+**A chat has gone from the row. Is it lost?** No. Only its mate went: you are using
+him in another chat, nothing had happened there for 15 minutes, or other chats
+matter more right now. **+3 more** at the end of the row counts those there is no room for, and
+says how many of them need you.
 
 **Can I have a different one in each project?** Yes. A project keeps the mate it
 had last.

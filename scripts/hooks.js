@@ -85,6 +85,7 @@ export function hookEntries({ port = DEFAULT_PORT, secret }) {
     Notification: [{ matcher: "permission_prompt|elicitation_dialog|elicitation_url_dialog", hooks: [watch] }],
     PostCompact: every(watch),
     Stop: every(watch),
+    SubagentStop: every(watch),
     StopFailure: every(watch),
     Interrupt: every(watch),
     SessionEnd: every(watch),
@@ -149,8 +150,14 @@ export function readSettings(file) {
   return settings;
 }
 
-/** Write a settings file in one step, so a crash cannot leave half of one. */
-function writeSettings(file, settings) {
+/** The file itself, where the settings file is a link to one kept elsewhere (with your dotfiles, say). */
+function linkedFile(file) {
+  try { return realpathSync(file); } catch { return file; }   // not there yet
+}
+
+/** Write a settings file in one step, so a crash cannot leave half of one. A link to it stays a link. */
+function writeSettings(path, settings) {
+  const file = linkedFile(path);
   mkdirSync(dirname(file), { recursive: true });
   const temp = file + ".shellmate-" + process.pid;
   writeFileSync(temp, JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 });
@@ -210,7 +217,7 @@ export async function main(argv, log = console.log) {
     if (Array.isArray(settings.allowedHttpHookUrls)) log("Note: this file sets allowedHttpHookUrls. Claude Code will only run these hooks if that list covers the address above.\n");
     if (!(await confirm("Add them?", args.yes))) { log("Nothing was changed."); return 1; }
     writeSettings(args.settings, addHooks(settings, hookEntries({ port: args.port, secret: ensureSecret() })));
-    log(`Done. Start Shellmate (npm start), open the page and choose "Watch live". Sessions already running pick the hooks up by themselves, or after a restart.`);
+    log(`Done. Start Shellmate (npm start), open the link it prints, and choose "Change session", then "Watch live". Sessions already running pick the hooks up by themselves, or after a restart.`);
     return 0;
   }
 

@@ -94,7 +94,7 @@ export function createBuilder(root, { onChange, onDone, onCancel = () => {} }) {
       write(normalizeAppearance(appearance));
       title.textContent = firstTime ? "Build your pet" : "Edit your pet";
       intro.textContent = firstTime
-        ? "Pick a look and a name, then hatch it. You can change everything later."
+        ? "Pick a look and a name, then hatch him. You can change everything later."
         : "Changes show on the pet as you make them.";
       submit.textContent = firstTime ? "Hatch" : "Done";
       cancel.hidden = firstTime;

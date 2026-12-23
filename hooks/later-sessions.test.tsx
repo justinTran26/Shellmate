@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { homeOf } from '../src/mates.js'
-import { BAND, BO, LOOK, START, engine } from './testkit'
+import { BAND, BO, LOOK, START, card, engine } from './testkit'
 
 describe('later sessions', () => {
   /** A new chat, with these mates made in earlier ones. */
@@ -10,7 +10,7 @@ describe('later sessions', () => {
     const { clock, kept } = engine(on, { store }), start = async () => { await $.session.start(START); await clock.settle() }
     await start()
 
-    return { kept, start, ui: await $.ui.mount({ ...BAND, surface: 'desktop' }) }
+    return { clock, kept, start, ui: await $.ui.mount({ ...BAND, surface: 'desktop' }) }
   }
   const ZED = { ...BO, id: 'zed', look: { ...LOOK, name: 'Zed' } }
 
@@ -35,6 +35,156 @@ describe('later sessions', () => {
     await ui.press({ key: 'other' })
     await ui.press({ key: 'bring:zed' })
     expect(await ui.find({ type: 'Text', text: /^Zed/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  for (const steps of [['yes'], ['always'], ['other', 'bring:bo']]) {
+    test(`bring him as he looks now, not as he did when you were asked (${steps.join(', ')})`, async ($, on) => {
+      // Asked about Bo; or about Zed, with Bo among the others.
+      const rest = steps.length > 1 ? [ZED] : [], { ui, kept } = await open($, on, { mates: [BO, ...rest] }), look = { ...LOOK, name: 'Bobby', color: 'mint' }
+      const last = steps.at(-1)!
+      for (const key of steps.slice(0, -1)) await ui.press({ key })
+      kept['mates'] = [{ ...BO, look }, ...rest]   // changed in another chat, with the question still up here
+      await ui.press({ key: last })
+      expect((kept['mates'] as { id: string }[]).find(one => one.id === 'bo')).toMatchObject({ look })
+      expect(await ui.find({ type: 'Text', text: /^Bobby/ })).toBeDefined()
+      await ui.unmount()
+    })
+  }
+
+  test('the question, and the list of others, show a mate as he looks now', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { mates: [ZED, BO] } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), picture = async () => (await ui.find({ type: 'Svg' }))?.props.source
+    const before = await picture()
+    kept['mates'] = [ZED, { ...BO, look: { ...LOOK, name: 'Bobby', color: 'mint' } }]   // changed in another chat
+    await clock.advance(1500)
+    expect(await ui.find({ type: 'Text', text: /Bring Bobby into this chat/ })).toBeDefined()
+    expect((await ui.find({ key: 'yes' }))?.props).toMatchObject({ label: 'Bring Bobby' })
+    expect(await picture()).not.toBe(before)
+
+    await ui.press({ key: 'other' })
+    kept['mates'] = [{ ...ZED, look: { ...ZED.look, name: 'Zoe' } }, { ...BO, look: { ...LOOK, name: 'Bobby' } }]
+    await clock.advance(1500)
+    expect((await ui.find({ key: 'bring:zed' }))?.props).toMatchObject({ label: 'Bring Zoe' })
+    await ui.unmount()
+  })
+
+  test('the question is not drawn again while nothing about him changes', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { mates: [BO] } })
+    let changes = 0
+    on('state.set', (_, e, next) => { changes += 1; return next(e) })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), before = changes
+    expect(before).toBeGreaterThan(0)
+    kept['mates'] = [{ ...BO, homes: ['elsewhere'] }]   // he went to another project: nothing to see
+    await clock.advance(5000)
+    expect(changes).toBe(before)
+    await ui.unmount()
+  })
+
+  test('what you said in another chat goes for a question that is still up here', async ($, on) => {
+    const { ui, clock, kept } = await open($, on, { mates: [BO] })
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    kept['when'] = 'always'   // "Always bring him", pressed in another chat
+    await clock.advance(1000)
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('the list of the others steps aside too when you go on working, and goes when Shellmate is turned off', async ($, on) => {
+    on('classic.UserPromptSubmit', () => ({}))
+    const { ui, clock, kept } = await open($, on, { mates: [BO, ZED] })
+    await ui.press({ key: 'other' })
+    expect(await ui.find({ key: 'bring:bo' })).toBeDefined()
+    await $.classic.UserPromptSubmit({ prompt: 'hello' })
+    await $.classic.UserPromptSubmit({ prompt: 'and another thing' })
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+
+    await $.session.start(START)   // asked again another time
+    await clock.settle()
+    await ui.press({ key: 'other' })
+    kept['when'] = 'never'   // turned off in another chat
+    await clock.advance(1000)
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('"Someone else" offers the others, not the one you were just asked about', async ($, on) => {
+    const { ui } = await open($, on, { mates: [BO, ZED] })   // asked about Zed, the latest
+    await ui.press({ key: 'other' })
+    expect(await ui.find({ key: 'bring:bo' })).toBeDefined()
+    expect(await ui.find({ key: 'bring:zed' })).toBeUndefined()
+    await ui.press({ key: 'keep' })   // back to the question
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  /** Zed, at work in another chat. */
+  const atWork = card('Zed', { mate: 'zed', title: 'Fix the till' })
+
+  test('a mate who is at work in another chat can be brought here, and leaves that one', async ($, on) => {
+    const { ui, clock, kept } = await open($, on, { mates: [BO, ZED], 'out:a': atWork })
+    expect(await ui.find({ type: 'Text', text: /Bring Bo into this chat/ })).toBeDefined()   // Zed was seen later, but Bo is free
+    await ui.press({ key: 'other' })
+    expect(await ui.find({ type: 'Text', text: /^Working$/ })).toBeDefined()
+    expect((await ui.find({ key: 'bring:zed' }))?.props).toMatchObject({ label: 'Bring Zed. He is working in another chat, and will leave it' })
+    await clock.advance(5000)
+    await ui.press({ key: 'bring:zed' })
+    await clock.advance(1500)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)   // he is here, and not there any more
+    expect(kept['out:me']).toMatchObject({ mate: 'zed', used: 5000 })
+    await ui.unmount()
+  })
+
+  test('the question says so when the only mate you have would have to leave his work', async ($, on) => {
+    const { ui, clock, kept } = await open($, on, { mates: [ZED], 'out:a': atWork })
+    expect(await ui.find({ type: 'Text', text: /will leave it to come here/ })).toBeDefined()
+    delete kept['out:a']
+    await clock.advance(1500)
+    expect(await ui.find({ type: 'Text', text: /act out what Claude is doing/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('where he may always come, a free mate comes, and one at work is not taken away until you write here', async ($, on) => {
+    on('classic.UserPromptSubmit', () => ({}))
+    const { ui, clock, kept, start } = await open($, on, { when: 'always', mates: [BO, ZED], 'out:a': atWork })
+    expect(await ui.find({ type: 'Text', text: /^Bo$/ })).toBeDefined()
+    await ui.unmount()
+
+    kept['mates'] = [ZED]
+    await start()
+    const again = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await clock.advance(1500)
+    expect(await again.find({ key: 'menu' })).toBeUndefined()
+    expect(await again.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()
+    await $.classic.UserPromptSubmit({ prompt: 'hello' })
+    await clock.advance(1500)
+    expect(await again.find({ key: 'menu' })).toBeDefined()
+    expect(await again.find({ type: 'Text', text: /Fix the till/ })).toBeUndefined()
+    await again.unmount()
+  })
+
+  test('"Someone else" with nobody else to offer is the designer, and Back is the question again', async ($, on) => {
+    const { ui } = await open($, on, { mates: [BO] })
+    await ui.press({ key: 'other' })
+    expect(await ui.find({ key: 'done' })).toBeDefined()
+    await ui.press({ key: 'back' })
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('where he may always come, your first comes by himself once he is designed in another chat, with no question first', async ($, on) => {
+    const { ui, clock, kept } = await open($, on, { when: 'always' })
+    expect(await ui.find({ key: 'design' })).toBeDefined()
+    kept['mates'] = [BO]
+    await clock.advance(1000)
+    expect(await ui.find({ key: 'yes' })).toBeUndefined()
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
     await ui.unmount()
   })
 

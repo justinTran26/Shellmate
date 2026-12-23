@@ -11,6 +11,7 @@ export const VARIANTS = Object.freeze({
   egg: ["egg"],
   idle: ["calm", "pondering", "restless"],
   talking: ["aside", "explain", "report"],
+  swarming: ["buzz", "hive"],
   waiting: ["notice", "wave", "impatient"],
   sad: ["wince", "crushed", "raincloud"],
   dizzy: ["woozy", "spinning"],
@@ -37,6 +38,7 @@ export const SPINNING_AFTER_MS = 4000;    // dizzy this long
 export const DEEP_SLEEP_AFTER_MS = 6000;
 export const LONG_REPLY_TOKENS = 40;      // a remark this long (a couple of sentences; about one in five is) is an explanation, not an aside
 export const RAINCLOUD_STREAK = 3;        // failures in a row
+export const SWARM_HIVE = 3;              // helpers at work in the background from which it is a hive
 export const SWITCH_MIN_MS = 600;         // a version that would show for less than this before the state ends is not switched to
 
 /**
@@ -81,6 +83,8 @@ export function direct(view, timing = REPLAY_TIMING) {
     case "idle": variant = f.resting ? "calm" : (f.pause > 0 ? f.pause >= LONG_THINK_MS : lasted(timing.restless)) ? "restless" : f.turnTools === 0 ? "pondering" : "calm"; break;
     // The last word of a turn is a report back to the user; before that, it is talking as it goes.
     case "talking": variant = f.reporting ? "report" : f.said >= LONG_REPLY_TOKENS ? "explain" : "aside"; break;
+    // One or two helpers out, or a crowd of them.
+    case "swarming": variant = view.babies >= SWARM_HIVE ? "hive" : "buzz"; break;
     case "waiting": variant = lasted(timing.impatient) ? "impatient" : lasted(timing.wave) ? "wave" : "notice"; break;
     case "sad": variant = f.failStreak >= RAINCLOUD_STREAK ? "raincloud" : f.sadCause === "tests" ? "crushed" : "wince"; break;
     case "dizzy": variant = f.dizzyCount >= 2 || lasted(timing.spinning) ? "spinning" : "woozy"; break;

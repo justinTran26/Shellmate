@@ -35,6 +35,47 @@ test("a permission request is shown as needing you, and says what for", () => {
   assert.equal(scene.detail, "Wants your OK to run a command");
 });
 
+test("once you have said yes he gets to work, however long the command takes", () => {
+  const { pet, after, hear, call } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("PreToolUse", call); hear("PermissionRequest", call); after(3000);
+  pet.allowed(call.tool_use_id);
+  const scene = after(60000);
+  assert.deepEqual([scene.state, scene.needsYou], ["working", false]);
+});
+
+test("a request in the middle of going in circles is still shown as needing you", () => {
+  const { pet, after, hear, call } = setup();
+  hear("UserPromptSubmit");
+  const again = id => { const one = { ...call, tool_input: { command: "curl x" }, tool_use_id: id }; hear("PreToolUse", one); return one; };
+  for (const id of ["a", "b"]) { hear("PostToolUse", { ...again(id), tool_response: { stdout: "same", stderr: "" } }); after(3000); }
+  hear("PermissionRequest", again("c"));
+  const asking = after(5000);
+  assert.deepEqual([asking.state, asking.needsYou], ["waiting", true]);
+  pet.allowed("c");
+  assert.equal(after(5000).state, "dizzy", "and dizzy once it is answered");
+});
+
+test("with helpers still at work after his turn he swarms, stays busy, and is done when they are", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", { background_tasks: [{ id: "a", type: "subagent" }, { id: "b", type: "subagent" }] });
+  const scene = after(4000);
+  assert.deepEqual([scene.state, scene.variant, scene.label, scene.detail, scene.babies], ["swarming", "buzz", "Swarming", "2 helpers still at work", 2]);
+  assert.equal(pet.isBusy, true, "the other chats see him at work, and he does not go home");
+  hear("SubagentStop", { agent_id: "a" });
+  assert.equal(after(2000).detail, "1 helper still at work");
+  hear("SubagentStop", { agent_id: "b" });
+  const done = after(600000);
+  assert.deepEqual([done.state, done.label, pet.isBusy], ["asleep", "Done", false]);
+
+  // And if their stop is never heard, he does not swarm for ever.
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", { background_tasks: [{ id: "c", type: "subagent" }] });
+  assert.equal(after(60000).state, "swarming");
+  assert.deepEqual([after(600000).state === "swarming", pet.isBusy], [false, false]);
+});
+
 test("brought in mid-turn, he starts as an egg and then joins in", () => {
   const { pet, after, hear } = setup();
   hear("UserPromptSubmit");

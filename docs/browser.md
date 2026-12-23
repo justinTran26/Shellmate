@@ -44,7 +44,8 @@ PORT=8080 npm start
    back any time.
 2. **Watch the sample.** A built-in session plays by itself, takes about two
    minutes and visits every state the pet has. (If your system asks for
-   reduced motion, it waits for you to press Play.)
+   reduced motion, it waits for you to press Play, and live and demo sessions
+   show still pictures that change only when what a pet is doing does.)
 3. **Replay a real session.** Choose **Change session**, then **Open
    transcript**, or drag the file onto the page. Claude Code keeps transcripts as `.jsonl` files under
    `~/.claude/projects/`, one folder per project. That folder is hidden: in the
@@ -106,7 +107,9 @@ npm run live:install
 ```
 
 This prints the hooks it wants to add to your Claude Code settings
-(`~/.claude/settings.json`), and adds them only if you answer yes. It also
+(`~/.claude/settings.json`), and adds them only if you answer yes. Run it
+again after updating Shellmate: a new version may listen to one more hook
+(swarming needs `SubagentStop`), and the old ones are replaced, not doubled. It also
 makes a secret, kept in `~/.shellmate/secret` and readable only by you, that
 each hook sends so the server knows the request is Claude Code's.
 
@@ -135,7 +138,7 @@ pet stays an egg, start a new session.
 
 With one session running, its pet has the page to itself. With two or more you
 get the dashboard: a small screen for each, with the pet, the project he works
-in, and a line about what he is doing. One who is waiting for you has a ring
+in, and what he is doing. One who is waiting for you has a ring
 around him and says **Needs you**. Click a pet to open him, and **Dashboard**,
 at the top, to go back; it also counts how many of the others need you.
 
@@ -154,7 +157,8 @@ open: closing or reloading it closes the small window too.
 
 Off by default. Tick **Let me answer permission prompts and questions here**
 on the page, and when Claude Code asks for permission the pet waves. Open him
-if he is on the dashboard: he shows which project it is, the whole request, every field of it, and three buttons: **Allow once**,
+if he is on the dashboard (with the keyboard, that takes you straight to the
+request): he shows which project it is, the whole request, every field of it, and three buttons: **Allow once**,
 **Deny**, and **Answer in Claude Code**. A multiple-choice question shows its
 options and **Send answer**.
 
@@ -231,8 +235,8 @@ working: a hook that cannot connect is skipped. It does say so, with a
 - The pet does not talk in the middle of a turn, only when the turn ends.
   Hooks deliver what the agent said once, at the end.
 - When you answer a prompt in Claude Code, not on the page, the pet learns
-  of it when the tool call finishes, so it may wave a little longer
-  than it should.
+  of it when the tool call finishes, so he may wave a little longer
+  than he should.
 - What a helper agent does is not shown, and its tokens are not counted.
 - If your Claude Code settings restrict HTTP hooks (`allowedHttpHookUrls`),
   the address above has to be on that list; and if the Bash sandbox is on,
@@ -249,8 +253,10 @@ Transcripts contain your code and your prompts, so Shellmate is built to keep
 them on your machine:
 
 - A transcript you open is read inside the browser tab. It is not uploaded,
-  stored or sent anywhere. The page saves two things in the browser's local
-  storage: your pet's look, and whether you turned on answering in live mode.
+  stored or sent anywhere. The page saves three things in the browser's local
+  storage: your pet's look, the pets of your projects (each under a code made
+  from the project's name), and whether you turned on answering in live mode.
+  Live mode's key is kept for the open tab only.
 - A content security policy in `index.html` (a rule the browser enforces)
   limits the page to its own origin: it may load its own scripts, styles and
   images, and talk to the server it came from, which is on this machine.

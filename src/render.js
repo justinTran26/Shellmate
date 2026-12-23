@@ -129,7 +129,7 @@ export function createRenderer(ctx) {
     const bob = guy.floats ? Math.round(Math.sin(time * 2 * pace)) + (landing ? 1 : 0) : 0;
     const breathingOut = !guy.floats && !jump && (landing || (!reaching && (((time * pace) % 2.4) + 2.4) % 2.4 > 1.4));
 
-    if (babies > 0 && toolFamily(info.tool) !== "Agent") {   // a helper is still at work somewhere
+    if (babies > 0 && toolFamily(info.tool) !== "Agent" && state !== "swarming") {   // a helper is still at work somewhere
       const mini = new Pen(a);
       helper(mini, guy, HELPER_X, -(Math.floor(time / 0.6) % 2), a, tones.b);
       stamp(ctx, mini, left, SCREEN.TOP);

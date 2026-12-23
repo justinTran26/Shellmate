@@ -25,8 +25,8 @@ export class PanelPet {
     this.isNewcomer = false;   // he hatched between turns, and nothing has happened since
   }
 
-  /** A turn is going on. */
-  get isBusy() { return this.mapper.busy; }
+  /** A turn is going on, or helpers that an earlier one sent out are still at work. */
+  get isBusy() { return this.mapper.busy || this.mapper.helpers > 0; }
 
   /** Back to an egg. What the session is in the middle of is still known. */
   lay() {
@@ -40,16 +40,21 @@ export class PanelPet {
   hatch() {
     if (this.player.pet.hatched) return;
     this.player.push({ type: "prompt" });
-    this.isNewcomer = !this.mapper.busy;
+    this.isNewcomer = !this.isBusy;
     if (this.isNewcomer) this.player.push({ type: "turn_end" });
   }
 
   /** One thing that happened, in the shape of a hook payload (see live.js). */
   hear(payload) {
-    const { events } = this.mapper.map(payload);
+    const { events } = this.mapper.map(payload, this.now());
     if (payload.hook_event_name === "SessionEnd" && payload.reason === "clear") { this.lay(); return; }   // a new conversation, a new egg
     if (events.length) this.isNewcomer = false;
     for (const event of events) this.player.push(event);
+  }
+
+  /** A call has been allowed, by you or by the rules, and runs now: he stops waiting for you and gets to work. */
+  allowed(toolUseId) {
+    for (const event of this.mapper.allowed(toolUseId)) this.player.push(event);
   }
 
   /** @param {{ context?: number, window?: number, spent?: number }} usage tokens in context, the size of the window, and tokens newly spent */
@@ -65,6 +70,7 @@ export class PanelPet {
    *   mood: number, energy: number, fullness: number, label: string, detail: string, needsYou: boolean }}
    */
   scene() {
+    for (const event of this.mapper.tidy(this.now())) this.player.push(event);
     this.player.step();
     const snapshot = this.player.snapshot(), view = this.stage.show(snapshot, this.now()), { label, detail } = caption(view);
     const scene = {

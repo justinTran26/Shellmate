@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { DETAIL_MAX, PREVIEWS, STATE_LABELS, caption, describeEvent, formatClock, shortTarget, toolName } from "../src/labels.js";
+import { ASK_FAILED, DETAIL_MAX, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
 import { STATES } from "../src/pet.js";
 
 test("every state has a label, and every preview is a real state", () => {
@@ -80,6 +80,27 @@ test("caption: calls running at once are counted, and a permission request says 
   assert.equal(caption({ state: "sick", facts: { sickCause: "" }, act: { variant: "thermometer" } }).detail, "An API error ended the turn");
 });
 
+test("on a small screen the state and its detail come apart, and one who waits says only what he wants", () => {
+  assert.deepEqual(tileCaption({ state: "asleep", act: { variant: "nap" } }), { state: "Asleep", detail: "Finished its turn" });
+  assert.deepEqual(tileCaption({ state: "working", tool: "Edit", target: "src/cart.js" }), { state: "Editing", detail: "src/cart.js" });
+  assert.deepEqual(tileCaption({ state: "working", tool: "TodoWrite", target: "" }), { state: "Updating its to-do list", detail: "" });
+  const asking = { state: "waiting", tool: "", asking: { tool: "Bash", target: "npm publish" }, act: { variant: "notice" } };
+  assert.deepEqual(tileCaption(asking), { state: "Wants your OK to run a command", detail: "" }, "the flag already says that he waits");
+});
+
+test("a click that did not get through is said for as long as the request stands, with the countdown", () => {
+  const ask = { kind: "permission", tool: "Bash", complete: true };
+  assert.equal(askNote(ask, 30), "Claude Code asks you itself in 30 s.");
+  assert.equal(askNote(ask, 30, true), ASK_FAILED + " Claude Code asks you itself in 30 s.");
+});
+
+test("what a screen reader is told when somebody asks", () => {
+  const title = askTitle({ kind: "permission", tool: "Bash" }, "shop");
+  assert.equal(askSpoken(title), "Wants your OK to run a command in shop. Answer beside the pet, or in Claude Code.");
+  assert.equal(needsYouNote("Wren", title), "Wren needs you. Wants your OK to run a command in shop.");
+  assert.equal(needsYouNote("Wren"), "Wren needs you.");
+});
+
 test("describeEvent covers every event type without throwing", () => {
   for (const type of EVENT_TYPES) assert.doesNotThrow(() => describeEvent({ t: 0, type }));
   assert.equal(describeEvent({ type: "tool_start", tool: "Read", target: "a.js" }), "Reading a.js");
@@ -116,6 +137,15 @@ test("describeEvent: a call that simply worked needs no second line; what went w
   assert.equal(describeEvent({ type: "tool_end", tool: "Read", target: "a.js", cancelled: true }), "Cut short: reading a.js");
 });
 
+test("swarming says how many helpers are still out, and the pop-out button says what a click does now", () => {
+  assert.deepEqual(cap({ state: "swarming", babies: 1, act: { variant: "buzz" } }), { label: "Swarming", detail: "1 helper still at work" });
+  assert.deepEqual(cap({ state: "swarming", babies: 4, act: { variant: "hive" } }), { label: "Swarming", detail: "4 helpers still at work" });
+  assert.equal(cap({ state: "swarming", babies: 0, act: { variant: "buzz" } }).detail, "Helpers are still at work");
+  assert.deepEqual(tileCaption({ state: "swarming", babies: 2, act: { variant: "buzz" } }).state, "Swarming");
+  assert.deepEqual(POP_OUT.out[0], "Pop out");
+  assert.notEqual(POP_OUT.out[1], POP_OUT.back[1]);
+});
+
 test("describeEvent: who did what", () => {
   assert.equal(describeEvent({ type: "prompt" }), "You sent a prompt");
   assert.equal(describeEvent({ type: "prompt", queued: true }), "You sent a message mid-turn");
@@ -123,8 +153,11 @@ test("describeEvent: who did what", () => {
   assert.equal(describeEvent({ type: "prompt", from: "agent" }), "Another agent sent instructions");
   assert.equal(describeEvent({ type: "turn_end" }), "Finished its turn");
   assert.equal(describeEvent({ type: "turn_end", interrupted: true }), "You stopped it");
+  assert.equal(describeEvent({ type: "turn_end", helpers: 2 }), "Finished its turn, with 2 helpers still at work");
+  assert.equal(describeEvent({ type: "turn_end", helpers: 0 }), "Finished its turn");
+  assert.deepEqual([describeEvent({ type: "helpers", count: 1 }), describeEvent({ type: "helpers", count: 0 })], [null, "Its helpers have finished"]);
   assert.equal(describeEvent({ type: "waiting" }), "Asked for your go-ahead");
-  assert.equal(describeEvent({ type: "waiting", tool: "Write", target: "a.js" }), "Asked your OK to write a file");
+  assert.equal(describeEvent({ type: "waiting", tool: "Write", target: "a.js" }), "Asked for your OK to write a file");
   assert.equal(describeEvent({ type: "error" }), "An API error stopped the turn");
   assert.equal(describeEvent({ type: "error", reason: "rate_limit" }), "Hit a rate limit");
 });

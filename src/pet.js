@@ -8,7 +8,7 @@ export { PARTY_MS, SAD_MS, TALK_MAX_MS, TALK_MIN_MS, TALK_MS_PER_TOKEN } from ".
 
 /** Every state the pet can be in. Earlier entries win when several apply. */
 export const STATES = Object.freeze([
-  "egg", "party", "sick", "dizzy", "sad", "waiting", "working", "talking", "idle", "asleep",
+  "egg", "party", "waiting", "sick", "dizzy", "sad", "working", "talking", "swarming", "idle", "asleep",
 ]);
 
 /** Mood starts full. Each failed call knocks this much off, */
@@ -35,6 +35,7 @@ export class Pet {
     this.partyUntil = -1; this.sadUntil = -1; this.talkUntil = -1; this.talkSince = 0; this.lastTurnEnd = 0;
     this.stack = []; this.asks = []; this.loops = new LoopDetector(); this.mood = 1;
     this.fullness = 0; this.spent = 0; this.babies = 0;
+    this.swarm = 0; this.swarmSince = 0; this.swarmEnd = 0;   // helpers still at work in the background, whose turn it is or not
     this.passed = 0; this.failed = 0; this.dizzyCount = 0;
     // Facts the director uses to choose between versions of an animation.
     this.lastEventAt = 0; this.quietSince = 0; this.waitingSince = 0; this.sickSince = 0; this.dizzySince = 0;
@@ -126,14 +127,18 @@ export class Pet {
       case "compact": if (typeof e.contextUsed !== "number") this.fullness *= 0.3; seen = false; break;
       case "turn_end":
         this.#rest(t);
+        // Live says how many helpers are still out. A replay does not know, and the count stands as it was.
+        if (e.helpers !== undefined) this.#send(t, e.helpers);
         break;
+      // Live only: a helper in the background has finished, or the count was found to be different.
+      case "helpers": this.#send(t, e.count); break;
       case "error":
         this.#rest(t);
         this.sick = true; this.sickSince = t; this.errors++; this.sickCause = e.reason || "";
         break;
       case "session_end":
         this.#rest(t);
-        this.ended = true;
+        this.ended = true; this.swarm = 0;
         if (!this.sick) { this.partyUntil = t + PARTY_MS; this.partyCause = "end"; }
         break;
       default: seen = false;
@@ -144,6 +149,14 @@ export class Pet {
   #wake(t) {
     if (!this.hatched) this.hatchedAt = t;
     this.turnActive = true;
+  }
+
+  /** So many helpers are at work in the background now. */
+  #send(t, count) {
+    const swarm = Number.isInteger(count) && count > 0 ? count : 0;
+    if (swarm && !this.swarm) this.swarmSince = t;
+    if (!swarm && this.swarm) this.swarmEnd = t;
+    this.swarm = swarm;
   }
 
   #ask(t, ask) {
@@ -175,12 +188,15 @@ export class Pet {
   stateAt(t) {
     if (!this.hatched) return "egg";
     if (t < this.partyUntil) return "party";
+    // Being stuck until you answer matters more than how it feels: dizzy and sick can last, and would hide it.
+    if (this.waiting) return "waiting";
     if (this.sick) return "sick";
     if (this.dizzy) return "dizzy";
     if (t < this.sadUntil) return "sad";
-    if (this.waiting) return "waiting";
     if (this.active) return "working";
     if (t < this.talkUntil) return "talking";
+    // His own turn is over, and the helpers he sent out are still at it: he is not done, and not thinking either.
+    if (this.swarm > 0 && !this.turnActive) return "swarming";
     // Thinking only while a turn is in progress. Once it is over there is nothing to think about: it dozes off
     // (live, after resting for a while: see restingAt).
     return this.turnActive || this.restingAt(t) ? "idle" : "asleep";
@@ -188,8 +204,11 @@ export class Pet {
 
   /** Live only: the turn is over and the pet is still up, before it dozes off. */
   restingAt(t) {
-    return !this.turnActive && !this.ended && this.hatched && t < this.lastTurnEnd + this.dozeAfter;
+    return !this.turnActive && !this.ended && this.hatched && t < this.#over + this.dozeAfter;
   }
+
+  /** When there was last anything going on: the turn ended, and the last helper came back. */
+  get #over() { return Math.max(this.lastTurnEnd, this.swarmEnd); }
 
   /** How long (ms) the pet has been in the state it is in at time t. */
   sinceAt(t) {
@@ -202,7 +221,8 @@ export class Pet {
       case "waiting": return t - this.waitingSince;
       case "working": return t - this.active.t;
       case "talking": return t - this.talkSince;
-      case "asleep": return t - Math.max(this.lastTurnEnd + (this.ended ? 0 : this.dozeAfter), this.partyUntil, this.sadUntil, this.talkUntil);
+      case "swarming": return t - Math.max(this.swarmSince, this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil);
+      case "asleep": return t - Math.max(this.#over + (this.ended ? 0 : this.dozeAfter), this.partyUntil, this.sadUntil, this.talkUntil);
       // Thinking began when the last thing on screen finished. Steps that show nothing (silent thinking, a helper's work) do not restart it.
       default: return t - Math.max(this.quietSince, this.partyUntil, this.sadUntil, this.talkUntil);
     }

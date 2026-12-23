@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -153,6 +153,18 @@ test("install --yes writes the hooks and makes a secret only this user can read;
   assert.match(run("status").stdout, /not installed/);
   assert.match(run("uninstall", "--yes").stdout, /Nothing to remove/);
   assert.equal(readFileSync(file, "utf8").endsWith("\n"), true);
+});
+
+test("a settings file that is a link stays one, and the file it leads to is changed", { skip: process.platform === "win32" }, t => {
+  const { file, run, read } = sandbox(t, OTHERS), real = join(file, "..", "..", "dotfiles.json");
+  renameSync(file, real);
+  symlinkSync(real, file);
+  assert.equal(run("install", "--yes").status, 0);
+  assert.equal(lstatSync(file).isSymbolicLink(), true);
+  assert.ok(countHooks(JSON.parse(readFileSync(real, "utf8"))) > 0);
+  assert.equal(run("uninstall", "--yes").status, 0);
+  assert.equal(lstatSync(file).isSymbolicLink(), true);
+  assert.deepEqual(read(), OTHERS);
 });
 
 test("install makes the settings file when there is none, and --settings picks another", t => {

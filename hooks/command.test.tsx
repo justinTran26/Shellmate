@@ -18,7 +18,7 @@ describe('/shellmate', () => {
     await ui.press({ key: 'done' })
     expect(await ui.find({ key: 'menu' })).toBeDefined()
     expect(kept['when']).toBe('ask')   // you asked for him, so it is on again
-    expect(await say($, 'hide')).toMatch(/left this chat/)
+    expect(await say($, 'hide')).toMatch(/sent home from this chat/)
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     await say($, '')   // and back, with nothing to choose
     expect(await ui.find({ key: 'menu' })).toBeDefined()
@@ -45,6 +45,132 @@ describe('/shellmate', () => {
     await clock.advance(1500)
     expect(await count()).toBe(2)
     await ui.unmount()
+  })
+
+  for (const [before, after] of [['always', 'always'], ['ask', 'ask'], [undefined, 'ask']] as const) {
+    test(`turned off and on again, it is as it was: ${before ?? 'never set'}`, async ($, on) => {
+      const { clock, kept } = engine(on, { store: { mates: WELCOME.mates, ...(before && { when: before }) } })
+      await $.session.start(START)
+      await clock.settle()
+      for (const back of ['', 'on']) {
+        await say($, 'off')
+        await say($, 'off')   // once more changes nothing
+        expect(kept['when']).toBe('never')
+        await say($, back)
+        expect(kept['when']).toBe(after)
+      }
+    })
+  }
+
+  test('"ask" still means ask, whatever it was before it was turned off', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    await say($, 'off')
+    expect(await say($, 'ask')).toMatch(/asks in each new chat/)
+    expect(kept['when']).toBe('ask')
+    await say($, 'off')
+    await say($, '')
+    expect(kept['when']).toBe('ask')
+  })
+
+  test('"/shellmate" turns it on again where he cannot be shown, as it says when it is turned off', async ($, on) => {
+    const { clock, kept } = engine(on, { surfaces: ['terminal'], store: { ...WELCOME } })
+    await $.session.start({ ...START, surface: 'terminal' })
+    await clock.settle()
+    expect(await say($, 'off')).toMatch(/Type \/shellmate to turn it on again/)
+    expect(await say($, '')).toMatch(/by himself/)
+    expect(kept['when']).toBe('always')
+    expect(await say($, '')).toMatch(/desktop app/)   // on already: all there is to say is where he lives
+  })
+
+  test('designing a mate while it is off turns it on the way it was', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await say($, 'off')
+    await say($, 'design')
+    expect(kept['when']).toBe('never')   // not yet: you may still go back
+    await ui.press({ key: 'done' })
+    expect(kept['when']).toBe('always')
+    await ui.unmount()
+  })
+
+  test('a mate sent home stays home when you look at the designer and go back, also where he may always come', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await say($, 'hide')
+    await say($, 'design')
+    await ui.press({ key: 'back' })
+    await clock.advance(1500)
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()   // no question, and he has not walked back in
+    await ui.unmount()
+  })
+
+  test('turning it off closes the designer too', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await say($, 'design')
+    expect(await ui.find({ key: 'done' })).toBeDefined()
+    await say($, 'off')
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('"ask" asks: he does not walk in, the question gets its time again, and a no in this chat stands', async ($, on) => {
+    on('classic.UserPromptSubmit', () => ({}))
+    const { clock } = engine(on, { store: { mates: WELCOME.mates } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'one' })   // one more and the question would step aside
+    expect(await say($, 'ask')).toMatch(/asks in each new chat/)
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()
+    await $.classic.UserPromptSubmit({ prompt: 'two' })
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
+    await ui.press({ key: 'no' })
+    await say($, 'ask')
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('with no mate to bring, "always" promises nothing yet and opens the designer', async ($, on) => {
+    const { clock, kept } = engine(on)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await say($, 'always')).toMatch(/above the message box/)
+    expect(await ui.find({ key: 'done' })).toBeDefined()
+    expect(kept['when']).toBe('always')
+    await ui.unmount()
+  })
+
+  test('brings him back from another chat you used him in', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    await clock.advance(5000)
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await clock.advance(1000)
+    kept['out:a'] = card('Bo', { mate: 'bo', used: clock.now(), at: clock.now() })
+    await clock.advance(1500)
+    expect(await ui.find({ key: 'menu' })).toBeUndefined()
+    await say($, '')
+    await clock.advance(1500)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('sending nobody home says so', async ($, on) => {
+    const { clock } = engine(on, { store: { mates: WELCOME.mates } })
+    await $.session.start(START)
+    await clock.settle()
+    expect(await say($, 'hide')).toMatch(/No Shellmate is in this chat/)
   })
 
   test('does not guess at a word it does not know', async ($, on) => {

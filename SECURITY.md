@@ -38,11 +38,12 @@ your machine:
 - The plugin (`hooks/register.tsx`) watches the session it runs in and changes
   nothing in it: it cannot allow, deny or answer for you. It makes no network
   requests. In its own store, a file in your Claude Code folder, it keeps
-  when to ask you and the mates you designed, each with codes made from
-  the names of the projects he comes to. While a session is in use, it also
+  when to ask you (and what that was before you turned Shellmate off) and the
+  mates you designed, each with codes made from the names of the projects he
+  comes to. While a session is in use, it also
   keeps a card there so that your other sessions can show its mate: his look,
   the name of the project's folder, the chat's title as the app shows it, the
-  app's id for the chat, when it was last busy, and what he is doing in a few
+  app's id for the chat, when you last used it and it was last busy, and what he is doing in a few
   words, such as "Running the tests", with the name of the tool. Never a prompt,
   a file, a command or its output, though a title may be made from what you
   asked. The card is removed when the session ends or has been quiet for 15

@@ -49,13 +49,17 @@ export function toolName(tool) {
 
 export const STATE_LABELS = Object.freeze({
   egg: "Waiting to hatch", party: "Party!", sick: "Feeling sick", dizzy: "Dizzy", sad: "Oops",
-  waiting: "Waiting for you", working: "Working", talking: "Talking", idle: "Thinking", asleep: "Asleep",
+  waiting: "Waiting for you", working: "Working", talking: "Talking", swarming: "Swarming", idle: "Thinking", asleep: "Asleep",
 });
 
 export const STATE_DETAILS = Object.freeze({
   sick: "An API error ended the turn", dizzy: "Going in circles: same call, same answer", sad: "That one failed",
   waiting: "Needs your go-ahead", party: "Something went right", asleep: "Finished its turn",
+  swarming: "Helpers are still at work",
 });
+
+/** How many helpers are still out, for under "Swarming". */
+export const helpersOut = count => (count === 1 ? "1 helper still at work" : count + " helpers still at work");
 
 /** For a mate who has just come, before anything has happened. */
 export const NEWCOMER = Object.freeze({ label: "Ready", detail: "Waiting for your next prompt" });
@@ -76,7 +80,7 @@ export const VARIANT_DETAILS = Object.freeze({
 });
 
 const PREVIEW_NAMES = Object.freeze({
-  egg: "Egg", idle: "Thinking", talking: "Talking", waiting: "Waiting", sad: "Oops",
+  egg: "Egg", idle: "Thinking", talking: "Talking", swarming: "Swarming", waiting: "Waiting", sad: "Oops",
   dizzy: "Dizzy", sick: "Sick", party: "Party", asleep: "Asleep",
 });
 
@@ -90,7 +94,7 @@ export const PREVIEWS = Object.freeze([
   ...["egg", "idle", "talking"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
   ...Object.entries(TOOL_VARIANTS).flatMap(([tool, variants]) => variants.map(v => [`working:${tool}:${v}`, `${PREVIEW_TOOLS[tool] || tool}: ${v}`])),
   ["working:Other:busy", "Other tool: busy"],
-  ...["waiting", "sad", "dizzy", "sick", "party", "asleep"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
+  ...["swarming", "waiting", "sad", "dizzy", "sick", "party", "asleep"].flatMap(state => VARIANTS[state].map(v => [`${state}::${v}`, `${PREVIEW_NAMES[state]}: ${v}`])),
 ]);
 
 /** The longest "what it is working on" text, in characters: it has one line under the pet. */
@@ -187,6 +191,7 @@ export function caption(view) {
       return { label: STATE_LABELS.waiting, detail: "Wants " + permission(view.asking.tool), full: what ? "Wants " + permission(view.asking.tool) + ": " + what : "" };
     }
   }
+  if (view.state === "swarming" && view.babies > 0) return { label: STATE_LABELS.swarming, detail: helpersOut(view.babies), full: "" };
   // Live only: the turn is over and it has not dozed off yet.
   if (view.state === "idle" && facts.resting) return { label: "Your turn", detail: STATE_DETAILS.asleep, full: "" };
   if (view.state === "sick" && facts.sickCause === "rate_limit") {
@@ -195,10 +200,13 @@ export function caption(view) {
   return { label: STATE_LABELS[view.state] || "", detail: VARIANT_DETAILS[variant] || STATE_DETAILS[view.state] || "", full: "" };
 }
 
-/** The caption in one short line, for a small screen. There, a pet who waits for you has a flag that says so. */
-export function shortCaption(view) {
+/**
+ * The caption for a small screen, in two parts, since they share a line only where there is room (see .doing in
+ * styles.css). There, a pet who waits for you has a flag that says so, so what he wants is all there is to add.
+ */
+export function tileCaption(view) {
   const { label, detail } = caption(view);
-  return view.state === "waiting" && detail ? detail : detail ? label + " · " + detail : label;
+  return view.state === "waiting" && detail ? { state: detail, detail: "" } : { state: label, detail };
 }
 
 /**
@@ -223,9 +231,10 @@ export function describeEvent(e, { full = false } = {}) {
       if (e.ok === false) return tests ? "The tests failed" : "Failed: " + lowerFirst(doingLine(e.tool || "a tool", e.target, full, e.kind));
       return tests ? "The tests passed" : null;
     }
-    case "waiting": return e.done ? null : e.tool ? "Asked " + permission(e.tool) : "Asked for your go-ahead";
+    case "waiting": return e.done ? null : e.tool ? "Asked for " + permission(e.tool) : "Asked for your go-ahead";
     case "compact": return "Context compacted to make room";
-    case "turn_end": return e.interrupted ? "You stopped it" : "Finished its turn";
+    case "turn_end": return e.interrupted ? "You stopped it" : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
+    case "helpers": return e.count > 0 ? null : "Its helpers have finished";
     case "error": return e.reason === "rate_limit" ? "Hit a rate limit" : "An API error stopped the turn";
     case "session_end": return "Session ended";
     default: return null;
@@ -237,7 +246,7 @@ export function describeEvent(e, { full = false } = {}) {
 /** What the session panel says while a running session is being followed. */
 export const LIVE = Object.freeze({
   connecting: "Connecting to Shellmate's server\u2026",
-  noServer: "Live mode needs Shellmate's own server. Run npm start in the project folder and open the address it prints. Trying again\u2026",
+  noServer: "Live mode needs Shellmate's own server. Run npm start in the project folder and open the link it prints. Trying again\u2026",
   needsLink: "Live mode needs the full link that npm start printed, the one with #key= in it. It is new each time the server starts: open the latest one.",
   lost: "Lost the connection to Shellmate's server. Trying again\u2026",
   notInstalled: "Listening, but Claude Code has not been told to post to Shellmate yet. In the project folder, run: npm run live:install",
@@ -253,14 +262,26 @@ export const dashboardLabel = waiting => "Dashboard" + (waiting ? " · " + waiti
 /** The buttons under a question the pet is passing on. */
 export const ASK_BUTTONS = Object.freeze({ allow: "Allow once", deny: "Deny", send: "Send answer", pass: "Answer in Claude Code" });
 
+/** Read out by a screen reader when somebody other than the pet on screen starts waiting for you; `what` as askTitle has it. */
+export const needsYouNote = (name, what = "") => name + " needs you." + (what ? " " + what + "." : "");
+
 /** What a pending request is, in a line: "Wants your OK to run a command", "Asked you a question"; and in which project, if given. */
 export function askTitle(ask, project = "") {
   return (ask.kind === "question" ? ASKS.AskUserQuestion : "Wants " + permission(ask.tool)) + (project ? " in " + project : "");
 }
 
-/** The small print under the buttons: what cannot be judged from here, and when Claude Code takes the question back. */
-export function askNote(ask, secondsLeft) {
-  const parts = [];
+/** Read out by a screen reader when the pet on screen asks: what, and where the buttons are. */
+/** The button that puts the pets in a small window of their own, and takes them back: what it says, and what a click does. */
+export const POP_OUT = Object.freeze({ out: ["Pop out", "Show the pets in a small window of their own"], back: ["Put back", "Close the small window"] });
+
+export const askSpoken = title => title + ". Answer beside the pet, or in Claude Code.";
+
+/** A click the server did not take. */
+export const ASK_FAILED = "That did not get through. Try again, or answer in Claude Code.";
+
+/** The small print under the buttons: whether the last click failed, what cannot be judged from here, and when Claude Code takes the question back. */
+export function askNote(ask, secondsLeft, failed = false) {
+  const parts = failed ? [ASK_FAILED] : [];
   if (ask.kind === "permission" && !ask.complete) parts.push("This is too long to show in full, so it can only be allowed in Claude Code.");
   parts.push(secondsLeft > 0 ? "Claude Code asks you itself in " + secondsLeft + " s." : "Claude Code is asking you itself now.");
   return parts.join(" ");
@@ -280,22 +301,25 @@ export const PLUGIN = Object.freeze({
   command: "Bring your Shellmate into this chat, or design a new one",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
-  ask: name => "Bring " + name + " into this chat?", asking: "He will act out what Claude is doing.", someone: "Someone else", always: "Always",
+  ask: name => "Bring " + name + " into this chat?", asking: isBusy => (isBusy ? "He is working in another chat, and will leave it to come here." : "He will act out what Claude is doing."), someone: "Someone else", always: "Always bring him",
   swapping: "Who should be here?",
-  bring: name => "Bring " + name, designFirst: "Design your Shellmate", designNew: "Design a new one",
-  notNow: "Not now", neverAsk: "Never", keep: name => "Keep " + name, more: count => "+" + count + " more",
-  designing: "Design your Shellmate", editing: name => "Change " + name,
+  bring: name => "Bring " + name, atWork: "Working", busy: label => label + ". He is working in another chat, and will leave it", designFirst: "Design your Shellmate", designNew: "Design a new one",
+  notNow: "Not now", neverAsk: "Never ask again", keep: name => "Keep " + name, more: count => "+" + count + " more",
+  designing: "Design your Shellmate", editing: name => "Change " + name + "'s look",
   name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", hatch: "Hatch", save: "Save",
   preview: "What your Shellmate looks like so far", egg: "An egg, waiting",
-  menu: name => name + ": show or hide what you can do", edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
-  needsYou: "Needs you",
-  goTo: (where, label) => `${where}. ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.",
-  left: name => name + " has left this chat. /shellmate brings him back, and /shellmate off turns Shellmate off everywhere.",
+  menu: (name, isOpen) => name + (isOpen ? ": hide what you can do" : ": show what you can do"), edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
+  needsYou: "Needs you", mine: (name, needsYou) => (needsYou ? name + " needs you" : name), line: (name, label) => name + ": " + label,
+  others: "In other chats", who: name => name + " ·",
+  needing: count => count + (count === 1 ? " needs you" : " need you"),
+  goTo: (where, name, label) => `${where}. ${name}: ${label}. Go to this chat`, noWay: "Shellmate could not open that chat.", notSaved: "Shellmate could not save your mates.",
+  nobody: "No Shellmate is in this chat. /shellmate brings one in.",
+  left: name => (name || "Your Shellmate") + " was sent home from this chat. /shellmate brings him back, and /shellmate off turns Shellmate off everywhere.",
   on: "Shellmate is on, and asks in each new chat.",
-  willCome: "Your mate now comes to every chat by himself. /shellmate ask makes him ask again.",
-  off: "Shellmate is off in every chat. Type /shellmate whenever you want him back.",
+  willCome: "Your Shellmate now comes to every chat by himself. /shellmate ask makes him ask again.",
+  off: "Shellmate is off in every chat. Type /shellmate to turn it on again.",
   look: "Look above the message box.",
-  desktopOnly: "Shellmates live in the Claude desktop app. This session is not open there.",
+  desktopOnly: "Shellmates live in the Claude desktop app. This chat is not open there.",
   unknown: what => `Shellmate does not know "${what}". Try /shellmate, or /shellmate design, hide, ask, always or off.`,
 });
 
