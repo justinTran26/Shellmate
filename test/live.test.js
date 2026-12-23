@@ -426,3 +426,30 @@ test("a request whose call was never seen to start stops waiting when its batch 
   const { events } = mapper.map({ hook_event_name: "PostToolBatch", session_id: "s", tool_calls: [{ ...call, tool_use_id: "t1", tool_response: "ok" }] });
   assert.deepEqual(events, [{ type: "waiting", id: waitId, done: true }]);
 });
+
+test("a helper that asks about two things at once waits for you until you have answered both", () => {
+  const mapper = new HookMapper(), by = { agent_id: "a1" }, pages = [1, 2].map(n => ({ tool_name: "WebFetch", tool_input: { url: `https://example.com/${n}` } }));
+  pages.forEach((page, i) => mapper.map(post("PreToolUse", { ...page, ...by, tool_use_id: "w" + i })));
+  const [first, second] = pages.map(page => mapper.map(post("PermissionRequest", { ...page, ...by })).waitId);
+  const over = events => events.filter(e => e.type === "waiting" && e.done).map(e => e.id);
+  assert.deepEqual(over(mapper.map(post("PostToolUse", { ...pages[0], ...by, tool_use_id: "w0", tool_response: "" })).events), [first]);
+  assert.deepEqual(mapper.map(post("Notification", { notification_type: "permission_prompt" })).events, [], "it is already shown");
+  assert.deepEqual(over(mapper.map(post("PostToolUse", { ...pages[1], ...by, tool_use_id: "w1", tool_response: "" })).events), [second]);
+});
+
+test("a helper that is stopped while it asks no longer needs you", () => {
+  const mapper = new HookMapper(), by = { agent_id: "a1" }, ask = { tool_name: "Bash", tool_input: { command: "ls" } };
+  mapper.map(post("PreToolUse", { ...ask, ...by, tool_use_id: "h1" }));
+  const { waitId } = mapper.map(post("PermissionRequest", { ...ask, ...by }));
+  mapper.map(post("PermissionRequest", { ...ask, agent_id: "a2" }));
+  assert.deepEqual(mapper.map(post("SubagentStop", by)).events, [{ type: "waiting", id: waitId, done: true }], "the other one still asks");
+  assert.deepEqual(mapper.allowed("h1"), []);
+});
+
+test("somebody who comes in late can hear which calls are going on: the session's own, not a helper's, nor one that is over", () => {
+  const mapper = new HookMapper();
+  const events = mapAll(mapper, [pre("t1", "Read", { file_path: "a.js" }), pre("t2", "Bash", { command: "npm test" }), pre("h1", "Grep", { pattern: "x" }, { agent_id: "a1" }), done("t1", "Read", { file_path: "a.js" }, "")]);
+  assert.deepEqual(mapper.begun, events.filter(e => e.type === "tool_start" && e.target === "npm test"));
+  mapper.map(post("Stop"));
+  assert.deepEqual(mapper.begun, []);
+});

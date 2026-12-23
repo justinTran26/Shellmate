@@ -3,7 +3,8 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { DETAIL_MAX } from '../src/labels.js'
 import { OTHERS_MAX, REST_MS, ROOM } from '../src/mates.js'
-import { BAND, BO, HERE, START, THERE, WELCOME, card, engine } from './testkit'
+import { HATCH_SHOW_MS } from '../src/svg.js'
+import { BAND, BO, HERE, START, THERE, WELCOME, card, engine, pictures } from './testkit'
 
 describe('the mates', () => {
   test('of your other sessions stand beside yours, and leave when their session does', async ($, on) => {
@@ -11,18 +12,18 @@ describe('the mates', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(3)
+    expect(await pictures(ui)).toHaveLength(3)
     expect((await ui.find({ type: 'Text', text: /^Needs you$/ }))?.props).toMatchObject({ color: 'warning' })
 
     delete kept['out:a']
     await clock.advance(1000)
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(2)
+    expect(await pictures(ui)).toHaveLength(2)
     await clock.advance(60000)   // the other one's session stopped without a word
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)
+    expect(await pictures(ui)).toHaveLength(1)
     await ui.unmount()
   })
 
-  test('a click on another one takes you to his chat, and opens nothing else', async ($, on) => {
+  test('a click on another one takes you to his chat, and opens nothing else', { timeoutMs: 15000 }, async ($, on) => {
     const { seen, clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { link: THERE, title: 'Fix the till' }), 'out:b': card('Fig', { since: 2, link: 'https://evil.example' }) } })
     await $.session.start(START)
     await clock.settle()
@@ -33,10 +34,11 @@ describe('the mates', () => {
     const inside = async (key: string) => JSON.stringify((await ui.find({ key }))?.children ?? '')
     expect(await inside('go:a')).toMatch(/"type":"Svg"/)
     expect(await inside('go:a')).toMatch(/<animate /)
-    expect(await inside('go:a')).not.toMatch(/"isInteractive":true/)
-    const [mine, ...others] = (await ui.findAll({ type: 'Svg' })).map(svg => [svg.props['alt'], Boolean(svg.props['isInteractive'])])
-    expect(mine![1]).toBe(true)   // yours looks up when you point at him, and so does one there is no way to
-    expect(others.sort()).toEqual([['Fig', true], ['Zed', false]])
+    // Yours looks up when you point at him, once he is out of his egg, and so does one there is no way to.
+    for (const out = Date.now() + HATCH_SHOW_MS + 100; Date.now() < out;) await clock.settle()   // he goes by the real time
+    await clock.advance(250)
+    for (const key of ['pet:mine', 'pet:b']) expect(await inside(key)).toMatch(/"display":"none"\},"hover":\{"display":"flex"\}/)
+    expect(await inside('go:a')).not.toMatch(/"hover"/)
     await ui.press({ key: 'go:a' })
     expect(seen.ran).toEqual([['open', 'claude://code/continue?session=' + THERE]])
     expect(kept['out:me']).toMatchObject({ link: HERE })
@@ -86,7 +88,7 @@ describe('the mates', () => {
     expect((await ui.find({ key: 'menu' }))?.children).toMatchObject([{ type: 'Box' }])   // without one the app draws it over the line below
     for (const id of ['b', 'c']) kept['out:' + id] = card('Fig ' + id, { at: clock.now() })
     await clock.advance(1000)
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(4)
+    expect(await pictures(ui)).toHaveLength(4)
     expect(await ui.find({ type: 'Text', text: /more$/ })).toBeUndefined()
     await ui.unmount()
   })
@@ -96,7 +98,7 @@ describe('the mates', () => {
     const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO], 'out:a': card('Zed', { title: 'Fix the till' }) } })
     await $.session.start(START)
     await clock.settle()
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await ui.findAll({ type: 'Svg' })).length
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await pictures(ui)).length
     expect(await count()).toBe(2)
     await ui.press({ key: 'menu' })
     await ui.press({ key: 'swap' })
@@ -122,7 +124,7 @@ describe('the mates', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'desktop' })
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1 + OTHERS_MAX)
+    expect(await pictures(ui)).toHaveLength(1 + OTHERS_MAX)
     for (const text of [/the urgent one/, /chat 999/, /^\+996 more$/]) expect(await ui.find({ type: 'Text', text })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /chat 7$/ })).toBeUndefined()
     await ui.unmount()
@@ -133,7 +135,7 @@ describe('the mates', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 70 }, surface: 'desktop' })
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(2)
+    expect(await pictures(ui)).toHaveLength(2)
     expect((await ui.find({ type: 'Text', text: /^\+2 more$/ }))?.props).toMatchObject({ dimColor: true })
     expect(await ui.find({ type: 'Text', text: /need/ })).toBeUndefined()
     for (const id of ['a', 'b']) kept['out:' + id] = card(id, { at: clock.now() }, { needsYou: true })
@@ -191,7 +193,7 @@ describe('the mates', () => {
 
     kept['out:a'] = { ...card('Zed'), at: clock.now() }   // another chat is at work: that is still worth seeing
     await clock.advance(1000)
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)
+    expect(await pictures(ui)).toHaveLength(1)
 
     await $.classic.UserPromptSubmit({ prompt: 'hello again' })
     await clock.advance(300)
@@ -221,7 +223,7 @@ describe('the mates', () => {
     await $.classic.UserPromptSubmit({ prompt: 'back to this one' })
     await clock.advance(1500)
     expect(await isHere()).toBe(true)
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)   // now it is the other one that he has left
+    expect(await pictures(ui)).toHaveLength(1)   // now it is the other one that he has left
 
     there({ used: clock.now() })
     await clock.advance(1500)
@@ -462,6 +464,20 @@ describe('the mates', () => {
     await $.session.start(START)
     await clock.advance(1500)
     expect(kept['out:me']).toMatchObject({ scene: { stuffed: true } })   // 100,000 of 200,000 is half, but he has room for 120,000
+  })
+
+  test('no picture is in a frame of its own, which is empty for a moment whenever he does something else', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed', { link: THERE }), 'out:b': card('Fig'), 'egg:c': card('', { mate: '' }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), framed = async () => (await ui.findAll({ type: 'Svg' })).filter(svg => svg.props['isInteractive'])
+    expect(await pictures(ui)).toHaveLength(4)
+    expect(await framed()).toEqual([])
+    for (const key of ['menu', 'swap', 'new', 'back', 'menu', 'edit']) {
+      if (await ui.find({ key })) await ui.press({ key })
+      expect(await framed()).toEqual([])
+    }
+    await ui.unmount()
   })
 
   test('every screen can be drawn on every surface', async ($, on) => {

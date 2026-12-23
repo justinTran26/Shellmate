@@ -102,6 +102,9 @@ export class HookMapper {
     return [{ type: "helpers", count: 0 }];
   }
 
+  /** How the session's own calls that are still going on began, for somebody who comes in while they are. */
+  get begun() { return [...this.calls.values()].filter(call => !call.agentId).map(call => call.start); }
+
   /**
    * @param {object} payload one hook post, as Claude Code sent it
    * @param {number} [now] when it came, in ms on any clock: only tidy() uses it
@@ -134,10 +137,15 @@ export class HookMapper {
       case "SubagentStop": {
         // One helper fewer. The list, where there is one, may still name the one that is stopping, and during a
         // turn it may name helpers that are not in the background at all: so the count only ever goes down here.
-        const listed = helpersIn(payload.background_tasks, agentOf(payload) || ""), helpers = Math.min(this.helpers, listed ?? Math.max(0, this.helpers - 1));
-        if (!agentOf(payload) || helpers === this.helpers) return { events: [] };
+        const agentId = agentOf(payload);
+        if (!agentId) return { events: [] };
+        const listed = helpersIn(payload.background_tasks, agentId), helpers = Math.min(this.helpers, listed ?? Math.max(0, this.helpers - 1));
+        // It may have been stopped in the middle of a call, or while it was asking you something.
+        for (const [useId, call] of this.calls) if (call.agentId === agentId) this.calls.delete(useId);
+        const events = this.#moveOn(agentId);
+        if (helpers !== this.helpers) events.push({ type: "helpers", count: helpers });
         this.helpers = helpers;
-        return { events: [{ type: "helpers", count: helpers }] };
+        return { events };
       }
       case "StopFailure": {
         this.#rest();
@@ -155,11 +163,11 @@ export class HookMapper {
     this.calls.clear(); this.loose.clear(); this.busy = false;
   }
 
-  /** An agent that has moved on has had its answer: a wait of its that belongs to no known call is over. */
+  /** An agent that has moved on has had its answer: its waits are over, but not one for a call that is still open. It can have asked about several at once. */
   #moveOn(agentId) {
-    const events = [];
+    const events = [], open = [...this.calls.values()].map(call => call.waitId);
     for (const [id, owner] of this.loose) {
-      if (owner !== agentId) continue;
+      if (owner !== agentId || open.includes(id)) continue;
       this.loose.delete(id);
       events.push({ type: "waiting", id, done: true });
     }
@@ -183,6 +191,7 @@ export class HookMapper {
     const start = { type: "tool_start", tool, target: call.target, key: call.key, id: call.id, agentId };
     if (call.kind) start.kind = call.kind;
     if (call.ships) start.ships = call.ships;
+    call.start = start;
     return { events: [...(agentId ? this.#moveOn(agentId) : []), start], ...(ASK_TOOLS.includes(tool) && { waitId: call.id }) };
   }
 

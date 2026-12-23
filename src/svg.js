@@ -3,6 +3,8 @@
  * of an animation and plays them in a loop. It is for the plugin
  * (hooks/register.tsx), which can show a drawing but not run one frame by
  * frame. The frames come from render.js, so he looks as he does on the page.
+ * Every picture is whole by itself: the app shows it as a plain image, and
+ * swaps it for the next one without a gap.
  * No DOM: it only makes text.
  */
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "./render.js";
@@ -19,6 +21,8 @@ const STEP_MS = 80;
 const LOOP_MIN_MS = Object.freeze([4000, 2000, 1]);
 /** Under the pointer he waves: his hand is up for this long, and then down. */
 const WAVE_MS = 240;
+/** For someone who asked for less motion: only what is there at the moment of rest is drawn. */
+const CALM = "@media (prefers-reduced-motion:reduce){g g{opacity:0!important}g .r{opacity:1!important}}";
 /** How long the egg takes to crack as far as it goes, */
 export const EGG_MS = 3200;
 /** and then to rock from side to side and back. */
@@ -32,6 +36,12 @@ export const isSettled = (view, played) => {
   const { ms, once } = lengthOf(view);
   return once && played >= ms;
 };
+
+/** How far he is into the picture that shows this, when he is `played` ms into the animation: once that has settled there is a picture of its own for the rest. */
+export function playedOf(view, played) {
+  if (!isSettled(view, played)) return played;
+  return played - (view.state === "egg" ? EGG_MS : lengthOf(view).ms);
+}
 
 /**
  * Which stretch of an animation to draw, and whether it goes round.
@@ -59,11 +69,11 @@ function raster({ W, H }, draw) {
   return pixels;
 }
 
-/** One frame of an animation. `greet`: he looks up at you and waves instead, with his hand up (1) or down (0). */
-function paint(scene, look, t, greet) {
+/** One frame of an animation, `t` ms into it. `body`: the time his breathing and the like go by. `greet`: he looks up at you and waves instead, with his hand up (1) or down (0). */
+function paint(scene, look, { t, body }, greet) {
   const { tool, variant, babies, mood, energy, stuffed, wear, glance } = scene;
   const info = { tool, act: { variant, since: t }, babies, mood, energy, stuffed, wear, glance, greet, hatch: scene.hatching ? t : Infinity };
-  return raster(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, t, look));
+  return raster(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, body, look));
 }
 
 /** Pixels as lines one pixel thick, a path for each colour. `cells` are places in the picture, in order; `colourAt` says what each is. */
@@ -140,35 +150,30 @@ function usualOf(frames, cells) {
 const drawCells = cells => paths([...cells.keys()], cell => cells.get(cell));
 
 /**
- * What takes the picture's place while the pointer is on it: he looks up from whatever he is doing, at this moment of it,
- * and waves. The app shows the drawing in a frame of its own, where a style can tell that the pointer is there. "" for an
- * egg, and while he hatches.
+ * The moments of an animation that are drawn, one every STEP_MS. What he does goes round in the time it takes. His breathing,
+ * his tail and the like do not, and would be cut off wherever they are when it starts over, which looks like a twitch. So
+ * in a loop those go on for half of it and then back again, and he ends as he began.
+ * @returns {{ moments: { t: number, body: number }[], ms: number, loop: boolean, rest: number }}
+ *   `rest`: the one moment that is shown to someone who asked for less motion: the middle of a loop, or the end of the rest
  */
-function hello(scene, look, t, sky) {
-  if (scene.state === "egg" || scene.hatching) return "";
-  const [down, up] = [0, 1].map(greet => paint(scene, look, t, greet)), cells = [...down.keys()];
-  const still = new Map(cells.filter(cell => down[cell] !== sky).map(cell => [cell, down[cell]])), moved = new Map(cells.filter(cell => up[cell] !== down[cell]).map(cell => [cell, up[cell]]));
-  return `<g class="h" transform="translate(0 .5)">${drawCells(still)}<g opacity="0">${drawCells(moved)}` +
-    `<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g></g>`;
+export function momentsOf(scene, least = LOOP_MIN_MS[0]) {
+  const { from, ms, loop } = stretchOf(scene, least), count = Math.max(1, Math.round(ms / STEP_MS)), isFolded = loop && scene.state !== "egg";
+  const moments = Array.from({ length: count }, (_, i) => ({ t: from + i * STEP_MS, body: from + (isFolded ? Math.min(i, count - i) : i) * STEP_MS }));
+  return { moments, ms, loop, rest: loop ? Math.floor(count / 2) : count - 1 };
 }
 
+/** A picture of his whole screen: `sky` all over, and `drawings` on it. A line is drawn around its middle, so everything moves down half a pixel to land on the grid. */
+const screen = (sky, drawings, scale, styles = "") => `<svg xmlns="http://www.w3.org/2000/svg" width="${SCREEN.W * scale}" height="${SCREEN.H * scale}" viewBox="0 0 ${SCREEN.W} ${SCREEN.H}" shape-rendering="crispEdges">` +
+  `${styles && `<style>${styles}</style>`}<rect width="${SCREEN.W}" height="${SCREEN.H}" rx="3" fill="${sky}"/><g transform="translate(0 .5)">${drawings}</g></svg>`;
+
 function compose(scene, look, scale, least) {
-  const { W, H } = SCREEN, { from, ms, loop } = stretchOf(scene, least), count = Math.max(1, Math.round(ms / STEP_MS));
-  const frames = Array.from({ length: count }, (_, i) => paint(scene, look, from + i * STEP_MS)), sky = frames[0][0];
+  const { moments, ms, loop, rest } = momentsOf(scene, least), frames = moments.map(moment => paint(scene, look, moment)), sky = frames[0][0];
   const moves = movingCells(frames), usual = usualOf(frames, moves);
-  // For someone who asked for less motion: one picture, from the middle of a loop or the end of the rest.
-  const rest = loop ? Math.floor(count / 2) : count - 1, repeat = loop ? "repeatCount=\"indefinite\"" : "fill=\"freeze\"";
+  const repeat = loop ? "repeatCount=\"indefinite\"" : "fill=\"freeze\"";
   const moving = [byRhythm, byFrame].map(cut => cut(frames, usual, moves).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
     `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${drawCells(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
     .sort((p, q) => p.length - q.length)[0];
-  const picture = (greeting, styles) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W * scale}" height="${H * scale}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">` +
-    (styles ? `<style>${styles}</style>` : "") +
-    // A line is drawn around its middle, so everything moves down half a pixel to land on the grid.
-    `<rect width="${W}" height="${H}" rx="3" fill="${sky}"/><g class="n" transform="translate(0 .5)">` +
-    `${drawCells(new Map([...usual.entries()].filter(([, colour]) => colour !== sky)))}${moving}</g>${greeting}</svg>`;
-  const calm = moving ? "@media (prefers-reduced-motion:reduce){g g{opacity:0!important}g .r{opacity:1!important}}" : "";
-  const greeting = hello(scene, look, from + rest * STEP_MS, sky), whole = greeting && picture(greeting, calm + ".h,svg:hover .n{display:none}svg:hover .h{display:inline}");
-  return whole && whole.length <= SVG_MAX ? whole : picture("", calm);   // with too much going on there is no room to wave
+  return screen(sky, drawCells(new Map([...usual.entries()].filter(([, colour]) => colour !== sky))) + moving, scale, moving && CALM);
 }
 
 /**
@@ -184,6 +189,29 @@ export function animatedSvg(scene, look, scale = 4) {
     if (svg.length <= SVG_MAX) break;
   }
   return svg;
+}
+
+/**
+ * What takes the picture's place while the pointer is on it: he looks up from whatever he is doing, at one moment of it,
+ * and waves; with less motion he only looks up. "" for an egg, and while he hatches.
+ */
+export function greetingSvg(scene, look, scale = 4) {
+  if (scene.state === "egg" || scene.hatching) return "";
+  const { moments, rest } = momentsOf(scene), [down, up] = [0, 1].map(greet => paint(scene, look, moments[rest], greet)), sky = down[0], cells = [...down.keys()];
+  const still = new Map(cells.filter(cell => down[cell] !== sky).map(cell => [cell, down[cell]])), moved = new Map(cells.filter(cell => up[cell] !== down[cell]).map(cell => [cell, up[cell]]));
+  return screen(sky, `${drawCells(still)}<g opacity="0">${drawCells(moved)}<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g>`, scale, CALM);
+}
+
+/**
+ * One showing of a picture. The browser keeps pictures it has shown, with the time they have got to: one that plays once
+ * would be over already when it comes up again. So each showing is marked as its own (`take`).
+ * @param {number} [from] how far into it he is: a picture that changes in the middle of an animation goes on from there
+ */
+export function playing(svg, take, from = 0) {
+  const marked = svg.replace("<svg ", `<svg id="t${take}" `), [, ms] = / dur="(\d+)ms" fill="freeze"/.exec(svg) ?? [];
+  const late = Math.min(Math.round(from / STEP_MS) * STEP_MS, ms ? ms - STEP_MS : Infinity);   // one that is over before it begins would not be shown at all
+  const joined = late > 0 ? marked.replaceAll(" dur=", ` begin="-${late}ms" dur=`) : marked;
+  return [joined, marked].find(picture => picture.length <= SVG_MAX) ?? svg;
 }
 
 /** A still picture for the designer's buttons: all of him, or only his face. */

@@ -76,7 +76,9 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   default, and keep the checks on who may post, listen and answer
   (`scripts/live.js`) covered by tests.
 - **The plugin only watches.** Every hook in `hooks/register.tsx` hands on what
-  it was given, unchanged, and makes no network requests.
+  it was given, unchanged, and makes no network requests. Do not hook `tool.call`,
+  nor `tool.run` for every tool: Claude Code turns some things off for a tool that
+  such a hook can hear, even one that only passes the call on.
 - **No dependencies at run time, and no build step.** The app is plain
   JavaScript modules that the browser loads as they are. Development tools
   (the linter) are the only packages.
@@ -84,6 +86,11 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   `src/popout.js` touch the page.** Everything else is plain logic that also runs in Node, so it can be tested without a
   browser. The linter fails if `document`, `window` or any other page global
   appears elsewhere.
+- **A picture in the plugin is a plain image.** Never set `isInteractive` on an
+  `Svg`: the app then draws it in a frame of its own, which is empty for a moment
+  whenever the picture in it changes, so the pet flashes each time he does
+  something else. What should happen under the pointer goes in a `Box` with
+  `hover`, as in `drawPet` in `hooks/register.tsx`.
 - **Nothing random in the pet.** Every animation stands for something that
   happened in the session, and the same moment of the same session always
   looks the same. Which version plays is decided in `src/direct.js` from

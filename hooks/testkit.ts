@@ -18,6 +18,14 @@ const DOING = { state: 'working', tool: 'Bash', variant: 'test', settled: false,
 export const card = (name: string, more = {}, doing = {}) =>
   ({ mate: name, look: { ...LOOK, name }, project: 'blog', since: 1, at: 0, scene: { ...DOING, ...doing }, ...more })
 
+type Node = { props: Record<string, unknown>; children?: readonly unknown[] }
+/** The pictures on screen: not the ones that only come up when you point at a mate. */
+export async function pictures(ui: { findAll: (what: { type: string }) => Promise<readonly Node[]> }) {
+  const hidden = (await ui.findAll({ type: 'Box' })).filter(box => box.props['display'] === 'none').map(box => (box.children?.[0] as Node | undefined)?.props['source'])
+
+  return (await ui.findAll({ type: 'Svg' })).filter(svg => svg.props['alt'] !== '' || !hidden.includes(svg.props['source']))
+}
+
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
@@ -32,7 +40,12 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
 
     return { value: e.ifVersion === undefined ? undefined : { isSet, version: versionOf(e.key) } } as never
   })
-  on('store.delete', (_, e) => { delete kept[e.key]; return { value: undefined } as never })
+  on('store.delete', (_, e) => {
+    const isDeleted = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
+    if (isDeleted) { delete kept[e.key]; delete versions[e.key] }
+
+    return { value: e.ifVersion === undefined ? undefined : { isDeleted, version: versionOf(e.key) } } as never
+  })
   on('store.keys', () => ({ value: Object.keys(kept) }))
   on('command.register', (_, e) => { seen.commands.push(e.name); return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))

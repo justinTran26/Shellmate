@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_APPEARANCE, PARTS } from "../src/appearance.js";
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
+import { GUYS } from "../src/guys.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { lengthOf } from "../src/stage.js";
-import { animatedSvg, stillSvg } from "../src/svg.js";
+import { EGG_MS, SVG_MAX, animatedSvg, greetingSvg, momentsOf, playedOf, playing, stillSvg } from "../src/svg.js";
 
 const base = { tool: "", settled: false, hatching: false, babies: 0, mood: 1, energy: 1 };
 const scenes = [
@@ -21,13 +22,10 @@ test("a picture is plain shapes: no script, no link, nothing from elsewhere", ()
   }
 });
 
-/** One of the drawings in it: what he does by himself ("n"), or while the pointer is on him ("h"). */
-const drawing = (svg, which) => svg.split(/(?=<g class="[nh]")/).find(part => part.startsWith(`<g class="${which}"`)) ?? "";
-
 /** What the SVG shows in frame `i` of `count`, read back from its markup: a list of colours. */
 function readFrame(svg, i, count) {
   const { W, H } = SCREEN, pixels = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
-  const inner = drawing(svg, "n");
+  const inner = svg.slice(svg.indexOf("<g transform"));
   const draw = shapes => {
     for (const [, colour, d] of shapes.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
       for (const [, x, y, n] of d.matchAll(/M(\d+) (\d+)h(\d+)/g)) pixels.fill(colour, y * W + +x, y * W + +x + +n);
@@ -41,10 +39,10 @@ function readFrame(svg, i, count) {
 }
 
 /** The same moment, straight from the renderer. */
-function render(scene, look, t) {
+function render(scene, look, t, body = t) {
   const { W, H } = SCREEN, pixels = new Array(W * H).fill("");
   const ctx = { fillStyle: "", fillRect(x, y, w, h) { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let k = Math.max(0, x); k < Math.min(W, x + w); k++) pixels[j * W + k] = this.fillStyle; } };
-  createRenderer(ctx).draw(scene.state, { ...scene, act: { variant: scene.variant, since: t } }, t, look);
+  createRenderer(ctx).draw(scene.state, { ...scene, act: { variant: scene.variant, since: t } }, body, look);
   return pixels;
 }
 
@@ -52,9 +50,23 @@ test("frame by frame, the picture is what the renderer draws", () => {
   for (const scene of scenes.filter(s => s.state !== "egg" && !lengthOf({ ...s, act: s }).once)) {
     const svg = animatedSvg(scene, DEFAULT_APPEARANCE), ms = Number(/dur="(\d+)ms"/.exec(svg)[1]), count = Math.round(ms / 80);
     for (const i of [0, 7, Math.floor(count / 2), count - 1]) {
-      const got = readFrame(svg, i, count), want = render({ ...scene, hatch: Infinity }, DEFAULT_APPEARANCE, i * 80);
+      const { t, body } = momentsOf(scene).moments[i], got = readFrame(svg, i, count), want = render({ ...scene, hatch: Infinity }, DEFAULT_APPEARANCE, t, body);
       assert.equal(got.findIndex((colour, at) => colour !== want[at]), -1, `${scene.state} ${scene.variant} frame ${i}: first pixel that differs`);
     }
+  }
+});
+
+test("his breathing and the like end where they began, so that he does not twitch when a loop starts over", () => {
+  const STANDING = { ...base, state: "idle", variant: "still", settled: true };   // he does nothing else here
+  for (const [guy, { color, eyes }] of Object.entries(GUYS)) {
+    const look = { ...DEFAULT_APPEARANCE, guy, color, eyes }, { moments } = momentsOf(STANDING), frames = moments.map(({ t, body }) => render({ ...STANDING, hatch: Infinity }, look, t, body));
+    const apart = (a, b) => a.reduce((n, colour, i) => n + (colour !== b[i]), 0), steps = frames.slice(1).map((frame, i) => apart(frame, frames[i]));
+    assert.ok(apart(frames.at(-1), frames[0]) <= Math.max(...steps), guy);
+  }
+  for (const scene of scenes.filter(s => s.state !== "egg")) {
+    const { moments, loop } = momentsOf(scene);
+    assert.deepEqual(moments.map(m => m.t), moments.map((_, i) => moments[0].t + i * 80), "what he does goes forward");
+    if (loop) assert.ok(moments.at(-1).body - moments[0].body <= 80);
   }
 });
 
@@ -63,7 +75,7 @@ test("a loop goes round; an ending plays once and holds", () => {
   assert.match(loop, /repeatCount="indefinite"/);
   const once = animatedSvg({ ...base, state: "talking", variant: "report" }, DEFAULT_APPEARANCE);
   assert.match(once, /fill="freeze"/);
-  assert.doesNotMatch(drawing(once, "n"), /indefinite/);
+  assert.doesNotMatch(once, /indefinite/);
 });
 
 test("the same scene is always the same picture", () => {
@@ -84,10 +96,25 @@ test("the designer's pictures are what the renderer draws, for every choice ther
   }
 });
 
-test("under the pointer he looks up and waves, and is drawn once either way", () => {
-  const scene = { ...base, state: "working", tool: "Read", variant: "code" }, svg = animatedSvg(scene, DEFAULT_APPEARANCE), hello = drawing(svg, "h");
-  assert.match(svg, /svg:hover \.n\{display:none\}svg:hover \.h\{display:inline\}/);
-  assert.match(svg, /\.h,svg:hover \.n\{display:none\}/, "and only then");
+test("each showing of a picture is one of its own, and can go on from the middle", () => {
+  const svg = animatedSvg({ ...base, state: "sad", variant: "wince" }, DEFAULT_APPEARANCE), drawings = svg.split("<animate ").length - 1;
+  assert.ok(drawings);
+  assert.notEqual(playing(svg, 1), playing(svg, 2), "or the browser would show the end of the one it has already played");
+  assert.equal(playing(svg, 1), playing(svg, 1, 30), "a moment too short to see");
+  assert.equal(playing(svg, 1, 415).split(' begin="-400ms" dur="').length - 1, drawings);
+  assert.equal(playing(svg, 3).replace(' id="t3"', ""), svg);
+  assert.match(playing(svg, 1, 5000), /begin="-520ms"/, "and one that is over holds its last frame");
+  for (const room of [2, 10, 100]) assert.ok(playing(svg + " ".repeat(SVG_MAX - svg.length - room), 1, 400).length <= SVG_MAX, "a mark never makes it too long to show");
+});
+
+test("how far he is into a picture is counted from where that picture starts", () => {
+  const view = { state: "sad", tool: "", act: { variant: "wince" } }, { ms } = lengthOf(view);
+  assert.deepEqual([playedOf(view, 200), playedOf(view, ms), playedOf(view, ms + 200)], [200, 0, 200]);
+  assert.deepEqual([playedOf({ state: "egg", act: { variant: "" } }, 100), playedOf({ state: "egg", act: { variant: "" } }, EGG_MS + 100)], [100, 100]);
+});
+
+test("under the pointer he looks up and waves", () => {
+  const scene = { ...base, state: "working", tool: "Read", variant: "code" }, svg = greetingSvg(scene, DEFAULT_APPEARANCE), hello = svg.slice(svg.indexOf("<g transform"));
   const frame = greet => {
     const { W, H } = SCREEN, pixels = new Array(W * H).fill(/<rect[^>]* fill="([^"]+)"/.exec(svg)[1]);
     for (const shapes of greet ? [hello] : [hello.replace(/<g opacity.*?<\/g>/, "")]) for (const [, colour, d] of shapes.matchAll(/<path stroke="([^"]+)" d="([^"]+)"/g))
@@ -109,7 +136,7 @@ test("the egg of a chat without a mate rocks but does not crack, and lies still 
 });
 
 test("an egg does not wave, nor does he while he comes out of it", () => {
-  for (const scene of [{ ...base, state: "egg", variant: "" }, { ...base, state: "idle", variant: "calm", hatching: true }]) assert.doesNotMatch(animatedSvg(scene, DEFAULT_APPEARANCE), /hover/);
+  for (const scene of [{ ...base, state: "egg", variant: "" }, { ...base, state: "idle", variant: "calm", hatching: true }]) assert.equal(greetingSvg(scene, DEFAULT_APPEARANCE), "");
 });
 
 test("what he wears, how full he is and where he looks are in the picture", () => {

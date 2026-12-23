@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { homeOf } from '../src/mates.js'
-import { BAND, BO, LOOK, START, card, engine } from './testkit'
+import { BAND, BO, LOOK, START, card, engine, pictures } from './testkit'
 
 describe('later sessions', () => {
   /** A new chat, with these mates made in earlier ones. */
@@ -136,7 +136,7 @@ describe('later sessions', () => {
     await ui.press({ key: 'bring:zed' })
     await clock.advance(1500)
     expect(await ui.find({ key: 'menu' })).toBeDefined()
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)   // he is here, and not there any more
+    expect(await pictures(ui)).toHaveLength(1)   // he is here, and not there any more
     expect(kept['out:me']).toMatchObject({ mate: 'zed', used: 5000 })
     await ui.unmount()
   })

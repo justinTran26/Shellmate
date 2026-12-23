@@ -36,24 +36,26 @@ your machine:
   change and being told yes, and `npm run live:uninstall` removes only what
   it added.
 - The plugin (`hooks/register.tsx`) watches the session it runs in and changes
-  nothing in it: it cannot allow, deny or answer for you. It makes no network
-  requests. In its own store, a file in your Claude Code folder, it keeps
-  when to ask you (and what that was before you turned Shellmate off) and the
-  mates you designed, each with codes made from the names of the projects he
-  comes to. While a session is in use, it also
-  keeps a card there so that your other sessions can show its mate: his look,
-  and whether he is stuffed or has a costume on,
-  the name of the project's folder, the chat's title as the app shows it, the
-  app's id for the chat, when you last used it and it was last busy, and what he is doing in a few
-  words, such as "Running the tests", with the name of the tool. Never a prompt,
-  a file, a command or its output, though a title may be made from what you
-  asked. The card is removed when the session ends or has been quiet for 15
-  minutes, or five hours if an error stopped it; one left by a session that was
-  cut off is removed by another session, once it is an hour old. A session
-  without a mate keeps such a card too, with no mate on it, but not before you
-  have designed your first. When you send another chat's mate home, the time you
-  did so is kept under that session's id until that session has seen it, or for
-  an hour at most.
+  nothing that Claude reads or does in it: it cannot allow, deny or answer for
+  you. It makes no network requests. With the conversation it keeps your answer
+  in that chat: "no", or an id it made up for the mate you brought in. In its
+  own store, a file in your Claude Code folder, it keeps when to ask you (and
+  what that was before you turned Shellmate off) and the mates you designed,
+  each with codes made from the names of the projects he comes to. While a
+  session is in use, it also keeps a card there so that your other sessions can
+  show its mate: his look, his mood and his energy, whether he is stuffed or has
+  a costume on, how many helpers are out, the name of the project's folder, the
+  chat's title as the app shows it, the app's id for the chat, when you last
+  used it and it was last busy, and what he is doing in a few words, such as
+  "Running the tests", with the name of the tool. Never a prompt, a file, a
+  command or its output, though a title may be made from what you asked. The
+  card is removed when the session ends or has been quiet for 15 minutes, or
+  five hours if an error stopped it; one left by a session that was cut off is
+  removed by another session, once it is an hour old. A session without a mate
+  keeps such a card too, with no mate on it, but not before you have designed
+  your first. When you send another chat's mate home, the time you did so is
+  kept under that session's id until that session has seen it, or for an hour at
+  most.
 - To notice that you have renamed the chat, the plugin looks once a second
   whether the session's own transcript has grown, and if so reads the last 64 KB
   of it. It takes the chat's name from there and nothing else.

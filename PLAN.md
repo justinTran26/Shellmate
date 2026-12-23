@@ -132,7 +132,9 @@ versions:
 - **One mate, one chat.** He is in the chat you used him in last, and leaves the
   one before it, even in the middle of its work. A mate who is in no chat then
   takes over that work, so that it stays in sight. If there is none, the chat is
-  shown as an egg, under its own name. A new chat offers a mate who is free first.
+  shown as an egg, under its own name. A new chat offers a mate who is in no other
+  chat first, so that one who is done stays there to show you. Only you use a chat:
+  a scheduled task or word from a helper that wakes one up does not call him there.
 
 How it is built:
 
@@ -146,6 +148,7 @@ How it is built:
 - `src/svg.js`: a plugin draws with pictures, not a canvas, and redrawing one
   many times a second is not an option. So each animation is one SVG that holds
   all its frames and plays them itself, within the 131,072 characters allowed.
+  It is shown as a plain image, which the app swaps for the next without a gap.
 
 Next, in this order:
 

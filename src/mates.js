@@ -65,9 +65,12 @@ export function moveIn(mates, { id, look }, home, leaving = "") {
   return [...others, { id, look, homes: [...homes.filter(h => h !== home), home].slice(-HOMES_MAX) }].slice(-MATES_MAX);
 }
 
-/** The mates for a session, the one it should have first: this project's own, then the latest seen. Those at work in another chat (`busy`) come last, since they would have to leave it. */
-export function offers(mates, home, busy = []) {
-  const rank = mate => (busy.includes(mate.id) ? 2 : 0) + (mate.homes.includes(home) ? 0 : 1);
+/**
+ * The mates for a session, the one it should have first: this project's own, then the latest seen. Those in another chat
+ * (`taken`) come after them, even if they are done there: you may not have seen that yet. Those at work there (`busy`) come last.
+ */
+export function offers(mates, home, { busy = [], taken = [] } = {}) {
+  const rank = mate => (busy.includes(mate.id) ? 4 : taken.includes(mate.id) ? 2 : 0) + (mate.homes.includes(home) ? 0 : 1);
   return [...mates].reverse().sort((a, b) => rank(a) - rank(b));
 }
 
@@ -100,8 +103,8 @@ export function draftFor(mates) {
  * was last busy, or 0 while it is or while it needs you.
  */
 export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, scene }, now) {
-  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", label, needsYou } = scene;
-  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, label, needsYou } };
+  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", take = 0, from = 0, label, needsYou } = scene;
+  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, take, from, label, needsYou } };
 }
 
 /** What is drawn from for a chat that has no mate: a plain egg. */
@@ -126,14 +129,14 @@ export const linkTo = id => (isLink(id) ? "claude://code/continue?session=" + id
 /** A card as it was stored -> one that is safe to draw, or null. Another version of the plugin may have written it. */
 export function readCard(id, card) {
   if (!isObject(card) || !isObject(card.scene) || !STATES.includes(card.scene.state) || !Number.isFinite(card.at)) return null;
-  const { scene } = card, share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1), since = Number.isFinite(card.since) ? card.since : 0;
+  const { scene } = card, count = value => (Number.isSafeInteger(value) && value > 0 ? value : 0), share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1), since = Number.isFinite(card.since) ? card.since : 0;
   return {
     id, mate: text(card.mate, 40), look: normalizeAppearance(card.look), project: text(card.project, 60), title: text(card.title, 80), link: isLink(card.link) ? card.link : "",
     since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, at: card.at,
     scene: {
       state: scene.state, tool: text(scene.tool, 80), variant: text(scene.variant, 40), settled: scene.settled === true, hatching: scene.hatching === true,
       babies: Number.isInteger(scene.babies) ? Math.max(0, Math.min(9, scene.babies)) : 0, mood: share(scene.mood), energy: share(scene.energy),
-      stuffed: scene.stuffed === true, wear: text(scene.wear, 20),
+      stuffed: scene.stuffed === true, wear: text(scene.wear, 20), take: count(scene.take), from: count(scene.from),
       label: text(scene.label, 60), needsYou: scene.needsYou === true,
     },
   };

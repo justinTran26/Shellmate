@@ -17,6 +17,9 @@ export type Pose = {
   stuffed: boolean
   /** What the day or the moment puts on his head: a costume in src/wardrobe.js, or "". */
   wear: string
+  /** Which showing of the picture this is, and how far into it he was when it came up, in ms. */
+  take: number
+  from: number
   label: string
   needsYou: boolean
 }

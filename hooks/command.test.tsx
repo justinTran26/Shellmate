@@ -1,7 +1,7 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAND, START, WELCOME, card, engine } from './testkit'
+import { BAND, START, WELCOME, card, engine, pictures } from './testkit'
 
 const run = (args: string, command = 'shellmate') => ({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as never
 
@@ -31,7 +31,7 @@ describe('/shellmate', () => {
     const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('Zed') } })
     await $.session.start(START)
     await clock.settle()
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await ui.findAll({ type: 'Svg' })).length
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await pictures(ui)).length
     expect(await count()).toBe(2)
     for (const [no, yes] of [['off', 'on'], ['never', 'always']]) {
       await say($, no!)

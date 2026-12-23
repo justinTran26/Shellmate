@@ -23,10 +23,10 @@ export const DEFAULT_APPEARANCE = Object.freeze({ name: "Pip", guy: "robot", col
 
 const STORAGE_KEY = "shellmate.pet.v2";
 
-function cleanName(value) {
-  // Letters, digits, spaces and a little punctuation: enough for a name, nothing that needs escaping.
-  const name = String(value ?? "").replace(/[^\p{L}\p{N} .'_-]/gu, "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
-  return name || DEFAULT_APPEARANCE.name;
+/** A name as it can be kept: letters with their marks, digits, spaces and a little punctuation, and nothing that needs escaping. "" if that leaves nothing. */
+export function cleanName(value) {
+  const letters = String(value ?? "").replace(/[^\p{L}\p{M}\p{N} .'_-]/gu, "").replace(/\s+/g, " ").trim();
+  return [...letters].slice(0, NAME_MAX).join("").trim();
 }
 
 /** The display label of a choice, e.g. partLabel("guy", "cat") -> "Loaf cat". */
@@ -39,7 +39,7 @@ export function partLabel(key, id) {
 /** Any input -> a complete, valid appearance. Unknown or missing choices fall back to the default. */
 export function normalizeAppearance(input) {
   const src = input && typeof input === "object" ? input : {};
-  const out = { name: cleanName(src.name) };
+  const out = { name: cleanName(src.name) || DEFAULT_APPEARANCE.name };
   for (const [key, , choices] of PARTS) {
     out[key] = choices.some(([id]) => id === src[key]) ? src[key] : DEFAULT_APPEARANCE[key];
   }

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { OTHERS_MAX, REST_MS } from '../src/mates.js'
-import { BAND, BO, START, THERE, WELCOME, card, engine } from './testkit'
+import { BAND, BO, START, THERE, WELCOME, card, engine, pictures } from './testkit'
 
 const DONE = { state: 'idle', tool: '', variant: 'done', label: 'Waiting for your next prompt' }
 
@@ -12,7 +12,7 @@ describe('the row', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect((await ui.findAll({ type: 'Svg' })).map(svg => svg.props['alt'])).toEqual(['Bo', 'An egg: no Shellmate is in this chat'])
+    expect((await pictures(ui)).map(svg => svg.props['alt'])).toEqual(['Bo', 'An egg: no Shellmate is in this chat'])
     expect((await ui.find({ key: 'go:a' }))?.props).toMatchObject({ label: 'Fix the till. Running the tests. Go to this chat' })
     expect(await ui.find({ type: 'Text', text: /·$/ })).toBeUndefined()   // nobody's name
     await ui.press({ key: 'go:a' })
@@ -86,7 +86,7 @@ describe('the row', () => {
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
     await clock.settle()
-    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'desktop' }), count = async () => (await ui.findAll({ type: 'Svg' })).length
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'desktop' }), count = async () => (await pictures(ui)).length
     expect(await count()).toBe(1 + OTHERS_MAX)
     expect((await ui.find({ key: 'more-chats' }))?.props).toMatchObject({ label: '2 more chats, 1 needs you: show them' })
     await ui.press({ key: 'more-chats' })
@@ -138,11 +138,11 @@ describe('the row', () => {
     for (const key of ['go:a', 'to:a']) await ui.press({ key })   // the rest of him still takes you there
     expect(seen.ran).toHaveLength(2)
     await ui.press({ key: 'off:a' })
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(1)
+    expect(await pictures(ui)).toHaveLength(1)
     expect(kept['home:a']).toBe(clock.now())
     kept['out:a'] = card('Zed', { at: clock.now(), quiet: 0 })   // you wrote there again
     await clock.advance(1000)
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(2)
+    expect(await pictures(ui)).toHaveLength(2)
     await ui.unmount()
   })
 

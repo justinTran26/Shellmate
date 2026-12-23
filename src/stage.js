@@ -73,7 +73,7 @@ export function previewTime(view, ms, every) {
 }
 
 export class Stage {
-  constructor() { this.reset(); }
+  constructor() { this.take = 0; this.reset(); }   // `take`: how many animations it has begun
 
   /** Forget what is on: the next view is shown as it is. For a jump in time, where there is nothing to finish. */
   reset() {
@@ -89,7 +89,7 @@ export class Stage {
   }
 
   #begin(view, scene, played) {
-    this.view = view; this.scene = scene; this.played = played;
+    this.view = view; this.scene = scene; this.played = played; this.take += 1;
     this.end = -1; this.rate = 1; this.again = false; this.missed = null;
   }
 

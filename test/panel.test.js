@@ -50,6 +50,30 @@ test("an error that ends the turn needs you too, and says what it was, until you
   assert.equal(after(5000).needsYou, false);
 });
 
+test("a picture that changes in the middle of an animation goes on from there, and a new animation starts at its beginning", () => {
+  const { after, hear, call } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("PreToolUse", call);
+  const began = after(3000);
+  assert.equal(began.state, "working");
+  assert.ok(began.from < 300, `just begun: ${began.from}`);
+  assert.deepEqual(after(1500), began, "nothing changes while he goes on with it");
+  hear("PreToolUse", { tool_name: "Agent", tool_input: { description: "look" }, tool_use_id: "b" }); hear("SubagentStart", { agent_id: "x", agent_type: "Explore" });
+  const next = after(5000);
+  assert.ok(next.take > began.take);
+});
+
+test("the same short animation twice in a row is shown twice", () => {
+  const { after, hear } = setup(), takes = new Set();
+  hear("UserPromptSubmit"); after(3000);
+  for (let i = 0; i < 2; i++) {
+    const call = { tool_name: "Read", tool_input: { file_path: `a${i}.js` }, tool_use_id: "r" + i };
+    hear("PreToolUse", call); hear("PostToolUseFailure", { ...call, error: "no such file" });
+    for (let n = 0; n < 12; n++) { const scene = after(250); if (scene.state === "sad") takes.add(scene.take); }
+  }
+  assert.ok(takes.size >= 2, [...takes].join());
+});
+
 test("once you have said yes he gets to work, however long the command takes", () => {
   const { pet, after, hear, call } = setup();
   hear("UserPromptSubmit"); after(3000);
@@ -98,6 +122,29 @@ test("brought in mid-turn, he starts as an egg and then joins in", () => {
   assert.equal(after(1000).state, "egg");
   pet.hatch();
   assert.equal(after(500).label, "Thinking");
+});
+
+test("whoever comes in the middle of a command joins in with it, and with what comes after", () => {
+  for (const ms of [0, EGG_MS]) {
+    const { pet, after, hear, call } = setup();
+    hear("UserPromptSubmit"); after(3000);
+    hear("PreToolUse", call); after(3000);
+    pet.lay(ms);
+    if (!ms) pet.hatch();
+    const scene = after(EGG_MS + 2500);
+    assert.deepEqual([scene.state, scene.label], ["working", "Running the tests"], `egg for ${ms} ms`);
+    hear("PostToolUse", { ...call, tool_response: { stdout: "ok", stderr: "" } });
+    assert.equal(after(2500).state, "party");
+  }
+});
+
+test("a session that is over sleeps, but one that goes on with another conversation is an egg again", () => {
+  for (const [reason, state] of [["clear", "egg"], ["resume", "egg"], ["other", "party"]]) {
+    const { after, hear } = setup();
+    hear("UserPromptSubmit"); after(3000); hear("Stop"); after(3000);
+    hear("SessionEnd", { reason });
+    assert.equal(after(1500).state, state, reason);
+  }
 });
 
 test("with no turn going on he hatches all the same, and stands ready until something happens", () => {

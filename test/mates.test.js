@@ -70,7 +70,8 @@ test("a card this version cannot draw is left out, and a strange one is made saf
   for (const bad of [null, "x", {}, { at: NOW }, { at: NOW, scene: { state: "flying" } }, { scene: { state: "idle" } }]) assert.equal(readCard("a", bad), null);
   const odd = readCard("a", { at: NOW, scene: { state: "idle", babies: 1e9, mood: 7, label: {} } });
   assert.deepEqual([odd.scene.babies, odd.scene.mood, odd.scene.label, odd.look.guy], [9, 1, "", DEFAULT_APPEARANCE.guy]);
-  assert.deepEqual([odd.scene.stuffed, odd.scene.wear], [false, ""], "a card of the version before says nothing about these");
+  assert.deepEqual([odd.scene.stuffed, odd.scene.wear, odd.scene.take, odd.scene.from], [false, "", 0, 0], "a card of the version before says nothing about these");
+  assert.deepEqual([card("a", {}, { take: 7, from: 480 }).scene, card("a", {}, { take: -1, from: "x" }).scene].map(({ take, from }) => [take, from]), [[7, 480], [0, 0]]);
 });
 
 const ids = cards => cards.map(c => c.id);
@@ -130,8 +131,9 @@ test("one mate, one chat: he is where you used him last, at work in the other on
 
 test("a mate who is free is offered before one who would have to leave his work", () => {
   const shop = homeOf("shop"), all = [mate("a", [shop]), mate("b"), mate("c"), mate("d", [shop])];
-  assert.deepEqual(offers(all, shop, ["d", "c"]).map(m => m.id), ["a", "b", "d", "c"]);
-  assert.deepEqual(offers([mate("a", [shop])], shop, ["a"]).map(m => m.id), ["a"]);   // he is all you have
+  assert.deepEqual(offers(all, shop, { busy: ["d", "c"] }).map(m => m.id), ["a", "b", "d", "c"]);
+  assert.deepEqual(offers(all, shop, { busy: ["d"], taken: ["a", "d"] }).map(m => m.id), ["c", "b", "a", "d"], "then one who is done there, and one at work last");
+  assert.deepEqual(offers([mate("a", [shop])], shop, { busy: ["a"], taken: ["a"] }).map(m => m.id), ["a"]);   // he is all you have
 });
 
 test("whoever takes over is in no other chat, not even one that is done", () => {

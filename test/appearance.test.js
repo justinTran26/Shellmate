@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_APPEARANCE, NAME_MAX, PARTS, loadAppearance, normalizeAppearance, partLabel, randomAppearance, saveAppearance, withGuy } from "../src/appearance.js";
+import { DEFAULT_APPEARANCE, NAME_MAX, PARTS, cleanName, loadAppearance, normalizeAppearance, partLabel, randomAppearance, saveAppearance, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { COLORS, EYES, HATS } from "../src/wardrobe.js";
 
@@ -57,6 +57,9 @@ test("names are trimmed, cleaned and capped", () => {
   assert.equal(normalizeAppearance({ name: "   " }).name, DEFAULT_APPEARANCE.name);
   assert.equal(normalizeAppearance({ name: "<b>Bob</b>" }).name, "bBobb");
   assert.equal(normalizeAppearance({ name: "Zoë  O'Neil-2" }).name, "Zoë O'Neil-2");
+  for (const name of ["नमस्ते", "น้ำใจ", "Ana\u0308"]) assert.equal(cleanName(name), name, "a letter keeps its marks");
+  assert.equal([...cleanName("𝒜".repeat(NAME_MAX + 1))].length, NAME_MAX, "and is never cut in half");
+  assert.equal(cleanName("🐧!"), "");
   assert.equal(normalizeAppearance({ name: "x".repeat(50) }).name.length, NAME_MAX);
   assert.equal(normalizeAppearance({ name: 123 }).name, "123");
 });

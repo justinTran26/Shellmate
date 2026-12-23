@@ -9,9 +9,10 @@ import { ageToday } from "./calendar.js";
 import { DONE, GOODBYE, GOODBYES, HATCHING, NEWCOMER, birthdayNote, caption, lookOver, stoppedBy } from "./labels.js";
 import { HookMapper } from "./live.js";
 import { LivePlayer } from "./liveplayer.js";
-import { ASK_TOOLS, STUFFED_FROM } from "./rules.js";
+import { bearing } from "./render.js";
+import { ASK_TOOLS, STUFFED_FROM, toolFamily } from "./rules.js";
 import { Stage } from "./stage.js";
-import { HATCH_SHOW_MS, isSettled } from "./svg.js";
+import { HATCH_SHOW_MS, isSettled, playedOf } from "./svg.js";
 
 /** Stats are rounded to steps: what is drawn from them does not change in between. */
 const stepped = value => Math.round(value * 20) / 20;
@@ -19,12 +20,14 @@ const stepped = value => Math.round(value * 20) / 20;
 /** States in which nothing goes on until you do something: it asks you, or an error ended the turn. */
 const NEEDS_YOU = Object.freeze(["waiting", "sick"]);
 
+/** Why a session can end while the chat goes on, with another conversation in it. */
+export const GOES_ON = Object.freeze(["clear", "resume"]);
 /** Whether an event is the session starting to wait for you. */
 const isAsking = event => (event.type === "waiting" && !event.done) || (event.type === "tool_start" && ASK_TOOLS.includes(event.tool));
 
 /** What he shows while he takes his leave; `why` is one of GOODBYES. It is no part of what the session is doing, so it is not his own to say. */
 export const goodbye = why => ({
-  state: "idle", tool: "", variant: "goodbye", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: "", glance: false,
+  state: "idle", tool: "", variant: "goodbye", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: "", glance: false, take: 0, from: 0,
   fullness: 0, label: GOODBYE, detail: GOODBYES[why], needsYou: false,
 });
 /** How long that is: he waves a few times. */
@@ -42,6 +45,7 @@ export class PanelPet {
     this.id = "";              // the mate's: it says when his birthday is
     this.callers = [];         // the names of the mates in other chats that need you
     this.isNewcomer = false;   // he hatched between turns, and nothing has happened since
+    this.picture = { key: "", from: 0 };   // the last one, and how far into its animation he was when it came up
     this.egg = null;           // while an egg is cracking: when it hatches, what the session was at when it was laid, and what has happened since
   }
 
@@ -55,21 +59,24 @@ export class PanelPet {
    */
   lay(ms = 0) {
     this.isNewcomer = false;
-    this.egg = ms > 0 ? { until: this.now() + ms, busy: this.mapper.busy, helpers: this.mapper.helpers, isQuiet: true, held: [] } : null;
+    this.egg = ms > 0 ? { until: this.now() + ms, ...this.#going(), isQuiet: true, held: [] } : null;
     this.player.reset();
     this.player.setWindow(this.window);
     this.stage.reset();
   }
 
-  /** Hatch now, because you just asked for him. If a turn is going on he joins in; if not, it is your turn, or that of the helpers still out. */
+  /** What the session is in the middle of. */
+  #going() { return { busy: this.mapper.busy, helpers: this.mapper.helpers, begun: this.mapper.begun }; }
+
+  /** Hatch now, because you just asked for him. If a turn is going on he joins in with what it is at; if not, it is your turn, or that of the helpers still out. */
   hatch() {
     if (this.player.pet.hatched) return;
-    const { busy, helpers, isQuiet, held } = this.egg ?? { busy: this.mapper.busy, helpers: this.mapper.helpers, isQuiet: true, held: [] };
+    const { busy, helpers, begun, isQuiet, held } = this.egg ?? { ...this.#going(), isQuiet: true, held: [] };
     this.egg = null;
     this.player.push({ type: "prompt" });
     if (!busy) this.player.push({ type: "turn_end", helpers });
     this.isNewcomer = !busy && !helpers && isQuiet;
-    for (const event of held) this.player.push(event);
+    for (const event of [...begun, ...held]) this.player.push(event);
   }
 
   /** Pass events on to him, or keep them for when he is out of his egg. */
@@ -82,7 +89,7 @@ export class PanelPet {
   /** One thing that happened, in the shape of a hook payload (see live.js). */
   hear(payload) {
     const { events } = this.mapper.map(payload, this.now());
-    if (payload.hook_event_name === "SessionEnd" && payload.reason === "clear") { this.lay(); return; }   // a new conversation, a new egg
+    if (payload.hook_event_name === "SessionEnd" && GOES_ON.includes(payload.reason)) { this.lay(); return; }   // another conversation, a new egg
     if (events.length) { this.isNewcomer = false; if (this.egg) this.egg.isQuiet = false; }
     this.#push(events);
   }
@@ -107,7 +114,8 @@ export class PanelPet {
   /**
    * What to draw at this moment, as plain data.
    * @returns {{ state: string, tool: string, variant: string, settled: boolean, hatching: boolean, babies: number, mood: number, energy: number,
-   *   stuffed: boolean, wear: string, glance: boolean, fullness: number, label: string, detail: string, needsYou: boolean }}
+   *   stuffed: boolean, wear: string, glance: boolean, take: number, from: number, fullness: number, label: string, detail: string, needsYou: boolean }}
+   *   `take` and `from`: which showing of the picture this is, and how far into it he was when it came up (see playing in svg.js)
    */
   scene() {
     this.#push(this.mapper.tidy(this.now()));
@@ -120,10 +128,18 @@ export class PanelPet {
       state: view.state, tool: view.tool, variant: view.act.variant,
       settled: isSettled(view, view.act.since), hatching: view.state !== "egg" && view.hatch < HATCH_SHOW_MS,
       babies: view.babies, mood: stepped(view.stats.mood), energy: stepped(view.stats.energy), fullness: stepped(view.stats.fullness),
-      stuffed: view.stuffed, wear: view.wear, glance: false, label, detail, needsYou: NEEDS_YOU.includes(snapshot.state),
+      stuffed: view.stuffed, wear: view.wear, glance: false, take: this.stage.take, from: 0, label, detail, needsYou: NEEDS_YOU.includes(snapshot.state),
     };
-    if (this.egg) return { ...scene, wear: "", ...HATCHING };
-    return this.#lookingOver(this.isNewcomer ? this.#ready(scene) : view.state === "asleep" ? { ...scene, label: DONE } : scene);
+    if (this.egg) return this.#joined({ ...scene, wear: "", ...HATCHING }, view);
+    return this.#joined(this.#lookingOver(this.isNewcomer ? this.#ready(scene) : view.state === "asleep" ? { ...scene, label: DONE } : scene), view);
+  }
+
+  /** The picture can change in the middle of an animation: a helper comes in, he puts something on. It then goes on from where he was, and does not start over. */
+  #joined(scene, view) {
+    const { state, tool, variant, settled, hatching, babies, stuffed, wear, glance, take } = scene, { glum, pace } = bearing(scene);
+    const key = [state, toolFamily(tool), variant, settled, hatching, babies, stuffed, wear, glance, take, glum, pace].join("|");
+    if (key !== this.picture.key) this.picture = { key, from: Math.max(0, Math.round(playedOf(view, view.act.since))) };
+    return { ...scene, from: this.picture.from };
   }
 
   /** No turn has ended for him: he stands there and is ready, on his birthday with a cake, and later on he nods off. */

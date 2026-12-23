@@ -26,7 +26,9 @@ const FLOOR = 32;           // the row just under his feet
 const HATCH_MS = 900;
 const LAND_MS = 160;        // how long he takes to settle into a new pose
 const GLUM_BELOW = 0.5;     // mood under this and he stops smiling
-const NIGHT = "#1f1d3a";
+/** What his mood and energy do to the picture: whether he smiles, and how fast he breathes. */
+export const bearing = ({ mood = 1, energy = 1 }) => ({ glum: mood < GLUM_BELOW, pace: energy < 0.15 ? 0.5 : energy < 0.4 ? 0.75 : 1 });
+const NIGHT = "#3d4078";
 const SICKLY = "#a3b76a";
 const HELPER_X = -7;        // where a helper waits while he does something else
 const GLANCE_S = 2;         // how long he looks at whoever needs you, and then at you
@@ -110,8 +112,8 @@ export function createRenderer(ctx) {
    */
   function draw(state, info, now, look) {
     const variant = (info.act && info.act.variant) || "", since = framed(Math.max(0, (info.act && info.act.since) || 0));
-    const clock = framed(now), hatch = framed(info.hatch ?? Infinity), babies = info.babies || 0, energy = info.energy ?? 1;
-    const stuffed = info.stuffed === true, hat = hatOn(look, info.wear), glum = (info.mood ?? 1) < GLUM_BELOW, pace = energy < 0.15 ? 0.5 : energy < 0.4 ? 0.75 : 1;
+    const clock = framed(now), hatch = framed(info.hatch ?? Infinity), babies = info.babies || 0, { glum, pace } = bearing(info);
+    const stuffed = info.stuffed === true, hat = hatOn(look, info.wear);
     const poseKey = [state, info.tool, variant].join(":");
     if (poseKey !== lastPose) { if (lastPose !== null) poseChangedAt = now; lastPose = poseKey; }
     const landing = now - poseChangedAt < LAND_MS && state !== "party";
