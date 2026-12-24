@@ -35,16 +35,19 @@ export const BOARD_MAX = 40;
  * How much room things take in the row above the message box, in character
  * cells: this session's mate, his words alone, another one with his words
  * beside him or, when it gets tight, under him (at least, and with room to
- * spare), and how many more there are. `off` is "Send home" and what keeps
- * it apart from the words before it, `done` the least "Done" can be read in,
- * and `choice` one of your mates to pick from.
+ * spare), and how many more there are. `off` is "Send home" beside somebody,
+ * with what keeps the two apart, `done` what it takes for "Done" and "Send
+ * home" to be on one line, `close` the X in the corner, which nobody else is
+ * ever under, and `choice` one of your mates to pick from.
  */
-export const ROOM = Object.freeze({ mine: 36, words: 20, roomy: 31, compact: 13, compactMost: 15, more: 11, off: 8.4, done: 3.55, choice: 9.2 });
+export const ROOM = Object.freeze({ mine: 36, words: 20, roomy: 35.5, compact: 11.9, compactMost: 15, more: 11, off: 9.55, done: 12.5, close: 3.1, choice: 9.2 });
 /** The width of a row whose width the app does not say. */
 const USUAL = 100;
 /** A row narrower than this has no room for yours, another one and the count of the rest. There are this many mates in it at most. */
-export const NARROW = ROOM.mine + ROOM.compact + ROOM.more;
+export const NARROW = ROOM.mine + ROOM.compact + ROOM.more + ROOM.close;
 const NARROW_MAX = 2;
+/** Narrower than this a chat has no height to spare either: two of them at most without yours, and none while you are asked something. */
+export const LOW = 60;
 
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -108,11 +111,11 @@ export function draftFor(mates) {
  * a pose and two words ("Running the tests"), never which file or command.
  * `used` is when you last wrote there or brought him in, `quiet` when it was
  * last busy, or 0 while it is or while it cannot go on without you, and `waits`
- * since when it has needed you, or 0.
+ * since when it has needed you, or 0. `isOut`: you closed Shellmate there.
  */
-export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, waits = 0, scene }, now) {
+export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, waits = 0, isOut = false, scene }, now) {
   const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", take = 0, from = 0, label, wants = "", rest = "", needsYou } = scene;
-  return { mate, look, project, title, link, since, used, quiet, waits, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, take, from, label, wants, rest, needsYou } };
+  return { mate, look, project, title, link, since, used, quiet, waits, isOut, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, take, from, label, wants, rest, needsYou } };
 }
 
 /** What is drawn from for a chat that has no mate: a plain egg. */
@@ -153,7 +156,7 @@ export function readCard(id, card) {
   const { scene } = card, count = value => (Number.isSafeInteger(value) && value > 0 ? value : 0), share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1), since = Number.isFinite(card.since) ? card.since : 0;
   return {
     id, mate: text(card.mate, 40), look: normalizeAppearance(card.look), project: text(card.project, 60), title: text(card.title, 80), link: isLink(card.link) ? card.link : "",
-    since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, waits: Number.isFinite(card.waits) ? card.waits : 0, at: card.at,
+    since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, waits: Number.isFinite(card.waits) ? card.waits : 0, isOut: card.isOut === true, at: card.at,
     scene: {
       state: scene.state, tool: text(scene.tool, 80), variant: text(scene.variant, 40), settled: scene.settled === true, hatching: scene.hatching === true,
       babies: Number.isInteger(scene.babies) ? Math.max(0, Math.min(9, scene.babies)) : 0, mood: share(scene.mood), energy: share(scene.energy),
@@ -193,14 +196,15 @@ function inOrder(cards, now) {
 /**
  * The other chats that matter now, most of all first: those that cannot go on
  * until you answer, those that ended with a question, those an error has
- * stopped, then those at work, then those that finished last. A chat without a mate matters as much as one with. The rest
+ * stopped, then those at work, then those that finished last. A chat that has no mate yet matters as much as one with, but
+ * not one you closed Shellmate in: there is nothing of it there, so there is nothing of it here. The dashboard has it. The rest
  * are only counted, so that this stays short with a thousand chats. Nobody has to tidy it.
  * @param {number} [most] how many of the rest to name as well, because you asked who they are
  * @returns {{ cards: object[], rest: object[], more: number, needing: number, busy: string[] }}
  *   `needing`: how many of the `more` need you; `busy`: the mates at work in any of them
  */
 export function crowd(cards, me, now, most = 0) {
-  const all = inOrder(cards, now).filter(card => card.id !== me), rest = all.slice(OTHERS_MAX);
+  const all = inOrder(cards, now).filter(card => card.id !== me && !card.isOut), rest = all.slice(OTHERS_MAX);
   return { cards: all.slice(0, OTHERS_MAX), rest: rest.slice(0, most), more: rest.length, needing: needy(rest), busy: [...new Set(all.filter(card => card.mate && !card.quiet).map(card => card.mate))].sort() };
 }
 
@@ -252,7 +256,7 @@ export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.s
  *   `words`: how wide the words of this session's own mate may be
  */
 export function lineUp({ cards, rest = [], more, needing }, columns, isAlone = false) {
-  const width = columns > 0 ? columns : USUAL, room = Math.max(0, width - (isAlone ? 0 : ROOM.mine)), isNarrow = width < NARROW, isInCorner = isNarrow && !isAlone;
+  const width = columns > 0 ? columns : USUAL, room = Math.max(0, width - ROOM.close - (isAlone ? 0 : ROOM.mine)), isNarrow = width < (isAlone ? LOW : NARROW), isInCorner = isNarrow && !isAlone;
   const count = isInCorner ? 0 : ROOM.more, counted = more ? count : 0, most = isNarrow ? NARROW_MAX : cards.length;
   const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length <= most && cards.length * ROOM.compact + counted <= room;
   const fit = Math.max(isInCorner ? 0 : 1, Math.min(most, Math.floor((room - count) / ROOM.compact)));

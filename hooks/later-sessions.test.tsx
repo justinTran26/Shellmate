@@ -95,29 +95,25 @@ describe('later sessions', () => {
     await ui.unmount()
   })
 
-  test('the list of the others steps aside too when you go on working, and goes when Shellmate is turned off', async ($, on) => {
+  test('the list of the others stays until you choose or close it too, and goes when Shellmate is turned off', async ($, on) => {
     on('classic.UserPromptSubmit', () => ({}))
     const { ui, clock, kept } = await open($, on, { mates: [BO, ZED] })
     await ui.press({ key: 'other' })
     expect(await ui.find({ key: 'bring:bo' })).toBeDefined()
     await $.classic.UserPromptSubmit({ prompt: 'hello' })
     await $.classic.UserPromptSubmit({ prompt: 'and another thing' })
-    expect(await ui.find({ type: 'Button' })).toBeUndefined()
-
-    await $.session.start(START)   // asked again another time
-    await clock.settle()
-    await ui.press({ key: 'other' })
+    expect(await ui.find({ key: 'bring:bo' })).toBeDefined()
     kept['when'] = 'never'   // turned off in another chat
     await clock.advance(1000)
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
   })
 
-  test('the mates to choose from are all as wide, whatever their names, and as many as fill the line', async ($, on) => {
+  test('the mates to choose from are all as wide, whatever their names, and as many as fill the line beside the X', async ($, on) => {
     const names = ['Al', 'Maximilianus', 'Zed', 'Kit', 'Gus', 'Ada', 'Mo', 'Pip', 'Bit', 'Lou', 'Ivy', 'Sam'], mates = names.map((name, i) => ({ ...BO, id: 'm' + i, look: { ...LOOK, name } }))
     const { ui, start } = await open($, on, { mates })
     await ui.unmount()
-    for (const [bodyColumns, count] of [[56, 5], [75, 7], [120, 11]] as const) {
+    for (const [bodyColumns, count] of [[59, 5], [78, 7], [123, 11]] as const) {
       await start()
       const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
       await narrow.press({ key: 'other' })
@@ -206,13 +202,13 @@ describe('later sessions', () => {
 
   test('take no for an answer in this chat', async ($, on) => {
     const { ui, start } = await open($, on, { mates: [BO] })
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     await start()
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     await ui.unmount()
   })
 
-  for (const said of ['no', 'yes'] as const) test(`a chat that began as a copy of another asks for itself, though you said ${said} there`, async ($, on) => {
+  for (const said of ['close', 'yes'] as const) test(`a chat that began as a copy of another asks for itself, though you said ${said} there`, async ($, on) => {
     const chat = { id: HERE }, { ui, start } = await open($, on, { mates: [BO] }, chat)
     await ui.press({ key: said })
     await start()
@@ -220,9 +216,23 @@ describe('later sessions', () => {
     chat.id = THERE
     await start()
     expect(await ui.find({ type: 'Text', text: 'Bring Bo into this chat?' })).toBeDefined()
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     await start()
     expect(await ui.find({ key: 'yes' })).toBeUndefined()   // and what you say here goes for this one
+    await ui.unmount()
+  })
+
+  test('ask again where an older version was told no, which left the others there without yours', async ($, on) => {
+    on('state.set', (_, e, next) => {
+      const kept = e.value as { value?: unknown }
+
+      return next(e.key === 'choice' && kept.value === 'closed' ? { ...e, value: { ...kept, value: 'no' } as never } : e)
+    })
+    const { ui, start } = await open($, on, { mates: [BO] })
+    await ui.press({ key: 'close' })
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    await start()
+    expect(await ui.find({ key: 'yes' })).toBeDefined()
     await ui.unmount()
   })
 
@@ -231,7 +241,7 @@ describe('later sessions', () => {
     const start = async () => { await $.session.start(START); await clock.settle() }
     await start()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     await start()
     expect(await ui.find({ key: 'yes' })).toBeUndefined()
     chat.session = 'copy'

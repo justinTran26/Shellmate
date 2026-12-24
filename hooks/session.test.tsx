@@ -24,7 +24,7 @@ describe('the session', () => {
     expect(mine()).toMatchObject({ mate: 'bo' })
   })
 
-  test('a prompt that nobody typed does not push the question aside', async ($, on) => {
+  test('a prompt that nobody typed leaves the question as it is', async ($, on) => {
     const { clock } = engine(on, { store: { mates: [BO] } })
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
@@ -83,9 +83,9 @@ describe('the session', () => {
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await $.classic.SessionStart({ source: 'clear' } as never)
     expect(saved).toEqual([])   // you have not said anything yet
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     await $.classic.SessionStart({ source: 'clear' } as never)
-    expect(saved).toEqual(['no', 'no'])
+    expect(saved).toEqual(['closed', 'closed'])
     await ui.unmount()
   })
 

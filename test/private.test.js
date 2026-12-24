@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const ASKED_FOR = [
   "clock.after", "clock.every", "clock.now", "command.register", "env.get", "fs.read", "fs.stat", "process.run",
   "session.id", "session.info", "session.root", "session.surfaces", "session.usage", "store.delete", "store.get", "store.keys", "store.set",
-  "ui.invalidate", "ui.log", "ui.open", "ui.panes", "ui.resolve", "ui.toast",
+  "ui.close", "ui.invalidate", "ui.log", "ui.open", "ui.panes", "ui.resolve", "ui.toast",
 ];
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), ".."), PLUGIN = join(ROOT, "hooks/register.tsx");
 const text = path => readFileSync(path, "utf8"), code = path => text(path).replace(/\/\*[\s\S]*?\*\/|(?<![:"'])\/\/.*$/gm, "");

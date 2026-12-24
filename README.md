@@ -42,9 +42,11 @@ running the tests, who is done, and who is waiting for you.
   still on.
 - **A dashboard, if you want it.** `/shellmate-dashboard` opens a panel beside the
   chat with every one of them: who needs you and for what, who is at work, who is
-  done, and since when. It is part of the Claude app, not a web page.
-- **Nothing to manage.** Chats that have been quiet for 15 minutes tidy
-  themselves away, and come back when you use them.
+  done, and since when. It is part of the Claude app, not a web page. While it is
+  open the row makes way for it: it is one or the other.
+- **Nothing to manage.** Chats that have been quiet for 15 minutes leave the others'
+  rows by themselves, and come back when you use them. Your mate stays in his own
+  chat and sleeps.
 - **Private.** No account, no AI calls, no network requests.
 
 ![Six pets: a robot with a lit lightbulb, a dino in a bucket hat reading a book, a loaf cat jumping next to a green tick, a wisp waving with a question mark, a robot in headphones at a terminal, and a dino in a top hat reporting back](docs/lineup.png)
@@ -105,20 +107,22 @@ claude plugin uninstall shellmate@shellmate
 2. **Work as usual.** He acts out what Claude is doing, with a line beside him in
    plain words, and turns to you when Claude needs your OK or asks you something.
 3. **Open another chat.** While Shellmate is on, every new chat asks **Bring Pip
-   into this chat?**, or whatever you named him. One click and he is in. Go on
-   working and the question goes away by itself; press **Always bring him** and he
-   comes without asking.
+   into this chat?**, or whatever you named him. One click and he hatches. Press
+   **Always bring him** and he comes without asking.
+4. **Rather not?** The **✕** in the corner closes all of it, in that chat only.
+   `/shellmate` brings it back.
 
 Click his name to change his look, swap him for another, or send him home, and
-**Cancel** if you change your mind. **All chats** is there too: it opens the
-dashboard. Click a chat on it to go there, and the dashboard comes along; close it
-like any other panel, and it stays closed. If you would rather type:
+**Cancel** if you change your mind. The others step aside while you are at it. **All
+chats** is there too: it opens the dashboard. Click a chat on it to go there, and the
+dashboard comes along; close it like any other panel, and the row is back. If you would
+rather type:
 
 | Command | What it does |
 |---|---|
 | `/shellmate` | Bring your mate back into this chat, or open his menu |
 | `/shellmate design` | Design a new one |
-| `/shellmate hide` | Send him home from this chat |
+| `/shellmate hide` | Send him home and close Shellmate in this chat, as the ✕ does |
 | `/shellmate ask` | Ask in each new chat (how it starts out) |
 | `/shellmate always` | Let him come to every chat without asking |
 | `/shellmate-dashboard` | See all your chats in a panel beside this one |
@@ -161,14 +165,14 @@ and asks the model nothing.
 
 **Can one mate be in several chats?** No. Bring him into another chat, or write in one
 that has him, and he leaves the one he was in, even in the middle of his work. If you
-have a mate who is in no chat, he takes over there by himself. If not, that chat stays
-in the row as an egg, under its own name. So design a few if you work in several chats
-at once.
+have a mate who is in no chat, he takes over there by himself. If not, that chat asks
+whether he should come back, and is an egg in the row of the others for as long as there
+is work in it. So design a few if you work in several chats at once.
 
-**A chat has gone from the row. Is it lost?** No. You sent its mate home, nothing had
-happened there for 15 minutes, or other chats matter more right now. It is back when
-you write there. **+3 more** at the end of the row counts those there is no room for,
-and says how many of them need you: click it to see them.
+**A chat has gone from the row. Is it lost?** No. You sent its mate home or closed
+Shellmate there, nothing had happened there for 15 minutes, or other chats matter more
+right now. It is back when you write there. **+3 more** at the end of the row counts
+those there is no room for, and says how many of them need you: click it to see them.
 
 **What does "Needs you" mean?** Claude wants your OK there, or ended its turn with a
 question, such as whether to commit. Click it to go to that chat and answer.
@@ -179,10 +183,10 @@ nothing goes on until you write in that chat. It waits in the row for up to five
 **Can I have a different one in each project?** Yes. A project keeps the mate it
 had last.
 
-**Why is a chat not on the dashboard?** The same as with the row: you sent its mate
-home, nothing has happened there for 15 minutes, or it runs in the cloud. A chat that
-was open before you updated Shellmate shows up as it did, but to see the dashboard in
-it, type `/reload-plugins` there first.
+**Why is a chat not on the dashboard?** You sent its mate home, nothing has happened
+there for 15 minutes, or it runs in the cloud. A chat you closed Shellmate in is there
+as an egg once there is work in it. A chat that was open before you updated Shellmate
+shows up as it did, but to see the dashboard in it, type `/reload-plugins` there first.
 
 **Can I watch old sessions?** Yes, in the browser: see below.
 

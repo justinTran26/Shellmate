@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { BOARD_MAX, FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, NARROW, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, boardOf, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, mayGo, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
+import { BOARD_MAX, FRESH_MS, HOMES_MAX, LOW, MATES_MAX, NAMED_MAX, NARROW, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, boardOf, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, mayGo, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -155,12 +155,12 @@ test("the mates at work in other chats are known, each of them once, however man
 
 test("they keep their places, stand closer when it gets tight, and those who matter most stay", () => {
   const some = n => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i === n - 1 })), "me", NOW);
-  assert.deepEqual([lineUp(some(2), 100).isCompact, ids(lineUp(some(2), 100).shown)], [false, ["s0", "s1"]]);
+  assert.deepEqual([lineUp(some(2), 120).isCompact, ids(lineUp(some(2), 120).shown)], [false, ["s0", "s1"]]);
   assert.deepEqual([lineUp(some(4), 110).isCompact, ids(lineUp(some(4), 110).shown)], [true, ["s0", "s1", "s2", "s3"]]);
   assert.deepEqual(ids(lineUp(some(4), 85).shown), ["s0", "s3"]);
-  assert.equal(lineUp(some(3), 100, true).isCompact, false);   // the row is all theirs
+  assert.equal(lineUp(some(3), 112, true).isCompact, false);   // the row is all theirs
   assert.deepEqual(ids(lineUp(some(3), 75).shown), ["s0", "s1", "s2"]);   // three chats beside yours in a window of a usual width
-  assert.deepEqual([75, 84, 120].map(columns => lineUp(some(3), columns).each), [ROOM.compact, ROOM.compactMost, ROOM.compactMost]);   // room to spare goes to their words first
+  assert.deepEqual([75, 85, 120].map(columns => lineUp(some(3), columns).each), [ROOM.compact, ROOM.compactMost, ROOM.compactMost]);   // room to spare goes to their words first
   for (const columns of [undefined, NaN, 0]) assert.equal(lineUp(some(4), columns).shown.length, 4);
   const { shown, more, words, each } = lineUp(some(4), 10);
   assert.deepEqual([shown.length, more, words, each], [0, 4, ROOM.words, ROOM.compact]);   // narrower than any window
@@ -170,13 +170,13 @@ test("those who do not fit are counted, and so are those of them who need you", 
   const some = (n, needing) => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i < needing })), "me", NOW);
   const said = (...args) => { const { shown, more, needing } = lineUp(...args); return [shown.length, more, needing]; };
   assert.deepEqual(said(some(4, 1), 110), [4, 0, 0]);
-  assert.deepEqual(said(some(4, 1), 87), [3, 1, 0]);
+  assert.deepEqual(said(some(4, 1), 86), [3, 1, 0]);
   assert.deepEqual(said(some(4, 4), 85), [2, 2, 2]);
   assert.deepEqual(said(some(9, 6), 300), [4, 5, 2]);   // four at most, however wide it is
   assert.deepEqual(said(some(9, 0), 60), [1, 8, 0]);
   assert.deepEqual(said(some(9, 0), 59), [1, 8, 0]);    // no room to say so in the row: it goes into the corner
   assert.deepEqual(said(some(4, 0), 65), [1, 3, 0]);    // two would fit, but a row that hides somebody says so
-  for (let columns = ROOM.compact + ROOM.more; columns <= 250; columns++) {
+  for (let columns = Math.ceil(ROOM.compact + ROOM.more + ROOM.close); columns <= 250; columns++) {
     const { shown, more, needing } = lineUp(some(6, 6), columns);
     assert.deepEqual([shown.length + more, needing], [6, 6 - shown.length], `resizing never loses the count: ${columns}`);
   }
@@ -184,13 +184,13 @@ test("those who do not fit are counted, and so are those of them who need you", 
 
 test("a narrow chat shows two mates at most, yours among them, and never loses anybody", () => {
   const some = (n, needing = 0) => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i < needing })), "me", NOW);
-  for (let n = 0; n <= 9; n++) for (let columns = 24; columns < NARROW; columns++) for (const isAlone of [false, true]) {
+  for (let n = 0; n <= 9; n++) for (let columns = 26; columns < NARROW; columns++) for (const isAlone of columns < LOW ? [false, true] : [false]) {
     const { isInCorner, shown, more } = lineUp(some(n), columns, isAlone);
     assert.ok(shown.length + (isAlone ? 0 : 1) <= 2, `${n} in ${columns}`);
     assert.deepEqual([shown.length + more, isInCorner], [n, !isAlone]);
   }
   const at = (columns, ...of) => { const { shown, more, needing } = lineUp(some(...of), columns); return [ids(shown), more, needing]; };
-  assert.deepEqual([at(37, 3), at(48, 1), at(49, 1), at(49, 3, 2)], [[[], 3, 0], [[], 1, 0], [["s0"], 0, 0], [["s0"], 2, 1]], "whoever matters most is the one beside yours");
+  assert.deepEqual([at(37, 3), at(50, 1), at(52, 1), at(52, 3, 2)], [[[], 3, 0], [[], 1, 0], [["s0"], 0, 0], [["s0"], 2, 1]], "whoever matters most is the one beside yours");
   assert.equal(lineUp(some(3), NARROW).isInCorner, false);
 });
 
@@ -198,16 +198,16 @@ test("the count never pushes the row onto another line, and nobody is lost from 
   for (const isAlone of [false, true]) for (let n = 1; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
     const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { isInCorner, each, shown, more } = lineUp(others, columns, isAlone);
     const mates = shown.length * each, mine = isAlone ? 0 : ROOM.mine;
-    if (columns < ROOM.compact + ROOM.more) continue;   // narrower than any window
+    if (columns < ROOM.compact + ROOM.more + ROOM.close) continue;   // narrower than any window
     assert.equal(shown.length + more, n);
-    if (columns >= mine) assert.ok(mine + mates + (more && !isInCorner ? ROOM.more : 0) <= columns, `${n} in ${columns}`);
+    if (columns >= mine + ROOM.close) assert.ok(mine + mates + (more && !isInCorner ? ROOM.more : 0) + ROOM.close <= columns + 1e-9, `${n} in ${columns}`);   // nobody is under the X
   }
   // His words take what is left, and no more than that.
   for (let n = 0; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
     const { isInCorner, each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
     const rest = shown.length * each + (more && !isInCorner ? ROOM.more : 0);
     assert.ok(words >= ROOM.words && words <= DETAIL_MAX);
-    if (words > ROOM.words) assert.ok(ROOM.mine - ROOM.words + words + rest <= columns, `${n} in ${columns}`);
+    if (words > ROOM.words) assert.ok(ROOM.mine - ROOM.words + words + rest + ROOM.close <= columns + 1e-9, `${n} in ${columns}`);
   }
 });
 
@@ -225,12 +225,13 @@ test("the mates to choose from fill a line, with the count of the rest at the en
 
 test("his words have the whole row when he is by himself, and what the others leave when he is not", () => {
   const none = crowd([], "me", NOW), one = crowd([card("a")], "me", NOW), words = (others, columns) => lineUp(others, columns).words;
-  assert.equal(words(none, 60), 60 - (ROOM.mine - ROOM.words));
+  const near = (is, should) => assert.ok(Math.abs(is - should) < 1e-9, `${is}, not ${should}`);
+  near(words(none, 58), 58 - ROOM.close - (ROOM.mine - ROOM.words));
   for (const columns of [100, 400, undefined, NaN, 0]) assert.equal(words(none, columns), DETAIL_MAX);
   assert.equal(words(none, 20), ROOM.words);
-  assert.equal(words(one, ROOM.mine + ROOM.compact), ROOM.words);   // no room to spare beside the other one
-  assert.equal(words(one, 60), ROOM.words + 60 - ROOM.mine - ROOM.compactMost);
-  assert.equal(words(one, 80), ROOM.words + 80 - ROOM.mine - ROOM.roomy);
+  assert.ok(words(one, 52) < ROOM.words + 1);   // no room to spare beside the other one
+  near(words(one, 60), ROOM.words + 60 - ROOM.close - ROOM.mine - ROOM.compactMost);
+  near(words(one, 80), ROOM.words + 80 - ROOM.close - ROOM.mine - ROOM.roomy);
   assert.equal(words(one, 400), DETAIL_MAX);
 });
 
@@ -304,4 +305,11 @@ test("a card of a version that did not say since when he waits is still good", (
   assert.equal(readCard("a", before).waits, 0);
   assert.equal(readCard("a", { ...before, waits: "x" }).waits, 0);
   assert.equal(readCard("a", before).scene.wants, "");
+});
+
+test("a chat you closed Shellmate in is on the dashboard, and in no row", () => {
+  const cards = [card("a"), card("b", { mate: "", isOut: true }, { needsYou: true }), card("me")], { cards: others, more, needing } = crowd(cards, "me", NOW);
+  assert.deepEqual([ids(others), more, needing], [["a"], 0, 0]);
+  assert.deepEqual(ids(boardOf(cards, "me", NOW).chats).sort(), ["a", "b", "me"]);
+  assert.equal(card("c").isOut, false);   // as a card of an older version is read
 });

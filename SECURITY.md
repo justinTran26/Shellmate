@@ -69,7 +69,8 @@ your machine:
   your first. When you send another chat's mate home, the time you did so is
   kept under that session's id until that session has seen it, or for an hour at
   most. So is the time you went to another chat from the dashboard, for the
-  dashboard to open there too.
+  dashboard to open there too. Under each mate's id is the app's id for the chat
+  he is in, until he leaves it or it ends.
 - The dashboard is a panel in the Claude app, drawn from those same cards and
   nothing more. It is not a web page: it has no address, no server and no port,
   and no browser is involved.

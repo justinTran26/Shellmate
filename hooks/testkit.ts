@@ -105,6 +105,7 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
 
     return { value: { isPlaced: !trouble.noPanes } } as never
   })
+  on('ui.close', (_, e) => { seen.open = seen.open.filter(id => id !== e.id); return { value: undefined } as never })
   on('ui.panes', () => ({ value: seen.open.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }))
   on('tool.call', (_, e) => { if (e.tool === 'AskUserQuestion') seen.asked += 1; return { result: { stdout: 'fine', stderr: '' } } })
 

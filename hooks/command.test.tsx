@@ -55,7 +55,7 @@ describe('/shellmate', () => {
     await clock.settle()
     expect(seen.commands).toEqual(['shellmate', 'shellmate-on', 'shellmate-off', 'shellmate-dashboard'])
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await ui.press({ key: 'no' })   // not now, in this chat
+    await ui.press({ key: 'close' })   // not now, in this chat
     expect(await say($, '', 'shellmate-off')).toMatch(/off in every chat\. Type \/shellmate-on/)
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     expect(kept['when']).toBe('never')
@@ -72,8 +72,8 @@ describe('/shellmate', () => {
     await ui.unmount()
   })
 
-  for (const [when, key] of [['ask', 'yes'], ['always', '']] as const) {
-    test(`turned on in another chat, one that was opened while it was off ${key ? 'asks too' : 'leaves him where he is'}: ${when}`, async ($, on) => {
+  for (const [when, key] of [['ask', 'yes'], ['always', 'menu']] as const) {
+    test(`turned on in another chat, one that was opened while it was off ${key === 'yes' ? 'asks too' : 'has him at once'}: ${when}`, async ($, on) => {
       const { clock, kept } = engine(on, { store: { mates: WELCOME.mates, when: 'never' } })
       await $.session.start(START)
       await clock.settle()
@@ -81,9 +81,9 @@ describe('/shellmate', () => {
       expect(await ui.find({ type: 'Button' })).toBeUndefined()
       kept['when'] = when
       await clock.advance(1500)
-      expect(Boolean(await ui.find({ type: 'Button' }))).toBe(Boolean(key))
-      if (key) {
-        await ui.press({ key: 'no' })
+      expect(await ui.find({ key })).toBeDefined()
+      if (key === 'yes') {
+        await ui.press({ key: 'close' })
         kept['when'] = 'never'
         await clock.advance(1500)
         kept['when'] = when
@@ -169,18 +169,18 @@ describe('/shellmate', () => {
     await ui.unmount()
   })
 
-  test('"ask" asks: he does not walk in, the question gets its time again, and a no in this chat stands', async ($, on) => {
+  test('"ask" asks: he does not walk in, the question stays until you answer it, and a chat you closed it in stays closed', async ($, on) => {
     on('classic.UserPromptSubmit', () => ({}))
     const { clock } = engine(on, { store: { mates: WELCOME.mates } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await $.classic.UserPromptSubmit({ prompt: 'one' })   // one more and the question would step aside
+    await $.classic.UserPromptSubmit({ prompt: 'one' })
     expect(await say($, 'ask')).toMatch(/asks in each new chat/)
     expect(await ui.find({ key: 'menu' })).toBeUndefined()
     await $.classic.UserPromptSubmit({ prompt: 'two' })
     expect(await ui.find({ key: 'yes' })).toBeDefined()
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     await say($, 'ask')
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
@@ -255,7 +255,7 @@ describe('his name in the middle of a reply', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await ui.press({ key: 'no' })   // this chat was begun without one
+    await ui.press({ key: 'close' })   // this chat was begun without one
     await $.classic.UserPromptSubmit({ prompt: 'Run the tests' })   // and Claude is at work on it
     await clock.advance(1500)
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()

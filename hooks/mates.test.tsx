@@ -114,23 +114,32 @@ describe('the mates', () => {
     expect(await held()).toBe(2)   // yours, and the other chat's
     await ui.press({ key: 'menu' })
     await ui.press({ key: 'swap' })
-    expect(await held()).toBe(3)
+    expect(await held()).toBe(2)   // yours, and the one you can choose
     await ui.press({ key: 'design' })
     expect(await held() > 6).toBe(true)   // and everybody he can be
     await ui.unmount()
   })
 
-  test('stay in sight while you choose who to swap yours for, and those you can choose are pictures too', async ($, on) => {
+  test('step aside while his menu is open or what you open from it, and are back when it closes; those you can choose are pictures too', async ($, on) => {
     const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, FIG = { ...BO, id: 'fig', look: { ...BO.look, name: 'Fig' } }
     const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO], 'out:a': card('Zed', { title: 'Fix the till' }) } })
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), count = async () => (await pictures(ui)).length
     expect(await count()).toBe(2)
+    const isThere = async () => Boolean(await ui.find({ type: 'Text', text: /Fix the till/ }))
+    await ui.press({ key: 'menu' })
+    expect([await count(), await isThere()]).toEqual([1, false])
+    await ui.press({ key: 'cancel' })
+    expect([await count(), await isThere()]).toEqual([2, true])
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'edit' })
+    expect(await isThere()).toBe(false)
+    await ui.press({ key: 'back' })
+    expect(await isThere()).toBe(true)
     await ui.press({ key: 'menu' })
     await ui.press({ key: 'swap' })
-    expect(await count()).toBe(4)   // yours, the other chat's, and the two you can choose
-    expect(await ui.find({ type: 'Text', text: /Fix the till/ })).toBeDefined()
+    expect([await count(), await isThere()]).toEqual([3, false])   // yours and the two you can choose
     expect(await ui.find({ key: 'bring:bo' })).toBeUndefined()   // he is here already
     await ui.press({ key: 'menu' })   // his name closes the list, as it does his menu
     expect(await count()).toBe(2)
@@ -204,10 +213,10 @@ describe('the mates', () => {
     expect(await width()).toBe(DETAIL_MAX)
     kept['out:a'] = card('Zed', { at: clock.now() })
     await clock.advance(1000)
-    expect(await width()).toBe(ROOM.words + BAND.props.bodyColumns - ROOM.mine - ROOM.roomy)
+    expect(Math.abs(await width() - (ROOM.words + BAND.props.bodyColumns - ROOM.close - ROOM.mine - ROOM.roomy)) < 0.001).toBe(true)
     for (const id of ['b', 'c', 'd']) kept['out:' + id] = card('Zed ' + id, { at: clock.now() })
     await clock.advance(1000)
-    expect(await width()).toBe(ROOM.words + BAND.props.bodyColumns - ROOM.mine - 4 * ROOM.compactMost)   // the others have theirs first
+    expect(Math.abs(await width() - (ROOM.words + BAND.props.bodyColumns - ROOM.close - ROOM.mine - 4 * ROOM.compactMost)) < 0.001).toBe(true)   // the others have theirs first
     await ui.unmount()
   })
 
@@ -227,7 +236,7 @@ describe('the mates', () => {
     await terminal.unmount()
   })
 
-  test('yours goes when the chat has been quiet for long, here and in the others, and comes back when you use it', { timeoutMs: 30000 }, async ($, on) => {   // it lives through every tick of that time
+  test('yours sleeps on here when the chat has been quiet for long, and only the others lose him until you use it', { timeoutMs: 30000 }, async ($, on) => {   // it lives through every tick of that time
     const { clock, kept } = engine(on, { store: { ...WELCOME } })
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
@@ -236,15 +245,9 @@ describe('the mates', () => {
     await clock.advance(REST_MS - 1000)
     expect(await ui.find({ key: 'menu' })).toBeDefined()
     await clock.advance(1500)
-    expect(await ui.find({ key: 'menu' })).toBeUndefined()
+    await clock.advance(5000)
+    expect(await ui.find({ key: 'menu' })).toBeDefined()   // whichever of your chats you open, he is in it
     expect(kept['out:me']).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /^Back when you write here$/ })).toBeDefined()
-    await clock.advance(2500)
-    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
-
-    kept['out:a'] = { ...card('Zed'), at: clock.now() }   // another chat is at work: that is still worth seeing
-    await clock.advance(1000)
-    expect(await pictures(ui)).toHaveLength(1)
 
     await $.classic.UserPromptSubmit({ prompt: 'hello again' })
     await clock.advance(300)
@@ -297,16 +300,16 @@ describe('the mates', () => {
       const outer = (await where.findAll({ type: 'Box' })).find(box => (box.children?.[0] as { props?: { key?: string } } | undefined)?.props?.key === key)!.props as Sides
       const up = inner['paddingTop'] ?? inner['paddingY']!, down = inner['paddingBottom'] ?? inner['paddingY']!
       // The Box around the button gives back exactly what the one in it takes.
-      expect([outer['marginX']! + inner['paddingX']!, (outer['marginTop'] ?? outer['marginY']!) + up, (outer['marginBottom'] ?? outer['marginY']!) + down]).toEqual([0, 0, 0])
-      expect(inner['paddingX']! > 0 && up + down > 0).toBe(true)
-      return { up, down }
+      expect([outer['marginX']! + inner['paddingX']!, (outer['marginTop'] ?? outer['marginY']!) + up, (outer['marginBottom'] ?? outer['marginY']!) + down].map(rest => Math.abs(rest))).toEqual([0, 0, 0])
+      expect(inner['paddingX']! > 0).toBe(true)
+      return up + down
     }
-    for (const key of ['menu', 'go:a']) { const { up, down } = await room(ui, key); expect(up > 0 && down > 0).toBe(true) }
+    expect(await room(ui, 'go:a') > 0).toBe(true)
+    expect(await room(ui, 'menu')).toBe(0)   // his name is tall enough by itself, with other words right above and below it
     await ui.unmount()
 
-    // In a narrow chat the count is right over his name, and they meet between the two lines.
     const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 37 }, surface: 'desktop' })
-    expect([(await room(narrow, 'more-chats')).down, (await room(narrow, 'menu')).up]).toEqual([0, 0])
+    expect(await room(narrow, 'more-chats') > 0).toBe(true)
     await narrow.unmount()
   })
 
@@ -560,7 +563,7 @@ describe('the mates', () => {
     const say = (args: string) => $.command.run({ command: 'shellmate', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as never)
     await say('hide')
     expect(await isWaving()).toBe(true)
-    expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)   // there is nothing more to do with him
+    expect((await ui.findAll({ type: 'Button' })).map(one => one.props['key'])).toEqual(['close'])   // there is nothing more to do with him
     await clock.advance(2500)
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
 

@@ -84,16 +84,15 @@ describe('the first time', () => {
     await ui.unmount()
   })
 
-  test('the question steps aside when you go on working, and is not taken for a no', async ($, on) => {
+  test('the question stays until you answer it, however long you go on working', async ($, on) => {
     const { clock, kept } = engine(on)
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await $.classic.UserPromptSubmit({ prompt: 'hello' })
-    expect(await ui.find({ key: 'design' })).toBeDefined()   // you may only just have seen it
-    await $.classic.UserPromptSubmit({ prompt: 'and another thing' })
-    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    for (const prompt of ['and another thing', 'and one more']) await $.classic.UserPromptSubmit({ prompt })
+    expect(await ui.find({ key: 'design' })).toBeDefined()
     expect(kept['when']).toBeUndefined()
     await $.session.start(START)
     await clock.settle()
@@ -101,7 +100,7 @@ describe('the first time', () => {
     await ui.unmount()
   })
 
-  for (const [key, when] of [['no', undefined], ['never', 'never']] as const) {
+  for (const [key, when] of [['close', undefined], ['never', 'never']] as const) {
     test(`"${key}" leaves you be`, async ($, on) => {
       const { clock, kept } = engine(on)
       await $.session.start(START)
@@ -129,7 +128,7 @@ describe('the first time', () => {
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await ui.find({ type: 'Text', text: /Want a Shellmate/ })).toBeDefined()
 
-    await ui.press({ key: 'no' })
+    await ui.press({ key: 'close' })
     expect(await ui.find({ key: 'design' })).toBeUndefined()
     await $.prompt.submit({ text: 'shellmate', origin: { kind: 'sdk' } } as never)
     await ui.press({ key: 'done' })

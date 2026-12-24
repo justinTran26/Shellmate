@@ -121,6 +121,55 @@ describe('the dashboard', () => {
     expect(kept['panel:other']).toBeUndefined()   // nobody came for it
   })
 
+  test('is there or the row is, never both', async ($, on) => {
+    const trouble = { slept: T, noPanes: true }, { clock, seen } = engine(on, { store: { ...WELCOME, ...other('a') }, trouble })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), terminal = await $.ui.mount({ ...BAND, surface: 'terminal' }), isRow = async () => Boolean(await ui.find({ key: 'menu' }))
+    await run($, 'shellmate-dashboard')
+    expect(await isRow()).toBe(true)   // no place for it, so the row stays
+    trouble.noPanes = false
+    await run($, 'shellmate-dashboard')
+    expect(await isRow()).toBe(false)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    expect(await terminal.find({ type: 'Text', text: /^Bo: / })).toBeUndefined()
+    await clock.advance(3000)
+    expect(await isRow()).toBe(false)
+    seen.open.length = 0   // you close it
+    await clock.advance(1500)
+    expect(await isRow()).toBe(true)
+
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'board' })
+    expect(await isRow()).toBe(false)
+    await run($, 'shellmate')   // calling for him is asking for the row
+    expect(seen.open).toEqual([])
+    expect(await isRow()).toBe(true)
+    await ui.unmount()
+    await terminal.unmount()
+  })
+
+  test('lets you bring one in where this chat has none, and asks who in the row', async ($, on) => {
+    const { clock, seen } = engine(on, { store: { mates: [BO], ...other('a') }, trouble: { slept: T } })
+    on('classic.UserPromptSubmit', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'close' })
+    await clock.advance(1000)
+    await $.classic.UserPromptSubmit({ prompt: 'go on' })   // there is something to see here again
+    await clock.advance(1500)
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE)
+    expect(buttons(await ui.drawn())).toContain('bring-here')
+    await ui.press({ key: 'bring-here' })
+    expect(seen.open).toEqual([])
+    expect(await band.find({ key: 'yes' })).toBeDefined()
+    await ui.unmount()
+    await band.unmount()
+  })
+
   test('is in his menu, but not on the page for a new chat, which cannot show it', async ($, on) => {
     const { clock, seen } = engine(on, { store: WELCOME })
     await $.session.start(START)

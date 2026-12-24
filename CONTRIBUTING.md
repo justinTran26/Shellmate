@@ -104,6 +104,10 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   whenever the picture in it changes, so the pet flashes each time he does
   something else. What should happen under the pointer goes in a `Box` with
   `hover`, as in `drawPet` in `hooks/register.tsx`.
+- **What lights up has room of its own.** The app lights up the whole of a button
+  under the pointer. That may never lie over, or touch, another button or anybody
+  else's words: use `drawPlain`, keep to the sizes at `LIT`, `APART`, `UNDER` and
+  `ROOM`, and never put one button on top of another.
 - **One picture melts into the next.** A picture that moves goes through
   `moving` in `hooks/register.tsx`, which asks the film (`src/film.js`) what to
   show. Never put `animatedSvg` on screen directly: it would be a hard cut, and

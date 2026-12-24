@@ -20,7 +20,7 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 
 | State | When |
 |---|---|
-| Egg | Before the session starts. In the plugin's row also a chat that has no mate: that egg does not crack |
+| Egg | Before the session starts. In the plugin's row also a chat that has no mate: that egg does not crack. The same egg is beside the question in that chat, and hatches when you say yes |
 | Thinking | A turn is in progress and nothing else is happening |
 | Talking | The agent said something to you |
 | Swarming | Live only: the turn ended, and helper agents it sent into the background are still at work. He is not done until they are. |
@@ -85,7 +85,7 @@ that you always know him.
 | You say no to a request | He nods: OK |
 | The context was compacted | He lets out a sigh, and is his old size again |
 | A mate in another chat needs you, and yours has nothing to do | He looks over to them, and says who it is. It wakes him |
-| He leaves: you sent him home, you use him in another chat, or this one has been quiet for long | He waves with his suitcase first. The other chats lose him at once, and when you turn Shellmate off he goes without a word |
+| He leaves: you sent him home, or you use him in another chat | He waves with his suitcase first. The other chats lose him at once. When you press the ✕ or turn Shellmate off he goes without a word. In a chat that has been quiet for long he sleeps on, and only the other chats lose him |
 | You point at him (the plugin) | He looks up from his work and waves, with the hand that is free, or only looks up if he has both full. A mate in another chat does not: he is a button that takes you there, and lights up |
 
 ### Easter eggs
@@ -185,6 +185,16 @@ all of them if the text is longer than 65,536 characters. So there a picture lie
 its button, which is clear, and `drawToFit` in `hooks/register.tsx` lets as many of
 them move as there is room for. VS Code and the phone show only a button's words: there
 the picture stands beside it.
+
+What is above the message box is all or nothing. It is the question (`invite`), your
+mate with the others beside him (`mate`), or nothing, because you closed it there
+(`closed`, kept with the conversation). The others are never there by themselves, and in
+a narrow chat they wait until the question is answered. They step aside, too, while his
+menu is open, or what you opened from it. Under a mate's id the store says
+which chat he is in (`in:`), and the chat you used him in last writes it: that is how
+one that has been quiet for hours still knows that he has gone elsewhere, and asks
+whether he should come back. The row and the dashboard are never both open: the row is
+left out while `board` has a value, and whatever opens in the row closes the panel.
 
 The plugin's dashboard is a panel of the app (a `Pane`), opened by
 `/shellmate-dashboard` or from his menu, and never by itself. It shows the cards

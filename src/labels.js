@@ -95,7 +95,7 @@ export const HATCHING = Object.freeze({ label: "Hatching", detail: "Something is
 export const birthdayNote = age => (age === 1 ? "1 year old today" : age + " years old today");
 
 export const GOODBYE = "Bye";
-/** What he says while he waves goodbye, by why he goes: you sent him home, you use him in another chat now, or this one has gone quiet. */
+/** What he says while he waves goodbye, by why he goes: you sent him home, you use him in another chat now, or you sent him home from there. */
 export const GOODBYES = Object.freeze({ home: "Off home", away: "Off to your other chat", quiet: "Back when you write here" });
 
 /** For under what he is doing, when another chat needs you: he looks that way. `who` are the names of the mates there. */
@@ -399,10 +399,10 @@ export const PLUGIN = Object.freeze({
   commandBoard: "See all your chats beside this one, and what each is doing",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
-  ask: name => "Bring " + name + " into this chat?", asking: isBusy => (isBusy ? "He is working in another chat, and will leave it to come here." : "He will act out what Claude is doing."), someone: "Someone else", always: "Always bring him",
+  ask: name => "Bring " + name + " into this chat?", asking: isBusy => (isBusy ? "He is working in another chat, and will leave it to come here." : "He will act out what Claude is doing."), elsewhere: "He is in another chat, and comes here when you write.", someone: "Someone else", always: "Always bring him",
   swapping: "Who should be here?",
   bring: name => "Bring " + name, atWork: "Working", busy: label => label + ". He is working in another chat, and will leave it", designFirst: "Design your Shellmate", designNew: "Design a new one",
-  notNow: "Not now", neverAsk: "Never ask again", keep: name => "Keep " + name, more: count => "+" + count + " more",
+  close: "Close Shellmate in this chat", bringOne: "Bring one in", bringHere: "Bring a Shellmate into this chat", neverAsk: "Never ask again", keep: name => "Keep " + name, more: count => "+" + count + " more",
   designing: "Design your Shellmate", editing: name => "Change " + name + "'s look",
   name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", cancel: "Cancel", hatch: "Hatch", save: "Save",
   preview: "What your Shellmate looks like so far", egg: "An egg, waiting",

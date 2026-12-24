@@ -24,7 +24,6 @@ const SCREENS: Record<string, [store: object, ...keys: string[]]> = {
   'the others you made': [{ mates: mates(6), ...chats(2) }, 'other'],
   'all the others you made': [{ mates: mates(14), ...chats(3) }, 'other', 'more'],
   'a new one, with other chats': [{ mates: mates(6), ...chats(4) }, 'other', 'design', 'part:hat'],
-  'the other chats alone': [{ mates: mates(6), ...chats(4) }, 'no'],
   'one who comes by himself': [{ when: 'always', mates: mates(6), ...chats(2) }],
   'his menu': [{ when: 'always', mates: mates(6), ...chats(2) }, 'menu'],
 }
