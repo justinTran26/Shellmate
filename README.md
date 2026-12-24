@@ -33,8 +33,16 @@ running the tests, who is done, and who is waiting for you.
 - **All your chats at a glance.** Beside him stand the other chats that matter:
   those that need you first, then those an error stopped, then those at work, then
   those that just finished. Never more than four, each with the name of his chat.
+  In a narrow chat it stays one short row, with yours and one other at most.
   Click one to go there, or **+3 more** to see the rest. When one is done, **Send
-  home** comes up beside him.
+  home** comes up beside him, and beside yours too.
+- **Done means done.** While a command, a watch or a helper that Claude left in the
+  background still runs, he keeps at it, for hours if need be. The one exception is
+  what never ends by itself, such as `npm run dev`: then he says that the server is
+  still on.
+- **A dashboard, if you want it.** `/shellmate-dashboard` opens a panel beside the
+  chat with every one of them: who needs you and for what, who is at work, who is
+  done, and since when. It is part of the Claude app, not a web page.
 - **Nothing to manage.** Chats that have been quiet for 15 minutes tidy
   themselves away, and come back when you use them.
 - **Private.** No account, no AI calls, no network requests.
@@ -102,7 +110,9 @@ claude plugin uninstall shellmate@shellmate
    comes without asking.
 
 Click his name to change his look, swap him for another, or send him home, and
-**Cancel** if you change your mind. If you would rather type:
+**Cancel** if you change your mind. **All chats** is there too: it opens the
+dashboard. Click a chat on it to go there, and the dashboard comes along; close it
+like any other panel, and it stays closed. If you would rather type:
 
 | Command | What it does |
 |---|---|
@@ -111,6 +121,7 @@ Click his name to change his look, swap him for another, or send him home, and
 | `/shellmate hide` | Send him home from this chat |
 | `/shellmate ask` | Ask in each new chat (how it starts out) |
 | `/shellmate always` | Let him come to every chat without asking |
+| `/shellmate-dashboard` | See all your chats in a panel beside this one |
 | `/shellmate-off` | Turn Shellmate off in every chat |
 | `/shellmate-on` | Turn it on again in every chat, asking or not as before |
 
@@ -121,13 +132,14 @@ works too, but Claude Code keeps commands waiting until the whole reply is done.
 ## Privacy
 
 The plugin only watches. It never allows, denies or changes anything, and it
-makes no network requests. The one message it keeps from Claude is a call for
+makes no network requests: it has no way to, and a test keeps it that way. The one message it keeps from Claude is a call for
 your mate: the word `shellmate` by itself, or one of the commands above.
 
 It keeps a small file in your Claude Code folder: the mates you designed, and,
 while a chat is in use, a card so that your other chats can show it. The card has
 the chat's title, its project folder's name and a few words such as "Running the
-tests". It never holds your prompts, files, commands or their output. When Claude
+tests". It never holds your prompts, files, commands or their output. The dashboard
+is drawn from those cards, inside the Claude app, and from nothing else. When Claude
 ends a turn with a question, he shows it in that chat only, until you write again.
 [SECURITY.md](SECURITY.md) has the full list, and says how to report a problem.
 
@@ -135,6 +147,9 @@ ends a turn with a question, he shows it in that chat only, until you write agai
 
 **Does it work in the terminal?** Not yet. A terminal cannot show his picture, so
 Shellmate does not offer itself there.
+
+**And in VS Code, or on my phone?** It is made for the desktop app, and tested there.
+In the others he does not come by himself; type `/shellmate` to try him.
 
 **Why does a chat not know `/shellmate`?** Either it runs in the cloud (it says
 **Cloud** next to the message box): that is another computer, and plugins you
@@ -164,8 +179,12 @@ nothing goes on until you write in that chat. It waits in the row for up to five
 **Can I have a different one in each project?** Yes. A project keeps the mate it
 had last.
 
-**Can I watch old sessions, or see all of them on one screen?** Yes, in the
-browser: see below.
+**Why is a chat not on the dashboard?** The same as with the row: you sent its mate
+home, nothing has happened there for 15 minutes, or it runs in the cloud. A chat that
+was open before you updated Shellmate shows up as it did, but to see the dashboard in
+it, type `/reload-plugins` there first.
+
+**Can I watch old sessions?** Yes, in the browser: see below.
 
 ## In the browser
 

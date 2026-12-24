@@ -122,11 +122,12 @@ test("with helpers still at work after his turn he swarms, stays busy, and is do
   const done = after(600000);
   assert.deepEqual([done.state, done.label, pet.isBusy], ["asleep", "Done", false]);
 
-  // And if their stop is never heard, he does not swarm for ever.
+  // One that is silent for an hour is still at work, until it is said to be over.
   hear("UserPromptSubmit"); after(3000);
   hear("Stop", { background_tasks: [{ id: "c", type: "subagent" }] });
-  assert.equal(after(60000).state, "swarming");
-  assert.deepEqual([after(600000).state === "swarming", pet.isBusy], [false, false]);
+  assert.deepEqual([after(3600000).state, pet.isBusy], ["swarming", true]);
+  hear("TaskOver", { task_id: "c" });
+  assert.deepEqual([after(60000).label, pet.isBusy], ["Done", false]);
 });
 
 test("brought in mid-turn, he starts as an egg and then joins in", () => {
@@ -343,4 +344,84 @@ test("a question at the end of a turn is held up until you write again, and one 
   for (const [name, more] of [["UserPromptSubmit", {}], ["PreToolUse", ask], ["PostToolUse", { ...ask, tool_response: "Shown." }], ["Stop", { last_assistant_message: "All done." }]]) later.pet.mapper.map({ hook_event_name: name, ...more });
   later.pet.hatch();
   assert.equal(later.after(8000).detail, "Commit this work?");
+});
+
+const running = (...commands) => ({ background_tasks: commands.map((command, i) => ({ id: "s" + i, type: "shell", status: "running", command })) });
+
+test("he is not done while a command still runs, however long it takes, and done when it is over", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", running("npm test", "npm run build"));
+  for (const ms of [4000, 60000, 7200000]) {
+    const scene = after(ms);
+    assert.deepEqual([scene.state, scene.label, scene.detail, scene.rest, scene.needsYou, pet.isBusy], ["working", "Running a command", "2 things still running", "", false, true], ms);
+  }
+  hear("TaskOver", { task_id: "s1" });
+  const left = after(8000);
+  assert.deepEqual([left.variant, left.label, left.detail], ["test", "Running the tests", "In the background"]);
+  // You stop it in the app: no turn begins, and he has finished all the same.
+  hear("TaskOver", { task_id: "s0" });
+  const done = after(8000);
+  assert.deepEqual([done.state, done.variant, done.label, done.detail, done.rest, pet.isBusy], ["idle", "done", "Your turn", "Finished its turn", "done", false]);
+  assert.deepEqual([after(120000).label, after(1).rest], ["Done", "done"]);
+});
+
+test("a question, and an error, still come before what runs in the background", () => {
+  const { after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", { ...running("npm test"), last_assistant_message: "The tests run. Shall I commit?" });
+  const asks = after(8000);
+  assert.deepEqual([asks.state, asks.needsYou, asks.rest], ["waiting", true, ""]);
+  hear("UserPromptSubmit"); after(3000); hear("StopFailure", { error: "rate_limit" });
+  assert.equal(after(8000).needsYou, true);
+});
+
+test("news from the background is not a prompt of yours, and he does not say so", () => {
+  const { after, hear } = setup(), news = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>";
+  hear("UserPromptSubmit", { prompt: "build it" });
+  assert.equal(after(3000).detail, "Taking in your prompt");
+  hear("Stop", running("npm run build")); after(8000);
+  hear("TaskOver", { task_id: "s0" }); hear("UserPromptSubmit", { prompt: news });
+  const scene = after(3000);
+  assert.deepEqual([scene.state, scene.variant, scene.detail], ["idle", "pondering", "Working out the next step"]);
+});
+
+test("a watch is one too, by its own words", () => {
+  const { after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", { background_tasks: [{ id: "m", type: "monitor", status: "running", command: "tail -f app.log" }] });
+  const scene = after(8000);
+  assert.deepEqual([scene.label, scene.detail, scene.rest], ["Keeping watch", "In the background", ""]);
+});
+
+test("a server that stays on does not keep him from being done, and he says so", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", running("npm run dev"));
+  const scene = after(8000);
+  assert.deepEqual([scene.variant, scene.detail, scene.rest, pet.isBusy], ["done", "Server still on", "done", false]);
+});
+
+test("one who is to go on by himself later is not done", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000);
+  hear("Stop", { background_tasks: [], session_crons: [{ id: "c" }] });
+  for (const ms of [8000, 600000]) { const scene = after(ms); assert.deepEqual([scene.state, scene.label, scene.detail, scene.rest], ["asleep", "On a break", "Goes on by itself later", "later"]); }
+  assert.equal(pet.isBusy, false);
+});
+
+test("a turn you stopped never becomes one that is done", () => {
+  const { after, hear } = setup();
+  hear("UserPromptSubmit"); after(3000); hear("Interrupt");
+  const first = after(8000), later = after(600000);
+  assert.deepEqual([first.variant, first.detail, first.rest], ["stopped", "You stopped it", "stopped"]);
+  assert.deepEqual([later.state, later.label, later.detail, later.rest], ["asleep", "Stopped", "You stopped it", "stopped"]);
+});
+
+test("brought in while a command still runs, he is at work and not waiting for your first prompt", () => {
+  const { pet, after, hear } = setup();
+  hear("UserPromptSubmit"); hear("Stop", running("npm run build"));
+  pet.lay(); pet.hatch();
+  const scene = after(8000);
+  assert.deepEqual([scene.state, scene.detail, scene.rest], ["working", "In the background", ""]);
 });

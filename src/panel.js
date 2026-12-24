@@ -6,7 +6,7 @@
  * No DOM, and nothing of Claude Code's: hooks/register.tsx feeds it.
  */
 import { ageToday } from "./calendar.js";
-import { DONE, GOODBYE, GOODBYES, HATCHING, NEWCOMER, birthdayNote, caption, lookOver, stoppedBy } from "./labels.js";
+import { DONE, GOODBYE, GOODBYES, HATCHING, NEWCOMER, STOPPED, birthdayNote, caption, lookOver, stoppedBy, wantedBroadly } from "./labels.js";
 import { HookMapper } from "./live.js";
 import { LivePlayer } from "./liveplayer.js";
 import { bearing } from "./render.js";
@@ -28,7 +28,7 @@ const isAsking = event => (event.type === "waiting" && !event.done) || (event.ty
 /** What he shows while he takes his leave; `why` is one of GOODBYES. It is no part of what the session is doing, so it is not his own to say. */
 export const goodbye = why => ({
   state: "idle", tool: "", variant: "goodbye", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: "", glance: false, take: 0, from: 0,
-  fullness: 0, label: GOODBYE, detail: GOODBYES[why], needsYou: false,
+  fullness: 0, label: GOODBYE, detail: GOODBYES[why], wants: "", rest: "", needsYou: false,
 });
 /** How long that is: he waves a few times. */
 export const GOODBYE_MS = 2000;
@@ -37,7 +37,7 @@ export class PanelPet {
   /** @param {{ now?: () => number }} [options] now: the clock, in ms since 1970 (replaced in tests) */
   constructor({ now = Date.now } = {}) {
     this.now = now;
-    this.mapper = new HookMapper();
+    this.mapper = new HookMapper({ hearsEnds: true });
     this.player = new LivePlayer({ now });
     this.stage = new Stage({ hurries: false });
     this.left = Infinity;      // how long until the picture changes by itself (ms), as of the last look
@@ -50,8 +50,8 @@ export class PanelPet {
     this.egg = null;           // while an egg is cracking: when it hatches, what the session was at when it was laid, and what has happened since
   }
 
-  /** A turn is going on, or helpers that an earlier one sent out are still at work. */
-  get isBusy() { return this.mapper.busy || this.mapper.helpers > 0; }
+  /** A turn is going on, or something that an earlier one sent into the background still is. */
+  get isBusy() { return this.mapper.busy || this.mapper.helpers > 0 || this.mapper.jobs.length > 0; }
 
   /**
    * Back to an egg. What the session is in the middle of is still known.
@@ -67,16 +67,16 @@ export class PanelPet {
   }
 
   /** What the session is in the middle of. */
-  #going() { return { busy: this.mapper.busy, helpers: this.mapper.helpers, question: this.mapper.question, begun: this.mapper.begun }; }
+  #going() { return { busy: this.mapper.busy, helpers: this.mapper.helpers, background: this.mapper.background, question: this.mapper.question, begun: this.mapper.begun }; }
 
-  /** Hatch now, because you just asked for him. If a turn is going on he joins in with what it is at; if not, it is your turn, or that of the helpers still out, or a question is open. */
+  /** Hatch now, because you just asked for him. If a turn is going on he joins in with what it is at; if not, it is your turn, or something still goes on in the background, or a question is open. */
   hatch() {
     if (this.player.pet.hatched) return;
-    const { busy, helpers, question, begun, isQuiet, held } = this.egg ?? { ...this.#going(), isQuiet: true, held: [] };
+    const { busy, helpers, background, question, begun, isQuiet, held } = this.egg ?? { ...this.#going(), isQuiet: true, held: [] };
     this.egg = null;
     this.player.push({ type: "prompt" });
-    if (!busy) this.player.push({ type: "turn_end", helpers, question });
-    this.isNewcomer = !busy && !helpers && !question && isQuiet;
+    if (!busy) this.player.push({ type: "turn_end", helpers, ...background, question });
+    this.isNewcomer = !busy && !helpers && !background.jobs && !question && isQuiet;
     for (const event of [...begun, ...held]) this.player.push(event);
   }
 
@@ -115,7 +115,8 @@ export class PanelPet {
   /**
    * What to draw at this moment, as plain data.
    * @returns {{ state: string, tool: string, variant: string, settled: boolean, hatching: boolean, babies: number, mood: number, energy: number,
-   *   stuffed: boolean, wear: string, glance: boolean, take: number, from: number, fullness: number, label: string, detail: string, needsYou: boolean }}
+   *   stuffed: boolean, wear: string, glance: boolean, take: number, from: number, fullness: number, label: string, detail: string, wants: string, rest: string, needsYou: boolean }}
+   *   `rest`: why nothing goes on, "" while something does: it is "done", and only when all of it is, you "stopped" it, or it goes on by itself "later".
    *   `take` and `from`: which showing of the picture this is, and how far into it he was when it came up (see playing in svg.js)
    */
   scene() {
@@ -130,10 +131,16 @@ export class PanelPet {
       state: view.state, tool: view.tool, variant: view.act.variant,
       settled: isSettled(view, view.act.since), hatching: view.state !== "egg" && view.hatch < HATCH_SHOW_MS,
       babies: view.babies, mood: stepped(view.stats.mood), energy: stepped(view.stats.energy), fullness: stepped(view.stats.fullness),
-      stuffed: view.stuffed, wear: view.wear, glance: false, take: this.stage.take, from: 0, label, detail, needsYou: NEEDS_YOU.includes(snapshot.state),
+      stuffed: view.stuffed, wear: view.wear, glance: false, take: this.stage.take, from: 0, label, detail, wants: wantedBroadly(view), rest: this.#restOf(view), needsYou: NEEDS_YOU.includes(snapshot.state),
     };
     if (this.egg) return this.#joined({ ...scene, wear: "", ...HATCHING }, view);
-    return this.#joined(this.#lookingOver(this.isNewcomer ? this.#ready(scene) : view.state === "asleep" ? { ...scene, label: DONE } : scene), view);
+    return this.#joined(this.#lookingOver(this.isNewcomer ? this.#ready(scene) : view.state === "asleep" ? { ...scene, label: { done: DONE, stopped: STOPPED }[scene.rest] ?? label } : scene), view);
+  }
+
+  /** Why nothing goes on here (see scene), or "". One who waits for your first prompt has nothing to rest from. */
+  #restOf({ state, act, facts }) {
+    if (this.isBusy || this.isNewcomer || !(state === "asleep" || (state === "idle" && ["done", "stopped"].includes(act.variant)))) return "";
+    return facts.wakes ? "later" : facts.stopped ? "stopped" : "done";
   }
 
   /** The picture can change in the middle of an animation: a helper comes in, he puts something on. It then goes on from where he was, and does not start over. */
@@ -154,8 +161,8 @@ export class PanelPet {
   /** With nothing to do himself, he looks over to a mate in another chat who needs you. It wakes him. */
   #lookingOver(scene) {
     const isFree = scene.state === "asleep" || (scene.state === "idle" && ["still", "birthday", "done", "stopped"].includes(scene.variant));
-    if (!isFree || !this.callers.length) return scene;
-    const isUp = scene.state === "asleep" ? { state: "idle", variant: this.isNewcomer ? "still" : "done", settled: true, wear: scene.wear === "nightcap" ? "" : scene.wear } : {};
+    if (!isFree || !this.callers.length || scene.rest === "later") return scene;
+    const isUp = scene.state === "asleep" ? { state: "idle", variant: this.isNewcomer ? "still" : scene.rest === "stopped" ? "stopped" : "done", settled: true, wear: scene.wear === "nightcap" ? "" : scene.wear } : {};
     return { ...scene, ...isUp, glance: true, detail: lookOver(this.callers) };
   }
 }

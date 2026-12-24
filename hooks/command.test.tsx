@@ -53,7 +53,7 @@ describe('/shellmate', () => {
     const { seen, clock, kept } = engine(on, { store: { mates: WELCOME.mates } })
     await $.session.start(START)
     await clock.settle()
-    expect(seen.commands).toEqual(['shellmate', 'shellmate-on', 'shellmate-off'])
+    expect(seen.commands).toEqual(['shellmate', 'shellmate-on', 'shellmate-off', 'shellmate-dashboard'])
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await ui.press({ key: 'no' })   // not now, in this chat
     expect(await say($, '', 'shellmate-off')).toMatch(/off in every chat\. Type \/shellmate-on/)

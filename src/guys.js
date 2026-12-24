@@ -9,7 +9,6 @@
  *   mouth   "smile" (the default), "flat", "open", "sad" or "none"
  *   head    [x, y]: his head moved by so many pixels
  *   reach   [x, y]: his near hand is there, on whatever he is using (drawn by arm(), in front of it)
- *   chin    true: that hand is at his chin
  *   wave    0..1: that hand is in the air instead, and this is how far through a wave it is
  *   up      true: both hands in the air
  *   far     0..1: only the other one is, and waves
@@ -23,22 +22,30 @@
 import { WHITE, mix, shade } from "./pen.js";
 import { drawEyes, drawMouth } from "./wardrobe.js";
 
-/** A hand: the same size for everybody who has them, wherever it is. */
-const hand = (p, [x, y], c) => p.round(Math.round(x) - 2, Math.round(y) - 2, 4, 4, 1, c, true);
-/** An arm with a hand at the end of it. It grows out of him without a line between the two. */
-const limb = (p, from, to, c, paw = c) => p.layer(() => { p.line(from, to, 3, c); hand(p, to, paw); }, true);
+/**
+ * How long an arm can get: this many pixels from his shoulder to the middle of his hand, and never more, whoever he is and
+ * whatever he does. He has short arms: what he uses is close to him, and he does not stretch for it.
+ */
+export const ARM = 8;
+/** Where his hand gets when he goes for (x, y): there, or as far that way as his arm is long. */
+export function handAt({ shoulder: [sx, sy] }, [x, y]) {
+  const k = Math.min(1, ARM / (Math.hypot(x - sx, y - sy) || 1));
+  return [sx + Math.trunc((x - sx) * k), sy + Math.trunc((y - sy) * k)];
+}
+/** A short arm, round at the end. It grows out of him without a line between the two. */
+const limb = (p, from, to, c, paw = c) => p.layer(() => { p.line(from, to, 4, c); p.oval(Math.round(to[0]), Math.round(to[1]), 2, 2, paw, true); }, true);
 /** Which hands are in the air: 1 for the near one, -1 for the far one, and how far through a wave. */
-const raised = pose => [...(pose.up ? [[1, 0]] : []), ...(pose.up || pose.far !== undefined ? [[-1, pose.far ?? 0]] : [])];
-/** Arms in the air. Drawn before his body, so that they come from behind it. (x, y) is his right shoulder, (tx, ty) that hand. */
-const cheer = (p, pose, c, [x, y], [tx, ty], paw = c) => { for (const [m, k] of raised(pose)) limb(p, [20 + m * (x - 20), y], [20 + m * (tx - 20 + k), ty - k * 3], c, paw); };
-/** His arms at his sides: both, or the one that is not busy. */
+const raised = pose => [...(pose.up ? [[1, 1]] : pose.wave !== undefined ? [[1, pose.wave]] : []), ...(pose.up ? [[-1, 1]] : pose.far !== undefined ? [[-1, pose.far]] : [])];
+/** A hand in the air, seen from the shoulder it belongs to: out to that side, and at the top of a wave (`k` 1) higher up. */
+const inAir = ([x, y], m, k) => [x + m * (6.5 - 1.5 * k), y - 4 - 2 * k];
+/** Arms in the air. Drawn before his body, so that they come from behind it. (x, y) is his right shoulder. */
+const cheer = (p, pose, c, [x, y], paw = c) => { for (const [m, k] of raised(pose)) { const from = [20 + m * (x - 20), y]; limb(p, from, inAir(from, m, k), c, paw); } };
+/** His arms at his sides: both, or the one that has nothing to do. */
 const arms = (p, pose, c, [x, y], rx = 1.5, ry = 2.2) => {
-  if (!pose.up && !pose.hold) p.layer(() => { if (pose.far === undefined) p.oval(40 - x, y, rx, ry, c, true); if (!pose.reach) p.oval(x, y, rx, ry, c, true); }, true);
+  if (!pose.up && !pose.hold) p.layer(() => { if (pose.far === undefined) p.oval(40 - x, y, rx, ry, c, true); if (!pose.reach && pose.wave === undefined) p.oval(x, y, rx, ry, c, true); }, true);
 };
 /** His hands over the edge of a book. */
-const paws = (p, c, y = 26) => { for (const x of [8, 33]) p.layer(() => hand(p, [x, y + 2], c)); };
-/** The penguin's wing: broad where it begins, and rounded at the end. */
-const flipper = (p, from, to, c) => p.layer(() => { p.line(from, to.map((v, i) => v + (from[i] - v) * 0.3), 4, c); p.line(from, to, 3, c); hand(p, to, c); }, true);
+const paws = (p, c, y = 26) => { for (const x of [8, 33]) p.layer(() => p.round(x - 2, y, 4, 4, 1, c, true)); };
 /** -1, 0 or 1: a sway that takes a step a second, or every two while he works. A smooth one makes his longest animations too big for the app. */
 const sway = (time, isBusy) => [0, 1, 0, -1][Math.floor(isBusy ? time / 2 : time) & 3];
 
@@ -58,10 +65,9 @@ const furOf = a => mix(a, "#dcb48a", 0.55), tipOf = a => mix(furOf(a), BROWN, 0.
  *   face          the middle of it: [x, y]
  *   book          where he holds one
  *   lift          optional: how far he comes up to see over it, if his face is low
- *   nudge         how far props move towards him, so his arm reaches them
+ *   shoulder      where his near arm begins; for one whose hands float, where it would
+ *   nudge         how far props move towards him, so that his arm, which is short (see ARM), gets to them
  *   edge          how far his head comes to the right
- *   chin          where that hand is when he thinks
- *   wave          where his near hand goes back and forth when he waves: [[x, y], [x, y]], clear of his face
  *   thought       what he turns over in his mind while he thinks: one of THOUGHTS in props.js
  *   mark          what is on his mug, in rows of pixels: up to 7 wide and 6 high
  *   draw(p, { a, b, bare, eyes, pose, time })   a and b are his two colours; bare: nothing is on top of his head
@@ -72,14 +78,14 @@ const furOf = a => mix(a, "#dcb48a", 0.55), tipOf = a => mix(furOf(a), BROWN, 0.
  */
 export const GUYS = Object.freeze({
   robot: {
-    color: "silver", eyes: "blocks", accent: "#f0a35c", floats: true, hat: [20, 7, 8, [14, 8]], face: [20, 14], book: [20, 25], nudge: -1, edge: 34, wave: [[39, 14], [38, 9]], chin: [27, 23],
+    color: "silver", eyes: "blocks", accent: "#f0a35c", floats: true, hat: [20, 7, 8, [14, 8]], face: [20, 14], book: [20, 25], shoulder: [31, 22], nudge: -6, edge: 34,
     thought: "gears", mark: ["...XX.", "..XX..", ".XXXX.", "...XX.", "..XX..", "..X..."],   // a bolt
     draw(p, { a, b, bare, eyes, pose }) {
       const sad = pose.mood === "sad", screen = "#3a4260", light = sad ? "#7da9ad" : "#9fe3d2";
       const lamp = sad ? shade(shade(b)) : pose.glow > 0 ? mix(b, WHITE, 0.4) : b;   // it goes out when he is down, and lights up when he is pleased
       if (!pose.hold) {
-        this.arm(p, a, pose.up ? [3.5, 9] : pose.far !== undefined ? [2.5 + pose.far, 13 - pose.far * 5] : [5.5, 23]);
-        if (!pose.reach) this.arm(p, a, pose.up ? [36.5, 9] : [34.5, 23]);
+        this.arm(p, a, pose.up ? [3.5, 10] : pose.far !== undefined ? [3, 15 - pose.far * 4] : [5.5, 23]);
+        if (!pose.reach) this.arm(p, a, pose.up ? [36.5, 10] : pose.wave !== undefined ? [37, 15 - pose.wave * 4] : [34.5, 23]);
       }
       p.layer(() => { if (pose.stuffed) p.round(11, 21, 19, 8, 4, a); else p.round(13, 22, 15, 6, 3, a); p.round(16, 27, 9, 3, 1, b, true); });
       p.at(...pose.head, () => {
@@ -99,12 +105,12 @@ export const GUYS = Object.freeze({
   },
 
   dino: {
-    color: "sky", eyes: "blocks", accent: "#e48a62", waist: 27, hat: [20, 7, 7, [12, 7]], face: [20, 14], book: [20, 23], nudge: -6, edge: 33, wave: [[38, 17], [36, 12]], chin: [26, 21],
+    color: "sky", eyes: "blocks", accent: "#e48a62", waist: 27, hat: [20, 7, 7, [12, 7]], face: [20, 14], book: [20, 23], shoulder: [28, 24], nudge: -9, edge: 33,
     thought: "blocks", mark: ["X..X..X", ".X.X.X.", ".XXXXX.", "..XXX..", "...X..."],   // a footprint
     draw(p, { a, b, bare, eyes, pose, time }) {
       const s = sway(time, pose.busy), claw = "#f6e6b8", up = pose.hold ? 1 : 0;   // up: so that his mouth clears his book
       p.layer(() => p.curve([[17, 26], [10, 26], [5, 22], [3 + s, 16], [0 + s, 20], [2, 27], [8, 31], [16, 31]], a));   // his tail
-      cheer(p, pose, a, [29, 23], [36, 14]);
+      cheer(p, pose, a, [30, 23]);
       p.at(...pose.head, () => p.layer(() => {   // spikes; a hat leaves only the two at the sides
         if (bare) {
           p.box(20, 1, 1, 2, b); p.box(19, 3, 3, 2, b); p.box(18, 5, 5, 2, b);
@@ -125,13 +131,13 @@ export const GUYS = Object.freeze({
       });
       arms(p, pose, a, [28, 25], 1.4, 1.8);
     },
-    arm: (p, a, to, drop) => limb(p, [27, 24 + drop], to, a),
+    arm: (p, a, to, drop) => limb(p, [28, 24 + drop], to, a),
     hands: (p, a) => paws(p, a),
     mini(p, x, y, a, b) { p.box(x, y - 6, 1, 2, b); p.box(x - 3, y - 5, 1, 2, b); p.box(x + 3, y - 5, 1, 2, b); },
   },
 
   cat: {
-    color: "orange", eyes: "closed", accent: "#fff3e0", waist: 27, hat: [28, 9, 6, [9, 6]], face: [28, 15], book: [29, 25], nudge: -2, edge: 37, wave: [[42, 19], [41, 13]], chin: [34, 22],
+    color: "orange", eyes: "closed", accent: "#fff3e0", waist: 27, hat: [28, 9, 6, [9, 6]], face: [28, 15], book: [29, 25], shoulder: [33, 26], nudge: -4, edge: 37,
     thought: "yarn", mark: [".XXX..X", "XXXXXXX", "XXXXXXX", ".XXX..X"],   // a fish
     draw(p, { a, b, bare, eyes, pose, time }) {
       const stripe = shade(shade(a)), sad = pose.mood === "sad", sway = Math.round(Math.sin(time * 1.7)), drop = sad ? 5 : 0;
@@ -141,7 +147,7 @@ export const GUYS = Object.freeze({
         p.round(4 - wide, top, 29 + 2 * wide, 32 - top, pose.stuffed ? 8 : 7, a);
         p.inside(() => { for (const x of [9, 13, 17]) p.box(x, top, 1, 5, stripe); p.round(18, 29, 15, 4, 1, b, true); });
       }, true);
-      if (pose.up || pose.far !== undefined) limb(p, [21, 23], [15 - (pose.far ?? 0), 15 - (pose.far ?? 0) * 3], a);   // the far paw, from behind his head
+      for (const [m, k] of raised(pose)) { const from = m < 0 ? [21, 21] : [35, 23]; limb(p, from, inAir(from, m, k), a); }   // from behind his head
       p.at(...pose.head, () => {
         p.layer(() => {
           // Ears: up, folded out when he is down, and spread to the sides under a hat.
@@ -161,16 +167,15 @@ export const GUYS = Object.freeze({
         else if (pose.mouth === "sad") { p.box(27, 19, 3, 1, p.ink); p.put(26, 20, p.ink); p.put(30, 20, p.ink); }
         else if (pose.mouth !== "none") { for (const x of [26, 28, 30]) p.put(x, 19, p.ink); for (const x of [27, 29]) p.put(x, 20, p.ink); }
       });
-      if (pose.up) limb(p, [33, 27], [41, 17], a);
     },
-    arm: (p, a, to) => limb(p, [32, 28], to, a),
-    hands(p, a) { for (const x of [17, 42]) p.layer(() => hand(p, [x, 30], a)); },
+    arm: (p, a, to) => limb(p, [33, 26], to, a),
+    hands(p, a) { for (const x of [17, 42]) p.layer(() => p.round(x - 2, 28, 4, 4, 1, a, true)); },
     mini(p, x, y, a) { for (const m of [-1, 1]) { p.put(x + m * 3, y - 5, a); p.box(m < 0 ? x - 3 : x + 2, y - 4, 2, 1, a); } },
     miniFace(p, x, y, a, b) { p.box(x - 1, y + 1, 3, 2, b); return p.ink; },
   },
 
   wisp: {
-    color: "mint", eyes: "blocks", accent: "#f4d27a", floats: true, hat: [20, 8, 7, [12, 9]], face: [20, 17], book: [20, 25], nudge: -3, edge: 31, wave: [[37, 15], [36, 10]], chin: [28, 24],
+    color: "mint", eyes: "blocks", accent: "#f4d27a", floats: true, hat: [20, 8, 7, [12, 9]], face: [20, 17], book: [20, 25], shoulder: [28, 22], nudge: -8, edge: 31,
     thought: "stars", mark: ["..XX..", "..XX..", "XXXXXX", ".XXXX.", ".XXXX.", ".X..X."],   // a star
     draw(p, { a, b, bare, eyes, pose, time }) {
       const glow = pose.glow || 0, size = glow > 0 ? 2 : 1;
@@ -192,8 +197,7 @@ export const GUYS = Object.freeze({
         p.both(() => p.box(13, 20 - up, 2, 1, mix(light, ROSY, 0.6)));   // cheeks
         drawMouth(p, 20, 21 - 2 * up, pose.mouth);
       });
-      if (pose.up) for (const x of [6, 34]) this.arm(p, a, [x, 6]);   // two hands, out of nowhere
-      else if (pose.far !== undefined) this.arm(p, a, [4, 15 - pose.far * 5]);
+      for (const [m, k] of raised(pose)) this.arm(p, a, [20 + m * 14, pose.up ? 8 : 16 - k * 4]);   // out of nowhere
     },
     arm(p, a, [x, y]) { p.layer(() => p.oval(Math.round(x), Math.round(y), 2, 2, a, true)); },
     hands(p, a) { for (const x of [8, 32]) this.arm(p, a, [x, 29]); },
@@ -202,11 +206,11 @@ export const GUYS = Object.freeze({
   },
 
   penguin: {
-    color: "sky", eyes: "blocks", accent: "#f7a93c", waist: 27, hat: [20, 5, 8, [11, 8]], face: [20, 13], book: [20, 24], nudge: -5, edge: 31, wave: [[39, 16], [37, 11]], chin: [26, 20],
+    color: "sky", eyes: "blocks", accent: "#f7a93c", waist: 27, hat: [20, 5, 8, [11, 8]], face: [20, 13], book: [20, 24], shoulder: [31, 21], nudge: -6, edge: 31,
     thought: "fish", mark: [".XXXXX.", ".X...X.", ".X...X.", ".XX.XX.", ".XXXXX.", "XX...XX"],   // his shirt front
     draw(p, { a, b, bare, eyes, pose, time }) {
       const coat = coatOf(a), front = mix(a, WHITE, 0.92), wide = pose.stuffed ? 2 : 0, foot = shade(shade(b));
-      for (const [m, k] of raised(pose)) flipper(p, [20 + m * 9, 20], [20 + m * (18 + k), 11 - k * 3], coat);
+      cheer(p, pose, coat, [30, 19]);
       p.layer(() => { p.oval(20, 22, 13 + wide, 9, coat, false, 30); p.inside(() => p.oval(20, 24.5, 9.5 + wide, 8, front, true)); });
       p.at(...pose.head, () => {
         if (bare) p.layer(() => { p.line([20, 5], [18, 1], 1, coat); p.line([21, 5], [23, 2], 1, coat); });   // a tuft
@@ -225,25 +229,25 @@ export const GUYS = Object.freeze({
       for (const x of [9, 13]) { p.box(x, 30, 1, 2, foot); p.box(x + 18, 30 - tap, 1, 2, foot); }
       if (!pose.up && !pose.hold) p.layer(() => {
         if (pose.far === undefined) { p.oval(8, 21, 2, 5.5, coat, true); p.box(8, 24.5, 2, 2, coat); }
-        if (!pose.reach) { p.oval(32, 21, 2, 5.5, coat, true); p.box(31, 24.5, 2, 2, coat); }
+        if (!pose.reach && pose.wave === undefined) { p.oval(32, 21, 2, 5.5, coat, true); p.box(31, 24.5, 2, 2, coat); }
       }, true);
     },
-    arm: (p, a, to, drop) => flipper(p, [30, 19 + drop], to, coatOf(a)),
+    arm: (p, a, to, drop) => limb(p, [31, 21 + drop], to, coatOf(a)),
     hands: (p, a) => paws(p, mix(a, DARK, 0.5)),   // lighter than his coat, or they would not show on a dark book
     mini(p, x, y, a, b) { p.box(x, y - 5, 1, 1, coatOf(a)); p.box(x - 3, y + 3, 2, 1, b); p.box(x + 2, y + 3, 2, 1, b); },
     miniFace(p, x, y, a, b) { p.oval(x, y, 3.6, 3.6, coatOf(a), true); p.oval(x, y + 1, 2.4, 2.6, mix(a, WHITE, 0.92), true); p.put(x, y + 1, b); return p.ink; },
   },
 
   meerkat: {
-    color: "orange", eyes: "big", accent: "#f2a0b4", waist: 28, hat: [20, 4, 8, [11, 9]], face: [20, 12], book: [20, 25], nudge: -9, edge: 31, wave: [[36, 16], [35, 10]], chin: [24, 18],
+    color: "orange", eyes: "big", accent: "#f2a0b4", waist: 28, hat: [20, 4, 8, [11, 9]], face: [20, 12], book: [20, 25], shoulder: [25, 21], nudge: -11, edge: 31,
     thought: "bug", mark: [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],   // a heart
     draw(p, { a, eyes, pose, time }) {
       const w = pose.stuffed ? 2 : 0, s = sway(time, pose.busy), sad = pose.mood === "sad";
       const fur = furOf(a), pale = mix(fur, "#fff3e2", 0.85), patch = mix(fur, BROWN, 0.4), tip = tipOf(a);
       p.layer(() => { p.line([14 - w, 29], [10 - w, 29], 2, fur); p.line([9 - w, 28], [8 - w + s, 22], 2, fur); p.box(7 - w + s, 19, 2, 3, tip); p.put(8 - w + s, 18, tip); });   // tail
-      cheer(p, pose, fur, [24, 20], [33, 12], tip);
+      cheer(p, pose, fur, [26, 20], tip);
       p.layer(() => { for (const x of [14 - (w >> 1), 22 + (w >> 1)]) { p.round(x, 29, 5, 3, 1, fur, true); p.box(x + 2, 31, 1, 1, patch); } });   // feet
-      const folded = pose.up || pose.hold ? [] : [-1, 1].filter(m => (m < 0 ? pose.far === undefined : !pose.reach));
+      const folded = pose.up || pose.hold ? [] : [-1, 1].filter(m => (m < 0 ? pose.far === undefined : !pose.reach && pose.wave === undefined));
       p.layer(() => {
         p.curve([[17, 14], [23, 14], [24 + w, 22], [25 + w, 28], [22, 30], [18, 30], [15 - w, 28], [16 - w, 22]], fur);
         p.inside(() => p.oval(20, 24, 3 + w, 6.4, pale, true));
@@ -275,7 +279,7 @@ export const GUYS = Object.freeze({
         else drawMouth(p, 20, y + 5, pose.mouth);
       });
     },
-    arm: (p, a, to, drop) => limb(p, [23, 21 + drop], to, furOf(a), tipOf(a)),
+    arm: (p, a, to, drop) => limb(p, [25, 21 + drop], to, furOf(a), tipOf(a)),
     hands: (p, a) => paws(p, tipOf(a)),
     mini(p, x, y, a) { p.box(x - 4, y - 2, 1, 2, tipOf(a)); p.box(x + 4, y - 2, 1, 2, tipOf(a)); },
     miniFace(p, x, y, a) {
@@ -286,11 +290,11 @@ export const GUYS = Object.freeze({
   },
 
   sprout: {
-    color: "coral", eyes: "blocks", accent: "#6fae6b", waist: 28, hat: [20, 13, 9, [14, 8]], face: [20, 22], book: [20, 25], lift: 3, nudge: -3, edge: 34, wave: [[39, 19], [38, 13]], chin: [28, 28],
+    color: "coral", eyes: "blocks", accent: "#6fae6b", waist: 28, hat: [20, 13, 9, [14, 8]], face: [20, 22], book: [20, 25], lift: 3, shoulder: [31, 24], nudge: -6, edge: 34,
     thought: "sun", mark: [".XX.XX.", "XXX.XXX", ".XXXXX.", "...X...", ".XXXXX.", "..XXX.."],   // himself
     draw(p, { a, b, bare, eyes, pose, time }) {
       const wide = pose.stuffed ? 2 : 0, sad = pose.mood === "sad", x = 20 + sway(time, pose.busy), vein = shade(shade(b));
-      cheer(p, pose, a, [30, 23], [38, 15]);
+      cheer(p, pose, a, [31, 23]);
       p.at(...pose.head, () => {
         if (bare) {
           p.layer(() => p.line([20, 14], [x, 5], 2, shade(b)));
@@ -321,13 +325,13 @@ export const GUYS = Object.freeze({
   },
 
   handheld: {
-    color: "violet", eyes: "blocks", accent: "#e0567a", waist: 28, hat: [20, 3, 9, [13, 9]], face: [20, 10], book: [20, 26], nudge: -3, edge: 33, wave: [[40, 16], [39, 10]], chin: [28, 17],
+    color: "violet", eyes: "blocks", accent: "#e0567a", waist: 28, hat: [20, 3, 9, [13, 9]], face: [20, 10], book: [20, 26], shoulder: [32, 20], nudge: -5, edge: 33,
     thought: "invader", mark: ["..XXX..", "..X.X..", "XXX.XXX", "X.....X", "XXX.XXX", "..XXX.."],   // his buttons
     draw(p, { a, b, eyes, pose, time }) {
       const wide = pose.stuffed ? 2 : 0, left = 10 - wide / 2, deep = shade(shade(a)), dark = mix(a, DARK, 0.72), sad = pose.mood === "sad";
       const sleeps = pose.asleep, dim = sad || sleeps;
       const screen = sad ? "#8fa08a" : sleeps ? "#94ab86" : "#c3dba0", dot = "#35513f";   // it dims when he is down, and when he sleeps
-      cheer(p, pose, a, [30, 20], [37, 11]);
+      cheer(p, pose, a, [32, 19]);
       p.layer(() => { for (const x of [12, 23]) p.round(x, 29, 6, 3, 1, deep, true); });   // feet
       p.at(...pose.head, () => {
         p.layer(() => {
@@ -345,7 +349,7 @@ export const GUYS = Object.freeze({
       });
       arms(p, pose, a, [33 + wide, 21], 1.8, 2.6);
     },
-    arm: (p, a, to, drop) => limb(p, [31, 20 + drop], to, a),
+    arm: (p, a, to, drop) => limb(p, [32, 20 + drop], to, a),
     hands: (p, a) => paws(p, a, 28),
     mini(p, x, y, a) { p.box(x - 3, y - 4, 7, 8, a); },
     miniFace(p, x, y, a, b) { p.box(x - 2, y - 2, 5, 4, "#c3dba0"); p.box(x - 2, y + 3, 2, 1, mix(a, DARK, 0.72)); p.put(x + 2, y + 3, b); return "#35513f"; },

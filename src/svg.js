@@ -8,6 +8,7 @@
  * screen and lets that melt away (see playing), so nothing jumps either.
  * No DOM: it only makes text.
  */
+import { xOf, yOf } from "./pen.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait, shiftOf } from "./render.js";
 import { lengthOf } from "./stage.js";
 
@@ -63,23 +64,60 @@ function stretchOf(scene, least) {
   return { from: 0, ms: round(ms), loop: true };
 }
 
-/** Something that draws on a canvas, as a flat list of colours. */
-function raster({ W, H }, draw) {
-  const pixels = new Array(W * H).fill("");
-  draw({
-    fillStyle: "",
-    fillRect(x, y, w, h) {
-      for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) pixels[j * W + i] = this.fillStyle;
-    },
-  });
-  return pixels;
+/** A number for each of a pen's pictures, which is the same Map for the same picture: two frames made of the same ones are the same frame. */
+const numbers = new WeakMap();
+let given = 0;
+function numberOf(pixels) {
+  if (!numbers.has(pixels)) numbers.set(pixels, given++);
+  return numbers.get(pixels);
 }
 
+/**
+ * Something that draws on a canvas, as what it is made of: `name` is the same for two that come out the same, and
+ * `pixels()` works it out, as a flat list of colours.
+ */
+function record({ W, H }, draw) {
+  const parts = [], names = [];
+  draw({
+    fillStyle: "",
+    fillRect(x, y, w, h) { parts.push([null, x, y, w, h, this.fillStyle]); names.push(`${x},${y},${w},${h},${this.fillStyle}`); },
+    stamp(drawn, dx, dy, waist) { parts.push([drawn, dx, dy, waist]); names.push(`${numberOf(drawn)}@${dx},${dy},${waist}`); },
+  });
+  const pixels = () => {
+    const all = new Array(W * H).fill("");
+    for (const [drawn, x, y, w, h, colour] of parts) {
+      if (!drawn) { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) all.fill(colour, j * W + Math.max(0, x), j * W + Math.min(W, x + w)); continue; }
+      for (const [key, c] of drawn) {   // w is his waist here: the row that is left out when he breathes out, and what is above it is one lower
+        const row = yOf(key), i = xOf(key) + x, j = row + y + (w && row < w ? 1 : 0);
+        if (i >= 0 && i < W && j >= 0 && j < H && !(w && row === w)) all[j * W + i] = c;
+      }
+    }
+    return all;
+  };
+  return { name: names.join(" "), pixels };
+}
+const raster = (size, draw) => record(size, draw).pixels();
+
 /** One frame of an animation, `t` ms into it. `body`: the time his breathing and the like go by. `greet`: he looks up at you and waves instead, with his hand up (1) or down (0). */
-function paint(scene, look, { t, body }, greet) {
+function frameOf(scene, look, { t, body }, greet) {
   const { tool, variant, babies, mood, energy, stuffed, wear, glance } = scene;
   const info = { tool, act: { variant, since: t }, babies, mood, energy, stuffed, wear, glance, greet, hatch: scene.hatching ? t : Infinity };
-  return raster(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, body, look));
+  return record(SCREEN, ctx => createRenderer(ctx).draw(scene.state, info, body, look));
+}
+const paint = (...what) => frameOf(...what).pixels();
+
+/**
+ * Every frame of an animation. Most are like one before, so each is worked out only once.
+ * @returns {{ kinds: string[][], which: number[] }} the ones that differ, in the order they come up, and which of them each frame is
+ */
+function framesOf(scene, look, moments) {
+  const kinds = [], known = new Map();
+  const which = moments.map(moment => {
+    const { name, pixels } = frameOf(scene, look, moment);
+    if (!known.has(name)) { known.set(name, kinds.length); kinds.push(pixels()); }
+    return known.get(name);
+  });
+  return { kinds, which };
 }
 
 /** Pixels as lines one pixel thick, a path for each colour. `cells` are places in the picture, in order; `colourAt` says what each is. */
@@ -107,48 +145,58 @@ function timing(on) {
 }
 
 /** The places whose colour is not the same in every frame. The rest of the picture stands still. */
-const movingCells = frames => [...frames[0].keys()].filter(cell => frames.some(frame => frame[cell] !== frames[0][cell]));
+function movingCells([first, ...rest]) {
+  const moves = new Set();
+  for (const kind of rest) for (let cell = 0; cell < first.length; cell++) if (kind[cell] !== first[cell]) moves.add(cell);
+  return [...moves].sort((p, q) => p - q);
+}
+
+/** The frames that are one of `some` kinds, as "0110". */
+const showing = (which, some) => { const isOn = new Set(some); return which.map(kind => (isOn.has(kind) ? "1" : "0")).join(""); };
 
 /**
  * Two ways to cut up what moves (`cells`) into drawings that come and go, each a list of [the frames it shows in, its pixels].
  * Pixels that come and go together make one drawing: good when several slow rhythms cross, such as breathing and typing.
  */
-function byRhythm(frames, usual, cells) {
+function byRhythm({ kinds, which }, usual, cells) {
   const drawings = new Map();
   for (const cell of cells) {
     const colour = usual[cell], shows = new Map();
-    frames.forEach((frame, i) => {
-      if (frame[cell] === colour) return;
-      if (!shows.has(frame[cell])) shows.set(frame[cell], new Array(frames.length).fill("0"));
-      shows.get(frame[cell])[i] = "1";
-    });
-    for (const [other, on] of shows) {
-      const key = on.join("");
-      if (!drawings.has(key)) drawings.set(key, new Map());
-      drawings.get(key).set(cell, other);
+    for (let kind = 0; kind < kinds.length; kind++) {
+      const other = kinds[kind][cell];
+      if (other === colour) continue;
+      const some = shows.get(other);
+      if (some) some.push(kind); else shows.set(other, [kind]);
+    }
+    for (const [other, some] of shows) {
+      const key = some.join();
+      if (!drawings.has(key)) drawings.set(key, { some, pixels: new Map() });
+      drawings.get(key).pixels.set(cell, other);
     }
   }
-  return [...drawings];
+  return [...drawings.values()].map(({ some, pixels }) => [showing(which, some), pixels]);
 }
 
 /** Or one drawing for each different frame: good when one thing moves all the time. */
-function byFrame(frames, usual, cells) {
+function byFrame({ kinds, which }, usual, cells) {
   const drawings = new Map();
-  frames.forEach((frame, i) => {
-    const key = cells.map(cell => frame[cell]).join();
-    if (!drawings.has(key)) drawings.set(key, { on: new Array(frames.length).fill("0"), pixels: new Map(cells.filter(cell => frame[cell] !== usual[cell]).map(cell => [cell, frame[cell]])) });
-    drawings.get(key).on[i] = "1";
+  kinds.forEach((kind, number) => {
+    const key = cells.map(cell => kind[cell]).join();
+    if (!drawings.has(key)) drawings.set(key, { some: [], pixels: new Map(cells.filter(cell => kind[cell] !== usual[cell]).map(cell => [cell, kind[cell]])) });
+    drawings.get(key).some.push(number);
   });
-  return [...drawings.values()].map(({ on, pixels }) => [on.join(""), pixels]);
+  return [...drawings.values()].map(({ some, pixels }) => [showing(which, some), pixels]);
 }
 
-/** The colour each pixel is most of the time. */
-function usualOf(frames, cells) {
-  const usual = [...frames[0]];
+/** The colour each pixel is most of the time: of two that are as common, the one that comes up first. */
+function usualOf({ kinds, which }, cells) {
+  const usual = [...kinds[0]], often = kinds.map(() => 0);
+  for (const kind of which) often[kind]++;
   for (const cell of cells) {
     const counts = new Map();
-    for (const frame of frames) counts.set(frame[cell], (counts.get(frame[cell]) || 0) + 1);
-    usual[cell] = [...counts].sort((p, q) => q[1] - p[1])[0][0];
+    for (let kind = 0; kind < kinds.length; kind++) counts.set(kinds[kind][cell], (counts.get(kinds[kind][cell]) || 0) + often[kind]);
+    let most = 0;
+    for (const [colour, count] of counts) if (count > most) { most = count; usual[cell] = colour; }
   }
   return usual;
 }
@@ -176,8 +224,8 @@ const screen = (sky, drawings, scale, { styles = "", shift = 0 } = {}) => `<svg 
   `${styles && `<style>${styles}</style>`}<rect width="${SCREEN.W}" height="${SCREEN.H}" rx="3" fill="${sky}"/><g transform="translate(0 .5)"${shift ? ` data-x="${shift}"` : ""}>${drawings}</g></svg>`;
 
 function compose(scene, look, scale, least) {
-  const { moments, ms, loop, rest } = momentsOf(scene, least), frames = moments.map(moment => paint(scene, look, moment)), sky = frames[0][0];
-  const moves = movingCells(frames), usual = usualOf(frames, moves);
+  const { moments, ms, loop, rest } = momentsOf(scene, least), frames = framesOf(scene, look, moments), sky = frames.kinds[0][0];
+  const moves = movingCells(frames.kinds), usual = usualOf(frames, moves);
   const repeat = loop ? "repeatCount=\"indefinite\"" : "fill=\"freeze\"";
   const moving = [byRhythm, byFrame].map(cut => cut(frames, usual, moves).filter(([on, cells]) => on.includes("1") && cells.size).map(([on, cells]) =>
     `<g${on[rest] === "1" ? " class=\"r\"" : ""} opacity="${on[0]}">${drawCells(cells)}<animate attributeName="opacity" calcMode="discrete" dur="${ms}ms" ${repeat} ${timing(on)}/></g>`).join(""))
@@ -209,6 +257,12 @@ export function greetingSvg(scene, look, scale = 4) {
   const { moments, rest } = momentsOf(scene), [down, up] = [0, 1].map(greet => paint(scene, look, moments[rest], greet)), sky = down[0], cells = [...down.keys()];
   const still = new Map(cells.filter(cell => down[cell] !== sky).map(cell => [cell, down[cell]])), moved = new Map(cells.filter(cell => up[cell] !== down[cell]).map(cell => [cell, up[cell]]));
   return screen(sky, `${drawCells(still)}<g opacity="0">${drawCells(moved)}<animate attributeName="opacity" calcMode="discrete" dur="${WAVE_MS * 2}ms" repeatCount="indefinite" values="1;0"/></g>`, scale, { styles: CALM });
+}
+
+/** The same scene as animatedSvg draws, but he stands still, at its moment of rest: a fraction as long, for where there is no room for all of them to move. */
+export function restingSvg(scene, look, scale = 4) {
+  const { moments, rest } = momentsOf(scene), pixels = paint(scene, look, moments[rest]), sky = pixels[0];
+  return screen(sky, drawCells(new Map([...pixels.entries()].filter(([, colour]) => colour !== sky))), scale);
 }
 
 /** What a picture shows when it has been playing for `ms`, standing still: the drawing alone, to put into another picture. */

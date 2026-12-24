@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ASK_TOOLS, LOOP_REPEATS, LOOP_WINDOW, LoopDetector, TALK_MAX_MS, TALK_MIN_MS, TEST_COMMAND_PATTERNS,
-  blameFor, commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped, askedInBox, cardKind, lastQuestion, wasBoxShown, QUESTION_MAX,
-} from "../src/rules.js";
+  blameFor, commandFacts, commandKind, commandSteps, fileKind, isTestCommand, isTestRun, shipKind, talkMs, testsFailed, toolFamily, wasShipped, askedInBox, cardKind, lastQuestion, wasBoxShown, QUESTION_MAX, staysOn } from "../src/rules.js";
 
 test("isTestCommand recognises common test runners", () => {
   for (const cmd of ["npm test", "npm run test -- --watch", "pnpm test", "yarn test", "bun test", "npx vitest run",
@@ -295,4 +294,12 @@ test("the app's box and cards are read with care: whatever is not there is not m
   assert.deepEqual([askedInBox({ ask: " Commit  this? " }), askedInBox({ recap: "Done." }), askedInBox({ ask: 7 }), askedInBox(null)], ["Commit this?", "", "", ""]);
   assert.deepEqual([wasBoxShown("Shown."), wasBoxShown(""), wasBoxShown("Not shown: that button would do nothing.")], [true, true, false]);
   assert.deepEqual([cardKind("mcp__computer-use__request_access", undefined), cardKind("mcp__ccd_session__start_session", null), cardKind("Read", {})], ["app", "", ""]);
+});
+
+test("a server or a watcher is told from work that ends", () => {
+  for (const command of ["npm run dev", "cd app && PORT=3000 npm start", "pnpm dev", "yarn run serve", "vite", "npx vite preview", "next dev -p 4000", "nodemon app.js", "python3 -m http.server 8000", "python manage.py runserver",
+    "tail -f app.log", "tail -n 20 -F app.log", "npm test -- --watch", "tsc -w", "docker compose up", "docker compose -f dev.yml up web", "flask run", "uvicorn app:app --reload", "node server.js", "npm run dev 2>&1 | tee dev.log", "npm run dev > dev.log 2>&1", "npm run dev &> dev.log", "npm run dev || true", "npm run build && npm start"])
+    assert.equal(staysOn(command), true, command);
+  for (const command of ["npm test", "npm run build", "vite build", "next build", "docker compose up -d", "docker compose build", "tail -n 20 app.log", "tsc -p .", "sleep 40", "npm run dev & npm test", "echo \"npm run dev\"", "git push", "cargo build", "npm run start-migration", "", undefined])
+    assert.equal(staysOn(command), false, command);
 });

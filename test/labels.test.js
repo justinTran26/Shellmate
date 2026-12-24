@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { ASK_FAILED, COMMAND_WORDS, DETAIL_MAX, PLUGIN, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, masked, needsYouNote, shortTarget, tileCaption, toolName } from "../src/labels.js";
+import { ASK_FAILED, COMMAND_WORDS, DETAIL_MAX, PLUGIN, POP_OUT, PREVIEWS, STATE_LABELS, askNote, askSpoken, askTitle, caption, describeEvent, formatClock, masked, needsYouNote, shortTarget, tileCaption, toolName, wantedBroadly } from "../src/labels.js";
 import { STATES } from "../src/pet.js";
 
 test("every state has a label, and every preview is a real state", () => {
@@ -195,13 +195,13 @@ test("formatClock", () => {
 });
 
 test("the README lists every command of the plugin, and nothing it says names one that is not there", () => {
-  const commands = ["/shellmate", ...COMMAND_WORDS.map(word => "/shellmate " + word), "/shellmate-off", "/shellmate-on"];
+  const commands = ["/shellmate", ...COMMAND_WORDS.map(word => "/shellmate " + word), "/shellmate-dashboard", "/shellmate-off", "/shellmate-on"];
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.deepEqual([...readme.matchAll(/^\| `(\/shellmate[^`]*)` \|/gm)].map(match => match[1]), commands);
-  const said = Object.values(PLUGIN).map(text => (typeof text === "function" ? String(text("Pip")) : text)).join("\n");
+  const said = Object.values(PLUGIN).filter(text => typeof text !== "object").map(text => (typeof text === "function" ? String(text("Pip")) : text)).join("\n");
   for (const [, command, word] of said.matchAll(/(\/shellmate(?:-[a-z]+)?)(?: ([a-z]+))?/g)) {
     assert.ok(commands.includes(command), command);
-    assert.ok(!word || COMMAND_WORDS.includes(word) || /^(?:brings|makes|and|turn|turns|to)$/.test(word), command + " " + word);
+    assert.ok(!word || COMMAND_WORDS.includes(word) || /^(?:brings|makes|shows|and|turn|turns|to)$/.test(word), command + " " + word);
   }
 });
 
@@ -254,4 +254,21 @@ test("a password or a key in a command, a question or a link is not shown to who
     assert.ok(!shortTarget("Bash", "DB_PASSWORD=hunter2 npm start", full).includes("hunter2"));
     assert.ok(!shortTarget("WebFetch", "https://example.test/a?token=hunter2", full).includes("hunter2"));
   }
+});
+
+test("what he wants from you is told to other chats in words of our own, never in the chat's", () => {
+  const wants = more => wantedBroadly({ state: "waiting", tool: "Bash", target: "", asking: null, question: "", ...more });
+  assert.equal(wants({ question: "Drop the SECRET table?" }), "Asked you a question");
+  assert.equal(wants({ tool: "AskUserQuestion", target: "Drop the SECRET table?" }), "Asked you a question");
+  assert.equal(wants({ tool: "ExitPlanMode", target: "SECRET plan" }), "Has a plan for you to approve");
+  assert.equal(wants({ asking: { tool: "Bash", target: "rm SECRET", ships: "" } }), "Wants your OK to run a command");
+  assert.equal(wants({ asking: { tool: "Bash", target: "git push SECRET", ships: "push" } }), "Wants your OK to push");
+  assert.equal(wants({}), "");
+  assert.equal(wantedBroadly({ state: "working", tool: "Bash", asking: { tool: "Bash" }, question: "x" }), "");
+});
+
+test("how long it has been is said in as few letters as can be", () => {
+  const { lasted } = PLUGIN;
+  assert.deepEqual([-1, 0, 1, 59, 60, 185].map(m => lasted(m, false)), ["", "< 1 min", "1 min", "59 min", "1 h", "3 h"]);
+  assert.deepEqual([-1, 0, 1, 59, 60, 185].map(m => lasted(m, true)), ["", "just now", "1 min ago", "59 min ago", "1 h ago", "3 h ago"]);
 });

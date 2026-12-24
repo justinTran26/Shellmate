@@ -88,6 +88,10 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   such a hook can hear, even one that only passes the call on. The one thing it
   does not hand on is a message that is a call for him (`askedOf`): keep that to
   his name and nothing else, or it will swallow something meant for Claude.
+- **Nothing leaves the computer.** Everything the plugin asks Claude Code for is
+  listed in `test/private.test.js`. Nothing that reaches a website, a model or a
+  connector ever goes on that list. What one chat tells the others is in `cardOf`
+  (`src/mates.js`): words of our own, never what was asked, typed or run.
 - **No dependencies at run time, and no build step.** The app is plain
   JavaScript modules that the browser loads as they are. Development tools
   (the linter) are the only packages.
@@ -104,6 +108,10 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   `moving` in `hooks/register.tsx`, which asks the film (`src/film.js`) what to
   show. Never put `animatedSvg` on screen directly: it would be a hard cut, and
   one letter that differs for no reason starts him over.
+- **A button with a picture goes through `drawPictured`.** Not every place shows a
+  picture that is inside a button: the app's page for a new chat, VS Code and the
+  phone do not. `hooks/surfaces.test.tsx` draws every screen by the rules of those
+  places. If you add a screen, add it there.
 - **Nothing random in the pet.** Every animation stands for something that
   happened in the session, and the same moment of the same session always
   looks the same. Which version plays is decided in `src/direct.js` from
@@ -132,7 +140,8 @@ the screen in every pose.
 1. Add its name to `VARIANTS` (or `TOOL_VARIANTS`) in `src/direct.js`, and the
    rule that picks it in `direct()`.
 2. Add a scene of the same name in `src/scenes.js`: a pose, and one prop that
-   says what is going on, with his hand on it. Props are in `src/props.js`. The
+   says what is going on, with his hand on it. His arms are short (`ARM` in
+   `src/guys.js`), so the prop comes to him. Props are in `src/props.js`. The
    house rules are at the top of `src/scenes.js`.
 3. Add how long it takes to `LENGTHS` in `src/stage.js`, so that it is always
    played to its end. If you change a scene's timing, change it there too. One

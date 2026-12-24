@@ -24,13 +24,13 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 | Thinking | A turn is in progress and nothing else is happening |
 | Talking | The agent said something to you |
 | Swarming | Live only: the turn ended, and helper agents it sent into the background are still at work. He is not done until they are. |
-| Working | A tool is running, with a pose per tool: reading, editing, writing, running a command, searching, looking something up on the web, calling a helper agent, updating its to-do list, using a connector (an MCP tool) |
+| Working | Live also when the turn is over and a command or a watch still runs in the background: he is not done until it is. A server or a watcher (`staysOn` in `src/rules.js`) does not count, for nobody waits for one to end. Otherwise: a tool is running, with a pose per tool: reading, editing, writing, running a command, searching, looking something up on the web, calling a helper agent, updating its to-do list, using a connector (an MCP tool) |
 | Waiting for you | A permission request, a question put to you, a plan waiting for approval, or a card of the desktop app's own (`cardKind` in `src/rules.js`). Also a turn that ended with a question: in the app's box, or in the last line of the reply. Saying no is not counted as a failure. |
 | Oops | A tool call failed |
 | Dizzy | The very same call repeated (`LOOP_REPEATS` times within the last `LOOP_WINDOW` calls, in `src/rules.js`) and getting the same answer each time, with no edit in between. Fixing and re-running is not a loop; neither is reading different parts of one file. |
 | Feeling sick | An API error ended the turn. The plugin says what stopped it, such as "Stopped: rate limit", and counts it as needing you |
 | Party | A test run passed, or something was committed, pushed, opened as a pull request, merged or published (judged by what it printed as well as its exit status), or the session ended cleanly |
-| Asleep | The turn ended, so the next move is yours |
+| Asleep | The turn ended, so the next move is yours: "Done", or "Stopped" if you stopped it. Live also when Claude has planned to go on by itself later: "On a break" |
 
 When two apply at once, the order in `STATES` in `src/pet.js` decides which one
 shows.
@@ -56,7 +56,7 @@ below are there).
 | State | Versions | Chosen by |
 |---|---|---|
 | Thinking | pondering, calm, puzzling, restless, patient | Nothing done yet this turn; in the middle of one; and then how long the pause really is (`PUZZLE_MS`, `LONG_THINK_MS`, `SETTLE_IN_MS`). What he puzzles over, and what is on his mug, is different for each guy |
-| Your turn | done, stopped | Live only, for a while after a turn: he finished it; you stopped it |
+| Your turn | done, stopped | Live only, for a while after a turn with nothing left running: he finished it; you stopped it, which never turns into done |
 | Swarming | buzz, hive | One or two helpers still at work; three or more (`SWARM_HIVE`) |
 | Talking | aside, explain, report | A short remark mid-turn; a long one (`LONG_REPLY_TOKENS`); the last word of a turn, reporting back to you |
 | Reading | code, docs, data | The file's extension |
@@ -73,7 +73,9 @@ below are there).
 Poses that last also move on as they run: a long read turns the page, and a
 test run ticks off its checks. Whatever he works with, he is the one who does it:
 his hand is on the pencil, the keys, the plug or the page he pulls out of the
-globe, and goes with it. His hat and his colour stay the same in all of it, so
+globe, and goes with it. His arms are short and never stretch (`ARM` in
+`src/guys.js`): what he uses comes close to him, and a brick for the far end of
+the wall he throws. His hat and his colour stay the same in all of it, so
 that you always know him.
 
 ### Small moments
@@ -169,6 +171,31 @@ The plugin has a front end of its own too: hooks inside Claude Code →
 the renderer's frames into one picture that moves by itself → `src/film.js`,
 which begins each picture with what was on screen before it and lets that melt
 away. No server is involved.
+
+A picture is every frame of an animation, and is made the first time he does that
+thing. Claude Code runs a plugin's code slowly and leaves the band out if it takes
+ten seconds, so little is worked out twice: a `Pen` keeps what it has drawn before,
+`svg.js` works out each frame that differs only once, and one drawing of the band
+makes at most three new pictures. Whoever is left stands still until the next one, a
+quarter of a second later.
+
+The app's page for a new chat, before there is a chat, is a case of its own. The app
+sends the band there as text and leaves out every picture that is inside a button, and
+all of them if the text is longer than 65,536 characters. So there a picture lies under
+its button, which is clear, and `drawToFit` in `hooks/register.tsx` lets as many of
+them move as there is room for. VS Code and the phone show only a button's words: there
+the picture stands beside it.
+
+The plugin's dashboard is a panel of the app (a `Pane`), opened by
+`/shellmate-dashboard` or from his menu, and never by itself. It shows the cards
+every session writes for the others anyway: `boardOf` in `src/mates.js` sorts them,
+and `seeBoard` in `hooks/register.tsx` keeps the result in the session's state, once a
+second while the panel is open. Times are in whole minutes there, and nothing in it
+says when a card was written, so that it is only drawn again when you would see a
+difference. A panel belongs to one chat. When you go to another from it, a key of the
+store says so (`panel:` and that session's id), and that chat opens its own, if it sees
+the key within a few seconds. The first twelve chats move and the rest stand still.
+The browser's dashboard (`dashboard.js`) is a different thing.
 
 Only `main.js`, `builder.js`, `dashboard.js` and `popout.js` touch the page. Everything else is plain logic
 that also runs in Node, which is what makes it testable, and the lint

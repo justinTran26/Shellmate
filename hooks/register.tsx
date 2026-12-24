@@ -4,8 +4,9 @@
  * mates of the other sessions you have running. This file is only the wiring
  * between Claude Code and the engine in src/, which knows nothing of plugins.
  *
- * Everything is drawn in the band above the message box, never in a pane: a
- * pane can take the whole side of the window, and one mate is not worth that.
+ * He is drawn in the band above the message box, never in a pane: a pane takes
+ * a side of the window, and one mate is not worth that. The dashboard, with every
+ * chat you have running, is one, and only comes up when you ask for it.
  *
  * It watches and never decides: every hook passes on what it was given,
  * unchanged. The one thing it keeps for itself is a message that is only his
@@ -13,19 +14,19 @@
  * plugin's own store, is listed in SECURITY.md.
  */
 import { atom, read, update } from 'claude-code'
-import type { ElementTable, EngineInterface, Register, RenderChildren } from 'claude-code'
+import type { ElementTable, EngineInterface, Register, RenderChildren, RenderElement } from 'claude-code'
 
 import { NAME_MAX, PARTS, cleanName, normalizeAppearance, randomAppearance, withGuy } from '../src/appearance.js'
 import { Film } from '../src/film.js'
 import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
-import { BY_ITSELF, projectName } from '../src/live.js'
-import { BEAT_MS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
+import { isByItself, overIn, projectName } from '../src/live.js'
+import { BEAT_MS, GROUPS, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, boardOf, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, mayGo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
 import { GOES_ON, GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
-import { EGG_MS, animatedSvg, greetingSvg, stillSvg, swatchSvg } from '../src/svg.js'
+import { EGG_MS, animatedSvg, greetingSvg, restingSvg, stillSvg, swatchSvg } from '../src/svg.js'
 import { COLORS } from '../src/wardrobe.js'
-import type { Card, Choice, Crowd, Look, Mate, Pose, Scene, Shown, View } from '../types'
+import type { Board, Card, Choice, Crowd, Group, Listed, Look, Mate, Pose, Scene, Shown, View } from '../types'
 
 /** How often to look whether the picture should change. The picture moves by itself in between. */
 const LOOK_MS = 250
@@ -60,11 +61,19 @@ const CARD = 'out:'
 const EGG_CARD = 'egg:'
 /** Under a session's id: when you sent its mate home from another chat's row. */
 const SENT = 'home:'
+/** Under a session's id: when you went to it from the dashboard in another chat, so that you have the dashboard there too. */
+const CALLED = 'panel:'
+/** That is for the moment you get there, and not for hours later. */
+const CALLED_MS = 15000
+
+/** The dashboard's id with Claude Code, and how wide it would like to be, in cells. */
+const BOARD = 'shellmate-chats', BOARD_WIDTH = 46
 
 // Change a tag when the shape of its value changes: a value an older version left is then ignored.
-const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-5' })
-const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], rest: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-8' })
+const shown = atom({ plugin: 'shellmate', key: 'shown' } as const, null as Shown, { shape: 'shown-7' })
+const others = atom({ plugin: 'shellmate', key: 'others' } as const, { cards: [], rest: [], more: 0, needing: 0, busy: [] } as Crowd, { shape: 'others-10' })
 const unfolded = atom({ plugin: 'shellmate', key: 'unfolded' } as const, false as boolean, { shape: 'unfolded-1' })   // whether you want to see who the "+3 more" are
+const board = atom({ plugin: 'shellmate', key: 'board' } as const, null as Board, { shape: 'board-1' })   // null while it is closed
 const view = atom({ plugin: 'shellmate', key: 'view' } as const, { mode: 'off' } as View, { shape: 'view-4' })
 const choice = atom({ plugin: 'shellmate', key: 'choice' } as const, '' as Choice, { shape: 'choice-3' })
 const chosenIn = atom({ plugin: 'shellmate', key: 'chosenIn' } as const, '' as string, { shape: 'chosenIn-1' })   // the app's id for the chat you said it in
@@ -74,6 +83,10 @@ const pet = new PanelPet()
 let mate: Mate | null = null   // set once there is one in this session
 let since = 0                  // when he came
 let lastBusy = -Infinity       // when something last happened here
+let waits = 0                  // since when it has needed you, or 0
+let calledAt = 0               // when you last came here from the dashboard in another chat, until that is seen to
+let isOpening = false          // the dashboard is about to come up
+let hasBoard = false           // it is up, or was when last looked at
 let sentAt = 0                 // when you last sent him home: the chat is out of the others' rows until something happens here
 let hasMates = false           // you have designed one: before that, nobody hears of this chat
 let used = 0                   // when you last wrote here, or brought him in
@@ -149,9 +162,14 @@ const writtenAt = (card: unknown) => (card as { at?: unknown } | null | undefine
 async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
   const cards: Card[] = [], sent = new Map<string, number>(), isOld = (at: unknown) => !(now - Number(at) < STALE_MS)
   for (const key of await $.store.keys()) {
-    const kind = [CARD, EGG_CARD, SENT].find(one => key.startsWith(one))
+    const kind = [CARD, EGG_CARD, SENT, CALLED].find(one => key.startsWith(one))
     if (!kind) continue
     const id = key.slice(kind.length), value = await $.store.get(key)
+    if (kind === CALLED) {
+      if (isOld(value)) await drop($, key, isOld)
+      else if (id === (await $.session.id())) calledAt = Number(value)
+      continue
+    }
     if (kind === SENT) {
       const at = Number(value)
       if (isOld(at)) await drop($, key, isOld)
@@ -183,7 +201,7 @@ async function tell($: EngineInterface, scene: Scene) {
   if (isOver || (!who && !hasMates)) return
   const now = await $.clock.now(), id = await $.session.id()
   if (told.id && (told.id !== id || told.as !== as)) await untell($)   // a cleared conversation goes on under another id
-  const card = cardOf({ mate: who?.id ?? '', look: who?.look ?? NOBODY, project: await project($), title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, scene }, now)
+  const card = cardOf({ mate: who?.id ?? '', look: who?.look ?? NOBODY, project: await project($), title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, waits, scene }, now)
   const key = JSON.stringify({ ...card, at: 0 })
   if (told.id && now - told.at < (key === told.key ? BEAT_MS : CROWD_MS)) return
   if (whoIsHere() !== who || isOver || isOff) return   // sent home, turned off or gone, or the session ended, while this was being worked out
@@ -250,6 +268,8 @@ async function lookAround($: EngineInterface) {
   if (refreshAsked(asked, mates) !== asked) await update($, view, latest => refreshAsked(latest, mates))
   const id = mate?.id, saved = mates.find(one => one.id === id), me = await $.session.id(), now = await $.clock.now(), cards = isOff || (!mate && !hasMates) ? [] : await loadCards($, now)
   if (saved && mate?.id === id) mate = saved   // he may have been given another look
+  if (calledAt) await answerCall($, me, now)
+  await seeBoard($, cards)
   const uses = lastUses(cards, now)
   if (mate) isAway = hasLeft({ id: me, mate: mate.id, used }, uses)   // refresh() takes him off the screen, or puts him back
   // The work here goes on without him: somebody who is free takes over, so that you still see it. Not while you are choosing or designing.
@@ -259,6 +279,40 @@ async function lookAround($: EngineInterface) {
   pet.callers = callersIn(next)
   const still = (list: Card[]) => list.map(card => ({ ...card, at: 0 })), strip = (all: Crowd) => JSON.stringify({ ...all, cards: still(all.cards), rest: still(all.rest) })
   if (strip(next) !== strip(await read($, others))) await update($, others, () => next)
+}
+
+/* ---- the dashboard ---- */
+
+/** Keep it up to date while it is open, and nothing of it once it is closed. */
+async function seeBoard($: EngineInterface, cards: Card[]) {
+  const isUp = isOpening || (await $.ui.panes()).some(pane => pane.id === BOARD)
+  if (!isUp && !hasBoard) return
+  hasBoard = isUp
+  const before = await read($, board)
+  const next: Board = isUp ? { ...(boardOf(cards, await $.session.id(), await $.clock.now()) as { chats: Listed[]; more: number }), why: isOff ? 'off' : mate || hasMates ? '' : 'new' } : null
+  if (JSON.stringify(next) !== JSON.stringify(before)) await update($, board, () => next)
+}
+
+/** Open it, or bring it to the front, and say whether there is a place for it. It is filled first, so that it does not come up empty. */
+async function openBoard($: EngineInterface) {
+  isOpening = true
+  try {
+    hasMates = (await loadMates($)).length > 0
+    await seeBoard($, isOff ? [] : await loadCards($, await $.clock.now()))
+
+    return (await $.ui.open({ id: BOARD, title: PLUGIN.boardTitle, columns: BOARD_WIDTH })).isPlaced
+  } finally { isOpening = false }
+}
+
+/** The same from a button, where nothing else says that there is no place for it. */
+const showBoard = async ($: EngineInterface) => { if (!(await openBoard($))) $.ui.toast(PLUGIN.boardNowhere) }
+
+/** You came here with a click on the dashboard in another chat: so it is here too, and has not gone just because you used it. */
+async function answerCall($: EngineInterface, me: string, now: number) {
+  const isNow = now - calledAt < CALLED_MS
+  calledAt = 0
+  await $.store.delete(CALLED + me)
+  if (isNow) await openBoard($)
 }
 
 const isQuiet = (scene: Scene) => !pet.isBusy && (!scene.needsYou || isStuck(scene) || isAsked(scene))
@@ -295,6 +349,7 @@ async function refresh($: EngineInterface) {
   if (leaving && (isOff || time >= leaving)) await clear($)   // turned off: he does not stay for goodbyes
   const scene = pet.scene() as Scene
   if (!isQuiet(scene)) lastBusy = time
+  waits = scene.needsYou ? waits || time : 0
   const isResting = lastBusy < sentAt || time - lastBusy >= restAfter(scene)
   if (!mate || isOff || isAway || isResting) {
     if (mate && drawn && !isOff) return leave($, mate.look, isAway ? 'away' : 'quiet')
@@ -475,10 +530,11 @@ async function unfold($: EngineInterface, isAll: boolean) {
   await lookAround($)
 }
 
-/** Show the chat another mate is in. The app opens it from a link of its own; what is opened is never anything else. */
-async function goTo($: EngineInterface, card: Card) {
+/** Show the chat another mate is in. The app opens it from a link of its own; what is opened is never anything else. `isFromBoard`: the dashboard comes along. */
+async function goTo($: EngineInterface, card: Card, isFromBoard = false) {
   const address = linkTo(card.link), { platform } = await $.session.info()
   if (!address) return
+  if (isFromBoard) await $.store.set(CALLED + card.id, await $.clock.now())
   if (await read($, unfolded)) await unfold($, false)
   try {
     const { exitCode } = platform === 'windows' ? await $.process.run(['explorer.exe', address])
@@ -502,7 +558,7 @@ async function obey($: EngineInterface, what: string): Promise<{ text: string }>
     return { text: PLUGIN.off }
   }
   const isOn = what === 'on' || what === 'ask' || what === 'always'
-  if (what && what !== 'design' && !isOn) return { text: PLUGIN.unknown(what) }
+  if (what && what !== 'design' && what !== 'dashboard' && !isOn) return { text: PLUGIN.unknown(what) }
   const wasOff = isOff
   if (what === 'ask' || what === 'always') await turn($, what)
   // "/shellmate" by itself asks for him, so it is on again, also where he cannot be shown.
@@ -510,6 +566,7 @@ async function obey($: EngineInterface, what: string): Promise<{ text: string }>
   if (!(await $.session.surfaces()).some(surface => surface !== 'terminal')) return { text: isOn || (!what && wasOff) ? said : PLUGIN.desktopOnly }
 
   greeted = true
+  if (what === 'dashboard') return { text: (await openBoard($)) ? PLUGIN.boardOpen : PLUGIN.boardNowhere }
   if (!what && (await read($, view)).mode === 'design') return { text: PLUGIN.look }   // you are at it already: your work stays
   const mates = await loadMates($), before = await read($, choice), [who] = offers(mates, homeOf(await project($)), await loadTaken($)), had = mates.find(one => one.id === before)
   if (what === 'design' || (!mate && !who)) await design($, null)
@@ -541,7 +598,7 @@ const answer = async ($: EngineInterface, what: string) => {
  * command with a capital in it ("/Shellmate") is no command to Claude Code, and would go to Claude.
  */
 function askedOf(text: string): { what: string; isCommand: boolean } | undefined {
-  const [, slash, on, rest = ''] = /^(\/?)shellmate(-on|-off)?(?:\s+(.*))?$/is.exec(text.trim()) ?? []
+  const [, slash, on, rest = ''] = /^(\/?)shellmate(-on|-off|-dashboard)?(?:\s+(.*))?$/is.exec(text.trim()) ?? []
   if (slash === undefined || (!slash && (on || rest))) return undefined   // "shellmate is slow" is about him, not to him
 
   return { what: (on ? on.slice(1) : rest).trim().toLowerCase(), isCommand: Boolean(slash) }
@@ -578,7 +635,7 @@ async function meet($: EngineInterface) {
 
 type Table = Pick<ElementTable<'desktop'>, 'Box' | 'Button' | 'Input' | 'Progress' | 'Svg' | 'Text'>
 
-const EGG: Pose = { state: 'egg', tool: '', variant: '', settled: true, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: '', take: 0, from: 0, label: '', needsYou: false }
+const EGG: Pose = { state: 'egg', tool: '', variant: '', settled: true, hatching: false, babies: 0, mood: 1, energy: 1, stuffed: false, wear: '', take: 0, from: 0, label: '', wants: '', rest: '', needsYou: false }
 const STANDING: Pose = { ...EGG, state: 'idle', variant: 'still' }
 
 // The same pictures are asked for again and again, and making one takes a moment.
@@ -593,25 +650,162 @@ function remembered(key: string, make: () => string) {
   return svg
 }
 
+/**
+ * How many pictures that move are made for one drawing of the band. Making one takes a moment, on a computer that is very
+ * busy more than a second, and Claude Code leaves out a band that is not done after ten. Whoever is left stands still in this
+ * drawing, and there is another one right after it.
+ */
+const MADE_MAX = 3
+let made = 0, isUnfinished = false
+
 /** What each window has on screen. */
 const films = new Map<string, Film>()
 let film = new Film()   // of the window that is being drawn
 
 /** Everything in this window is about to be drawn, in one go. */
-async function roll($: EngineInterface, surface: string) {
+async function roll($: EngineInterface, window: string) {
   const time = await $.clock.now()
-  film = films.get(surface) ?? new Film()
-  films.set(surface, film)
+  film = films.get(window) ?? new Film()
+  films.set(window, film)
   film.roll(time)
+}
+
+/** The drawing itself, right after `roll`: whoever could not be made to move in this one is in the next. */
+function inOneGo($: EngineInterface, surface: string, draw: () => RenderElement) {
+  isWordsOnly = surface !== 'desktop'
+  made = 0
+  isUnfinished = false
+  const tree = draw()
+  if (isUnfinished) $.clock.after(LOOK_MS, () => $.ui.invalidate('ui.render'))
+
+  return tree
+}
+
+/** What the app calls the band on its page for a new chat, where there is no chat yet. */
+const NEW_CHAT = 'above-prompt-draft'
+/** The most that page takes, in characters, with a little to spare: above 65536 it leaves out every picture. */
+const NEW_CHAT_MAX = 65000
+/** What the app adds to each button before it counts. */
+const PRESS = 90
+
+/** How that page is drawn; `null` for any other. It leaves out a picture that is inside a button, so there the button lies over it. */
+let page: {
+  longest: number     // the most characters a picture that moves may have: a longer one stands still
+  isPlain: boolean    // whether there is only room for him, without what he is doing
+  room: number        // how many there are left for pictures: one that does not fit is not drawn, and the room for it stays empty
+  lengths: number[]   // of each one that could move
+  spent: number       // on all the pictures
+} | null = null
+
+/** Whether this window shows a button's words and nothing else that is in it, as VS Code and the phone do: there his picture stands beside the button. */
+let isWordsOnly = false
+
+/** How long it is by the time it gets there. */
+const lengthOf = (what: unknown) => JSON.stringify(what).length
+const wholeLength = (tree: RenderElement) => { const text = JSON.stringify(tree); return text.length + (text.split('"type":"Button"').length - 1) * PRESS }
+
+/** Draw for the page for a new chat: as many of them move as there is room for, the short ones first, and the rest stand still. */
+function drawToFit(draw: () => RenderElement) {
+  const take = (longest: number, isPlain = false, room = Infinity) => {
+    page = { longest, isPlain, room, lengths: [], spent: 0 }
+    const tree = draw(), { lengths, spent } = page
+
+    return { tree, lengths, spent, length: wholeLength(tree) }
+  }
+  try {
+    const still = take(0)
+    if (still.length > NEW_CHAT_MAX) {
+      const plain = take(0, true)
+
+      return plain.length > NEW_CHAT_MAX ? take(0, true, NEW_CHAT_MAX - (plain.length - plain.spent)).tree : plain.tree
+    }
+    let left = NEW_CHAT_MAX - still.length, longest = 0
+    for (const length of still.lengths.sort((a, b) => a - b)) {
+      left -= length
+      if (left < 0) { longest = Math.min(longest, length - 1); break }   // two that are just as long: both or neither
+      longest = length
+    }
+
+    return longest > 0 ? take(longest).tree : still.tree
+  } finally {
+    page = null
+  }
+}
+
+/** How wide a cell of the app's is and how high a line, in pixels: a hair more than they are, so that the room held for a picture is never more than the picture. */
+const CELL = { width: 9.4, height: 20.2 }
+/** The same, a hair less than they are: for the room in a button that lies over a picture, which has to be as big as the picture or the app draws that smaller. */
+const COVER = { width: 8.2, height: 19.8 }
+
+/**
+ * A picture in room of its own. Until the app has it ready it draws nothing at all: without this, whatever is beside or
+ * under it would stand in its place and then jump aside.
+ */
+function drawHeld({ Box, Svg }: Table, picture: Picture) {
+  if (page) {
+    const length = lengthOf(picture.source)
+    if (length > page.room) return <Box {...roomFor(picture)} />
+    page.room -= length
+    page.spent += length
+  }
+
+  return <Box {...roomFor(picture)}><Svg {...picture} /></Box>
+}
+
+type Picture = { source: string; alt: string; width?: number; height?: number }
+
+function roomFor({ source, width, height }: Picture, cell = CELL) {
+  const [wide, high] = width && height ? [width, height] : (/width="(\d+)" height="(\d+)"/.exec(source) ?? []).slice(1).map(Number) as [number, number]
+
+  return { flexShrink: 0, minWidth: Math.floor(wide / cell.width * 100) / 100, minHeight: Math.floor(high / cell.height * 100) / 100 }
+}
+
+type Frame = Pick<ElementTable<'desktop'>['Box'] extends (props: infer P) => unknown ? P : never, 'flexDirection' | 'alignItems' | 'gap' | 'width' | 'padding' | 'paddingX' | 'paddingY' | 'borderStyle' | 'borderColor'>
+
+/**
+ * A button with a picture and some words in it, laid out as `frame` says. On the page for a new chat the picture is under the button, in the
+ * same place, and the button has room there and nothing else: it is clear, so he shows through it, and a click on him counts. `short` is what
+ * the button says where it can say no more.
+ */
+function drawPictured(table: Table, button: { key: string; label: string; onPress: () => unknown }, frame: Frame, picture: Picture, words: RenderChildren, short = button.label) {
+  const { Box, Button } = table
+  if (isWordsOnly) {
+    const { width: _, ...around } = frame
+
+    return <Box {...around}>{drawHeld(table, picture)}<Button {...button} plain>{short}</Button></Box>
+  }
+  if (!page) return <Button {...button} plain><Box {...frame}>{drawHeld(table, picture)}{words}</Box></Button>
+  const { borderStyle, borderColor, ...inside } = frame, { width: _, ...around } = inside
+
+  return (
+    <Box alignItems="stretch" {...(borderStyle && { borderStyle, borderColor, padding: 0 })}>
+      <Box position="absolute" top={0} right={0} bottom={0} left={0} {...around}>{drawHeld(table, picture)}</Box>
+      <Box alignItems="stretch">
+        <Button {...button} plain><Box {...inside}><Box {...roomFor(picture, COVER)} />{words}</Box></Button>
+        <Box position="absolute" top={0} left={0} />{/* with one of these in it, a Box is on top of those before it */}
+      </Box>
+    </Box>
+  )
 }
 
 type Doing = Pose & { glance?: boolean }
 
-/** What he is doing, and what he does instead while the pointer is on him. `place`: where on screen he is, for one picture there to melt into the next. */
-function moving(place: string, { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance, take, from }: Doing, { name, ...body }: Look) {
+/** What he is doing, and what he does instead while the pointer is on him. `place`: where on screen he is, for one picture there to melt into the next. `isStill`: he stands still in it. */
+function moving(place: string, { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance, take, from }: Doing, { name, ...body }: Look, isStill = false) {
   const pose = { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, glance }, key = JSON.stringify([pose, body])
 
-  return { doing: film.show(place, remembered(key, () => animatedSvg(pose, body, 1)), take, from), greeting: () => remembered('hello' + key, () => greetingSvg(pose, body, 1)) }
+  const resting = () => remembered('rest' + key, () => restingSvg(pose, body, 1))
+  if (isStill) return { doing: resting(), greeting: () => '' }
+  const isNew = !pictures.has(key), isLate = isNew && made >= MADE_MAX
+  if (isNew) made++
+  isUnfinished ||= isLate
+  const svg = isLate ? resting() : remembered(key, () => animatedSvg(pose, body, 1))
+  const doing = film.show(place, svg, take, from)
+  if (!page) return { doing, greeting: () => remembered('hello' + key, () => greetingSvg(pose, body, 1)) }
+  const length = lengthOf(doing)
+  page.lengths.push(length)
+
+  return { doing: length > page.longest ? (page.isPlain && !hatching ? remembered('plain' + JSON.stringify(body), () => restingSvg(STANDING, body, 1)) : resting()) : doing, greeting: () => '' }   // no room for one there
 }
 
 /**
@@ -619,12 +813,12 @@ function moving(place: string, { state, tool, variant, settled, hatching, babies
  * picture in a frame of its own, and a frame is empty for a moment whenever another picture goes into it, so he would
  * flash each time he did something else. The app itself puts the second picture over the first, and nothing else moves.
  */
-function drawPet({ Box, Svg }: Table, key: string, scene: Doing, look: Look, scale: number, alt: string) {
-  const { doing, greeting } = moving(key, scene, look), hello = greeting()
+function drawPet(table: Table, key: string, scene: Doing, look: Look, scale: number, alt: string) {
+  const { Box, Svg } = table, { doing, greeting } = moving(key, scene, look), hello = greeting()
 
   return (
     <Box key={`pet:${key}`} flexShrink={0}>
-      <Svg source={doing} {...sized(scale)} alt={alt} />
+      {drawHeld(table, { source: doing, alt, ...sized(scale) })}
       {hello && <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}><Svg source={hello} {...sized(scale)} alt="" /></Box>}
     </Box>
   )
@@ -688,8 +882,8 @@ function drawAsk($: EngineInterface, table: Table, who: Mate, busy: string[]) {
 const CHOICE = ROOM.choice - 1
 
 /** Your other mates, as pictures to choose from. Whoever is here now stays in the row above it. One who is at work in another chat (`busy`) can come too, and leaves it. */
-function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: View & { mode: 'swap' }, busy: string[], columns: number) {
-  const { mates, isAll } = now, offered = isAll ? mates : mates.slice(0, choicesIn(mates.length, columns)), more = mates.length - offered.length
+function drawSwap($: EngineInterface, table: Table, now: View & { mode: 'swap' }, busy: string[], columns: number) {
+  const { Box, Button, Text } = table, { mates, isAll } = now, offered = isAll ? mates : mates.slice(0, choicesIn(mates.length, columns)), more = mates.length - offered.length
 
   return (
     <Box flexDirection="column" gap="xs">
@@ -704,13 +898,11 @@ function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: Vi
             const isBusy = busy.includes(one.id), label = PLUGIN.bring(one.look.name)
 
             return (
-              <Button key={`bring:${one.id}`} plain label={isBusy ? PLUGIN.busy(label) : label} onPress={() => summon($, one)}>
-                <Box flexDirection="column" alignItems="center" width={CHOICE} padding="xs" borderStyle="round" borderColor="promptBorder">
-                  <Svg source={still(one.look)} alt="" />
-                  <Text size="caption" wrap="truncate-end" maxLines={1}>{one.look.name}</Text>
-                  {isBusy && <Text size="caption" dimColor>{PLUGIN.atWork}</Text>}
-                </Box>
-              </Button>
+              drawPictured(table, { key: `bring:${one.id}`, label: isBusy ? PLUGIN.busy(label) : label, onPress: () => summon($, one) },
+                { flexDirection: 'column', alignItems: 'center', width: CHOICE, padding: 'xs', borderStyle: 'round', borderColor: 'promptBorder' }, { source: still(one.look), alt: '' }, [
+                  <Text size="caption" wrap="truncate-end" maxLines={1}>{one.look.name}</Text>,
+                  isBusy && <Text size="caption" dimColor>{PLUGIN.atWork}</Text>,
+                ], one.look.name)
             )
           })}
           {more > 0 && (
@@ -726,7 +918,7 @@ function drawSwap($: EngineInterface, { Box, Button, Svg, Text }: Table, now: Vi
 
 /** Your mate and what he can be given. What you do when you are done is above the choices: there it stays in sight however many there are, since the app lets no more than so much of the band be seen at once. */
 function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'design' }, columns: number) {
-  const { Box, Button, Input, Svg, Text } = table, { look, part, id } = now, [, scale] = PREVIEW.find(([least]) => columns >= least) ?? PREVIEW[0]
+  const { Box, Button, Input, Text } = table, { look, part, id } = now, [, scale] = PREVIEW.find(([least]) => columns >= least) ?? PREVIEW[0]
   const [, , options] = (PARTS.find(([key]: [string]) => key === part) ?? PARTS[0]) as [string, string, [string, string][]]
   /** What he would look like with this one on. */
   const picture = (option: string) => {
@@ -769,12 +961,9 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
             const isChosen = look[part as keyof Look] === option
 
             return (
-              <Button key={`${part}:${option}`} plain label={isChosen ? PLUGIN.chosen(label) : label} onPress={() => choose(option)}>
-                <Box flexDirection="column" alignItems="center" padding="xs" borderStyle="round" borderColor={isChosen ? 'claude' : 'promptBorder'}>
-                  <Svg source={picture(option)} alt="" />
-                  <Text size="caption" dimColor={!isChosen}>{label}</Text>
-                </Box>
-              </Button>
+              drawPictured(table, { key: `${part}:${option}`, label: isChosen ? PLUGIN.chosen(label) : label, onPress: () => choose(option) },
+                { flexDirection: 'column', alignItems: 'center', padding: 'xs', borderStyle: 'round', borderColor: isChosen ? 'claude' : 'promptBorder' }, { source: picture(option), alt: '' },
+                <Text size="caption" dimColor={!isChosen}>{label}</Text>, label)
             )
           })}
         </Box>
@@ -790,11 +979,16 @@ const mood = (pose: Pose) => (pose.needsYou ? 'warning' : 'text')
 /** Room around the words of a button without a frame, in cells: the app lights up all of it under the pointer, and leaves no room itself. */
 const LIT = { across: 0.75, down: 0.4 }
 
+/** The same for two of them right under each other: they meet between the lines, so that neither is ever pressed for the other. */
+const LIT_ABOVE = { up: 0.8, down: 0 }, LIT_BELOW = { up: 0, down: LIT.down }
+
 /** Something that is a button without a frame. The Box around it takes the room back, so that it is in line with whatever is above and below it. */
-function drawPlain({ Box, Button }: Table, button: { key: string; label: string; onPress: () => unknown }, inside: RenderChildren) {
+function drawPlain({ Box, Button }: Table, button: { key: string; label: string; onPress: () => unknown }, inside: RenderChildren, short: string, { up, down } = { up: LIT.down, down: LIT.down }) {
+  if (isWordsOnly) return <Button {...button} plain>{short}</Button>
+
   return (
-    <Box marginX={-LIT.across} marginY={-LIT.down}>
-      <Button {...button} plain><Box paddingX={LIT.across} paddingY={LIT.down}>{inside}</Box></Button>
+    <Box marginX={-LIT.across} marginTop={-up} marginBottom={-down}>
+      <Button {...button} plain><Box paddingX={LIT.across} paddingTop={up} paddingBottom={down}>{inside}</Box></Button>
     </Box>
   )
 }
@@ -802,33 +996,35 @@ function drawPlain({ Box, Button }: Table, button: { key: string; label: string;
 /** For a chat without a mate: an egg that rocks while there is work going on, and lies still when it is done. */
 const eggFor = (card: Card): Pose => ({ ...EGG, variant: 'whole', settled: card.quiet > 0 })
 
+/** What there is to say about another chat: its name, its mate's, and what he is doing. `isOver`: it is done. `isFree`: he may go home, for that or for another reason. */
+function about(card: Card) {
+  const { scene, look } = card, name = card.mate ? look.name : '', isOver = isDone(card)
+
+  return { name, where: chatOf(card), isOver, isFree: mayGo(card), doing: isOver && scene.state === 'idle' ? DONE : scene.rest === 'stopped' ? PLUGIN.stopped : saying(scene), pose: card.mate ? scene : eggFor(card), alt: name || PLUGIN.noMate }
+}
+
 /** In lines: how tall his picture is in the row, and how far above the foot of it the words beside it end. */
 const PICTURE = { height: 2.6, below: 0.45 }
 
 /**
  * Another chat's mate: the chat, who is in it, and what he is doing. All of it is one button that takes you to that chat. `each` is all the room he has.
  * Every width is fixed, so nobody moves when somebody's words change. When it is tight his name is left to the picture's description.
- * Once he is done "Send home" lies over the end of his words, so that nothing moves for it either. It is over that one
+ * Once nothing goes on there "Send home" lies over the end of his words, so that nothing moves for it either. It is over that one
  * button and not in it, since a button cannot be: point at him and all of him lights up, point at it and only it does.
  * With no room for both words, his flag has to say that he is done; a long name makes way for them.
  */
 function drawOther($: EngineInterface, table: Table, card: Card, isCompact: boolean, each: number) {
-  const { Box, Svg, Text } = table, { scene, look } = card
-  const name = card.mate ? look.name : '', where = chatOf(card), isOver = isDone(card), doing = isOver && scene.state === 'idle' ? DONE : saying(scene)
-  const width = each - (isCompact ? 2 : 13), words = isOver ? width - ROOM.off : width, isTight = words < ROOM.done
-  const pose = card.mate ? scene : eggFor(card), alt = name || PLUGIN.noMate
-  // In a button he does not wave: it lights up instead.
-  const picture = card.link ? <Svg source={moving(card.id, pose, look).doing} {...sized(SCALE.other)} alt={alt} /> : drawPet(table, card.id, pose, look, SCALE.other, alt)
-  const inside = (
-    <Box flexDirection={isCompact ? 'column' : 'row'} alignItems={isCompact ? 'flex-start' : 'center'} gap={isCompact ? 'xs' : 'sm'}>
-      {picture}
-      <Box flexDirection="column" width={width}>
-        <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
-        <Box columnGap={0.5} width={isTight ? width : words}>
-          {!isCompact && name && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text>}
-          <Box flexShrink={doing === DONE ? 0 : 1} minWidth={0}>
-            <Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{isTight ? ' ' : doing}</Text>
-          </Box>
+  const { Box, Button, Text } = table, { scene, look } = card, { name, where, isOver, isFree, doing, pose, alt } = about(card)
+  const width = each - (isCompact ? 2 : 13), words = isFree ? width - ROOM.off : width, isTight = words < ROOM.done
+  const frame = { flexDirection: isCompact ? 'column' : 'row', alignItems: isCompact ? 'flex-start' : 'center', gap: isCompact ? 'xs' : 'sm' } as const
+  const button = { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, doing), onPress: () => goTo($, card) }, title = <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>
+  const said = (
+    <Box flexDirection="column" width={width}>
+      {card.link && isWordsOnly ? <Button {...button} plain>{title}</Button> : title}
+      <Box columnGap={0.5} width={isTight ? width : words}>
+        {!isCompact && name && <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text>}
+        <Box flexShrink={doing === DONE ? 0 : 1} minWidth={0}>
+          <Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{isTight ? ' ' : doing}</Text>
         </Box>
       </Box>
     </Box>
@@ -836,10 +1032,16 @@ function drawOther($: EngineInterface, table: Table, card: Card, isCompact: bool
 
   return (
     <Box key={card.id}>
-      {card.link ? drawPlain(table, { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, doing), onPress: () => goTo($, card) }, inside) : inside}
-      {isOver && (
+      {card.link && !isWordsOnly ? (
+        // In a button he does not wave: it lights up instead.
+        <Box marginX={-LIT.across} marginY={-LIT.down}>
+          {drawPictured(table, button,
+            { ...frame, paddingX: LIT.across, paddingY: LIT.down }, { source: moving(card.id, pose, look).doing, alt, ...sized(SCALE.other) }, said)}
+        </Box>
+      ) : <Box {...frame}>{drawPet(table, card.id, pose, look, SCALE.other, alt)}{said}</Box>}
+      {isFree && (
         <Box position="absolute" bottom={isCompact ? 0 : PICTURE.below} {...(isTight ? { left: 0 } : { right: 0 })}>
-          {drawPlain(table, { key: 'off:' + card.id, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>)}
+          {drawPlain(table, { key: 'off:' + card.id, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>, PLUGIN.hide)}
         </Box>
       )}
     </Box>
@@ -851,27 +1053,40 @@ const isGoing = (mine: Shown) => mine?.scene.variant === 'goodbye'
 
 /**
  * This chat's mate, with the chat's name over his own, which has his menu in it. `words` is how wide what he says may be.
+ * `corner`: what goes at the end of the first line, in a narrow chat.
+ * When the other chats would offer to send him home, so does his own, at the end of what he says; in his menu it is at any time.
  */
-function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, isOpen: boolean, words: number) {
+function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, isOpen: boolean, words: number, corner: RenderChildren) {
   const { Box, Text } = table, { scene, look, chat } = mine
 
   return (
     <Box alignItems="center" gap="sm">
       {drawPet(table, 'mine', scene, look, SCALE.mine, PLUGIN.mine(look.name, scene.needsYou))}
       <Box flexDirection="column" alignItems="flex-start" width={words}>
-        <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{chat}</Text>
+        <Box justifyContent="space-between" columnGap="sm" width={words}>
+          <Box flexShrink={1} minWidth={0}><Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{chat}</Text></Box>
+          {corner}
+        </Box>
         {isGoing(mine) ? <Text weight="semibold">{look.name}</Text> : drawPlain(table, { key: 'menu', label: PLUGIN.menu(look.name, isOpen), onPress: () => showMates($, !isOpen) }, (
           <Box alignItems="center" columnGap={0.5}>
             <Text weight="semibold">{look.name}</Text>
             <Text dimColor>{isOpen ? '▴' : '▾'}</Text>
           </Box>
-        ))}
-        <Text color={mood(scene)} wrap="truncate-end" maxLines={1}>{scene.label}</Text>
+        ), `${look.name} ${isOpen ? '▴' : '▾'}`, corner ? LIT_BELOW : undefined)}
+        <Box alignItems="center" columnGap="md" width={words}>
+          <Box flexShrink={1} minWidth={0}><Text color={mood(scene)} wrap="truncate-end" maxLines={1}>{scene.label}</Text></Box>
+          {scene.rest && !scene.needsYou && !isOpen && (
+            <Box flexShrink={0}>{drawPlain(table, { key: 'home', label: PLUGIN.sendOff(look.name, chat), onPress: () => sayGoodbye($, look) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>, PLUGIN.hide)}</Box>
+          )}
+        </Box>
         <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{scene.detail || ' '}</Text>
       </Box>
     </Box>
   )
 }
+
+/** Send your own home, and say how he comes back. */
+const sayGoodbye = async ($: EngineInterface, look: Look) => { await sendHome($); $.ui.toast(PLUGIN.left(look.name)) }
 
 /** What you can do with your mate, or nothing: a click on his name closes it too, but who would guess that. */
 function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene, look }: NonNullable<Shown>) {
@@ -879,20 +1094,35 @@ function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene,
     <Box alignItems="center" gap="sm" flexWrap="wrap">
       <Button key="edit" label={PLUGIN.edit} onPress={() => design($, mate)} />
       <Button key="swap" label={PLUGIN.swap} onPress={() => swap($)} />
-      <Button key="hide" label={PLUGIN.hide} onPress={async () => { await sendHome($); $.ui.toast(PLUGIN.left(look.name)) }} />
+      <Button key="hide" label={PLUGIN.hide} onPress={() => sayGoodbye($, look)} />
+      {!page && <Button key="board" label={PLUGIN.boardTitle} onPress={async () => { await showMates($); await showBoard($) }} />}
       <Button key="cancel" label={PLUGIN.cancel} onPress={() => goBack($)} />
       <Box width={ROOM.words}><Progress label={PLUGIN.fullness} value={scene.fullness} /></Box>
     </Box>
   )
 }
 
-/** How many more there are, and how many of them need you: a button that shows who they are. Its room is fixed, but it is no wider than its words. In a tight row it is level with the pictures. */
-function drawCount($: EngineInterface, table: Table, more: number, needing: number, isAll: boolean, isCompact: boolean) {
-  const { Box, Text } = table
+/** How many more there are, and how many of them need you: a button that shows who they are. Its room is fixed, but it is no wider than its words. In a tight row it is level with the pictures. In the corner it is one line: that somebody needs you, or else how many there are. */
+function drawCount($: EngineInterface, table: Table, more: number, needing: number, isAll: boolean, isCompact: boolean, isInCorner: boolean) {
+  const { Box, Text } = table, button = { key: 'more-chats', label: PLUGIN.moreChats(more, needing, isAll), onPress: () => unfold($, !isAll) }
+  if (isInCorner) {
+    const said = needing > 0 ? PLUGIN.needing(needing) : PLUGIN.more(more)
+
+    return (
+      <Box flexShrink={0}>
+        {drawPlain(table, button, (
+          <Box columnGap={0.5}>
+            <Text size="caption" color={needing > 0 ? 'warning' : undefined} dimColor={needing === 0}>{said}</Text>
+            <Text size="caption" dimColor>{isAll ? '▴' : '▾'}</Text>
+          </Box>
+        ), `${said} ${isAll ? '▴' : '▾'}`, LIT_ABOVE)}
+      </Box>
+    )
+  }
 
   return (
     <Box alignItems="center" width={ROOM.more - 2} height={isCompact ? PICTURE.height : undefined}>
-      {drawPlain(table, { key: 'more-chats', label: PLUGIN.moreChats(more, needing, isAll), onPress: () => unfold($, !isAll) }, (
+      {drawPlain(table, button, (
         <Box flexDirection="column">
           <Box columnGap={0.5}>
             <Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.more(more)}</Text>
@@ -900,32 +1130,32 @@ function drawCount($: EngineInterface, table: Table, more: number, needing: numb
           </Box>
           {needing > 0 && <Text size="caption" color="warning" wrap="truncate-end" maxLines={1}>{PLUGIN.needing(needing)}</Text>}
         </Box>
-      ))}
+      ), `${PLUGIN.more(more)} ${isAll ? '▴' : '▾'}`)}
     </Box>
   )
 }
 
 /**
  * Yours on the left and the other chats' together on the right, their tops in line. `mine` is null while this chat
- * rests or has no mate: the others are still there. Under them, whoever there was no room for if you asked, and then
+ * rests or has no mate: the others are still there. A narrow chat has room for two of them at most. Under them, whoever there was no room for if you asked, and then
  * what is open: the question, the designer, his menu, or your other mates to swap him for (`under`).
  */
 function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd, { isOpen, isAll, columns, under }: { isOpen: boolean; isAll: boolean; columns: number; under: RenderChildren }) {
-  const { Box, Text } = table
-  const { isUnder, isCompact, each, shown, hidden, more, needing, words } = lineUp(others, columns, !mine) as { isUnder: boolean; isCompact: boolean; each: number; shown: Card[]; hidden: Card[]; more: number; needing: number; words: number }
-  const left = more - hidden.length
+  const { Box, Button, Text } = table
+  const { isInCorner, isCompact, each, shown, hidden, more, needing, words } = lineUp(others, columns, !mine) as { isInCorner: boolean; isCompact: boolean; each: number; shown: Card[]; hidden: Card[]; more: number; needing: number; words: number }
+  const left = more - hidden.length, count = more > 0 && drawCount($, table, more, needing, isAll, isCompact, isInCorner)
 
   return (
     <Box flexDirection="column" gap="sm">
       {(mine || shown.length > 0) && (
-        <Box flexDirection={isUnder ? 'column' : 'row'} alignItems="flex-start" justifyContent="space-between" columnGap="md" rowGap="sm">
-          {mine && drawMine($, table, mine, isOpen, words)}
+        <Box alignItems="flex-start" justifyContent="space-between" columnGap="md">
+          {mine && drawMine($, table, mine, isOpen, words, isInCorner && count)}
           {shown.length > 0 && (
             <Box flexDirection="column" gap="xs">
               {!isCompact && <Text size="caption" dimColor>{PLUGIN.others}</Text>}
               <Box alignItems={isCompact ? 'flex-start' : 'center'} gap="md">
                 {shown.map(card => drawOther($, table, card, isCompact, each))}
-                {more > 0 && drawCount($, table, more, needing, isAll, isCompact)}
+                {!isInCorner && count}
               </Box>
             </Box>
           )}
@@ -934,10 +1164,101 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
       {isAll && more > 0 && hidden.length > 0 && (
         <Box alignItems="flex-start" gap="md" flexWrap="wrap">
           {hidden.map(card => drawOther($, table, card, true, ROOM.compactMost))}
-          {left > 0 && <Box alignSelf="center"><Text size="caption" dimColor>{PLUGIN.more(left)}</Text></Box>}
+          {left > 0 && <Box alignSelf="center">{page ? <Text size="caption" dimColor>{PLUGIN.more(left)}</Text> : <Button key="board-more" plain dimColor label={PLUGIN.more(left)} onPress={() => showBoard($)} />}</Box>}
         </Box>
       )}
       {under}
+    </Box>
+  )
+}
+
+/** The most chats on the dashboard whose pictures move: those that matter most. The rest stand still in what they are doing. */
+const MOVING_MAX = 12
+
+/** A chat on the dashboard, over its whole width: a button that takes you there, but for the one you are in. "Send home" lies over it, as in the row. */
+function drawListed($: EngineInterface, table: Table, card: Listed, columns: number, isStill: boolean) {
+  const { Box, Button, Text } = table, { scene, look, isHere, minutes, group } = card, { name, where, isOver, isFree, doing, pose, alt } = about(card)
+  // Under "Needs you" there is room to say what for.
+  const said = group === 'needs' ? scene.wants || scene.label : doing, when = isHere ? PLUGIN.here : PLUGIN.lasted(minutes, isOver)
+  const frame = { alignItems: 'center', gap: 'sm', width: columns, paddingX: LIT.across, paddingY: LIT.down } as const
+  const picture = { source: moving('all:' + card.id, pose, look, isStill).doing, alt, ...sized(SCALE.other) }
+  const button = { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, said), onPress: () => goTo($, card, true) }, canGo = !!card.link && !isHere
+  const words = (
+    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+      <Box justifyContent="space-between" columnGap="sm">
+        <Box flexShrink={1} minWidth={0}>{canGo && isWordsOnly ? <Button {...button} plain>{where}</Button> : <Text size="caption" weight="semibold" wrap="truncate-end" maxLines={1}>{where}</Text>}</Box>
+        <Box flexShrink={0}><Text size="caption" dimColor>{when || ' '}</Text></Box>
+      </Box>
+      <Box columnGap={0.5} paddingRight={isFree ? ROOM.off : 0}>
+        {name && <Box flexShrink={0}><Text size="caption" dimColor>{PLUGIN.who(name)}</Text></Box>}
+        <Box flexShrink={1} minWidth={0}><Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{said}</Text></Box>
+      </Box>
+    </Box>
+  )
+
+  return (
+    <Box key={card.id}>
+      {canGo && !isWordsOnly ? drawPictured(table, button, frame, picture, words)
+        : <Box {...frame}>{drawHeld(table, picture)}{words}</Box>}
+      {isFree && (
+        <Box position="absolute" bottom={LIT.down + 0.25} right={LIT.across}>
+          {drawPlain(table, { key: 'off:' + card.id, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>, PLUGIN.hide)}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+const whyEmpty = (why: '' | 'off' | 'new') => (why === 'off' ? PLUGIN.boardOff : why === 'new' ? PLUGIN.boardNew : PLUGIN.boardEmpty)
+
+/** Why the dashboard is empty, and the way out of it. */
+function drawEmpty($: EngineInterface, { Box, Button, Text }: Table, why: '' | 'off' | 'new') {
+  return (
+    <Box flexDirection="column" alignItems="flex-start" gap="sm">
+      <Text dimColor>{whyEmpty(why)}</Text>
+      {why === 'off' && <Button key="on" variant="primary" label={PLUGIN.turnOn} onPress={() => turnBackOn($)} />}
+      {why === 'new' && <Button key="design" variant="primary" label={PLUGIN.designFirst} onPress={() => design($, null)} />}
+    </Box>
+  )
+}
+
+const inGroup = (chats: Listed[], group: Group) => chats.filter(card => card.group === group)
+
+/** Every chat you have running, those that need you first. */
+function drawBoard($: EngineInterface, table: Table, { chats, more, why }: NonNullable<Board>, columns: number) {
+  const { Box, Text } = table
+
+  return (
+    <Box flexDirection="column" gap="md">
+      <Box paddingX={LIT.across}><Text weight="semibold">{PLUGIN.board}</Text></Box>
+      {!chats.length && <Box paddingX={LIT.across}>{drawEmpty($, table, why)}</Box>}
+      {(GROUPS as readonly Group[]).filter(group => inGroup(chats, group).length > 0).map(group => (
+        <Box key={'group:' + group} flexDirection="column">
+          <Box paddingX={LIT.across} columnGap={0.5}>
+            <Text size="caption" weight="semibold" dimColor>{PLUGIN.groups[group]}</Text>
+            <Text size="caption" dimColor>{String(inGroup(chats, group).length)}</Text>
+          </Box>
+          {inGroup(chats, group).map(card => drawListed($, table, card, columns, chats.indexOf(card) >= MOVING_MAX))}
+        </Box>
+      ))}
+      {more > 0 && <Box paddingX={LIT.across}><Text size="caption" dimColor>{PLUGIN.more(more)}</Text></Box>}
+    </Box>
+  )
+}
+
+/** The same, made small by you: whoever matters most, and how many there are of each. Nothing in it is a button, since a click may not reach it there. */
+function drawGlance(table: Table, { chats, why }: NonNullable<Board>, columns: number) {
+  const { Box, Text } = table, first = chats.slice(0, Math.max(1, Math.min(4, Math.floor(columns / ROOM.choice))))
+  if (!chats.length) return <Text size="caption" dimColor>{whyEmpty(why)}</Text>
+
+  return (
+    <Box flexDirection="column" gap="xs">
+      <Box gap="xs">{first.map(card => drawHeld(table, { source: moving('glance:' + card.id, about(card).pose, card.look).doing, alt: chatOf(card), ...sized(SCALE.other) }))}</Box>
+      <Box columnGap={0.75} flexWrap="wrap">
+        {(GROUPS as readonly Group[]).filter(group => inGroup(chats, group).length > 0).map(group => (
+          <Text size="caption" color={group === 'needs' ? 'warning' : 'text'} dimColor={group !== 'needs'}>{PLUGIN.atAGlance(inGroup(chats, group).length, group)}</Text>
+        ))}
+      </Box>
     </Box>
   )
 }
@@ -954,6 +1275,7 @@ export const register: Register = on => {
     // The switch has names of its own, so that it is in the list you get when you type a slash.
     await $.command.register({ name: 'shellmate-on', description: PLUGIN.commandOn, immediate: true })
     await $.command.register({ name: 'shellmate-off', description: PLUGIN.commandOff, immediate: true })
+    await $.command.register({ name: 'shellmate-dashboard', description: PLUGIN.commandBoard, immediate: true })
     // What he is at can come to an end before the next look: then there is one more, right at that moment, or a loop would have started over by the time he is seen to.
     const look = alone(() => refresh($))
     $.clock.every(LOOK_MS, async () => {
@@ -986,6 +1308,7 @@ export const register: Register = on => {
   on('command.run', { command: 'shellmate' }, ($, e) => answer($, e.args.trim().toLowerCase()))
   on('command.run', { command: 'shellmate-on' }, $ => answer($, 'on'))
   on('command.run', { command: 'shellmate-off' }, $ => answer($, 'off'))
+  on('command.run', { command: 'shellmate-dashboard' }, $ => answer($, 'dashboard'))
 
   // The one message that is his and not Claude's. Claude does not see it, and goes on with what it was doing.
   on('prompt.submit', async ($, e, next) => {
@@ -1021,7 +1344,7 @@ export const register: Register = on => {
 
       return done
     }
-    if (BY_ITSELF.includes(e.source ?? '')) return hear()   // there is work here, but it is not you: he stays in the chat you use
+    if (isByItself(e)) return hear()   // there is work here, but it is not you: he stays in the chat you use
     used = lastBusy = await $.clock.now()
     isAway = false   // you write here, so here he is. First of all, or somebody else would take over as soon as the turn begins
     // You have seen the question and gone on working. It does not stay in the way, and neither does the list it leads to.
@@ -1056,6 +1379,14 @@ export const register: Register = on => {
 
     return done
   })
+  // Something in the background is over, also when you stopped it yourself: nothing else says so then. Of all that is written into the
+  // conversation he only gets to see Claude Code's own notices, and of those he reads which work it was and whether it has ended.
+  on('session.append', { door: 'queue' }, ($, e, next) => {
+    const task_id = e.origin?.kind === 'engine' ? overIn(e.message.content) : ''
+    if (task_id) pet.hear({ hook_event_name: 'TaskOver', task_id })
+
+    return next(e)
+  })
   on('classic.StopFailure', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.Interrupt', ($, e, next) => { pet.hear(e); return next(e) })
   on('classic.SessionEnd', async ($, e, next) => {
@@ -1080,6 +1411,21 @@ export const register: Register = on => {
     return done
   })
 
+  /* ---- the dashboard ---- */
+
+  on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
+    const now = (await read($, board)) ?? { chats: [], more: 0, why: '' }
+    if (e.surface === 'terminal') {
+      const { Box, Text } = $.ui.resolve(e)
+
+      return <Box flexDirection="column">{now.chats.map(card => <Text color={mood(card.scene)} dimColor={!card.scene.needsYou}>{PLUGIN.line(chatOf(card), about(card).doing)}</Text>)}</Box>
+    }
+    const table = $.ui.resolve(e) as Table
+    await roll($, e.surface + e.requestId)
+
+    return inOneGo($, e.surface, () => (e.props.placement === 'widget' ? drawGlance(table, now, e.props.bodyColumns) : drawBoard($, table, now, e.props.bodyColumns)))
+  })
+
   /* ---- the band above the message box ---- */
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -1096,13 +1442,16 @@ export const register: Register = on => {
 
     // Whatever is open, the other chats stay in sight above it. Yours does too, but not while you are asked about him or are changing him: then he is in there.
     const table = $.ui.resolve(e) as Table, rest = await read($, others), isAll = await read($, unfolded)
-    await roll($, e.surface)   // last of all that is waited for: from here on it is drawn in one go
+    await roll($, e.surface + e.requestId)   // last of all that is waited for: from here on it is drawn in one go
     const isMineThere = now.mode === 'mate' || now.mode === 'swap', me = isMineThere ? mine : null, isOpen = now.mode === 'swap' || (now.mode === 'mate' && now.isOpen)
-    const under = now.mode === 'design' ? drawDesigner($, table, now, e.props.bodyColumns)
+    const under = () => now.mode === 'design' ? drawDesigner($, table, now, e.props.bodyColumns)
       : now.mode === 'invite' ? (now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table))
         : now.mode === 'swap' ? drawSwap($, table, now, rest.busy, e.props.bodyColumns)
           : me && isOpen && !isGoing(me) ? drawMenu($, table, me) : null
 
-    return under || me || rest.cards.length ? drawMates($, table, me, rest, { isOpen, isAll, columns: e.props.bodyColumns, under }) : next(e)
+    const draw = () => drawMates($, table, me, rest, { isOpen, isAll, columns: e.props.bodyColumns, under: under() })
+    if (!me && !rest.cards.length && (now.mode === 'off' || now.mode === 'mate')) return next(e)
+
+    return inOneGo($, e.surface, () => (e.requestId === NEW_CHAT ? drawToFit(draw) : draw()))
   })
 }

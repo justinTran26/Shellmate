@@ -5,7 +5,7 @@ import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
 import { GUYS } from "../src/guys.js";
 import { FACE, PORTRAIT, SCREEN, createRenderer, drawFace, drawPortrait } from "../src/render.js";
 import { lengthOf } from "../src/stage.js";
-import { EGG_MS, SVG_MAX, animatedSvg, greetingSvg, momentsOf, playedOf, playing, stillSvg } from "../src/svg.js";
+import { EGG_MS, SVG_MAX, animatedSvg, frameAt, greetingSvg, momentsOf, playedOf, playing, restingSvg, stillSvg } from "../src/svg.js";
 
 const base = { tool: "", settled: false, hatching: false, babies: 0, mood: 1, energy: 1 };
 const scenes = [
@@ -133,6 +133,23 @@ test("the egg of a chat without a mate rocks but does not crack, and lies still 
   assert.doesNotMatch(still, /<animate /);
   const sum = since => { const rects = []; createRenderer({ set fillStyle(c) { this.c = c; }, fillRect(...r) { rects.push([this.c, ...r]); } }).draw("egg", { act: { variant: "whole", since } }, 0, DEFAULT_APPEARANCE); return rects; };
   assert.deepEqual(sum(9000), sum(0));
+});
+
+test("where there is no room to move he stands still, at the moment of rest, in a fraction of the length", () => {
+  for (const scene of scenes) {
+    const still = restingSvg(scene, DEFAULT_APPEARANCE), moving = animatedSvg(scene, DEFAULT_APPEARANCE), name = JSON.stringify(scene);
+    assert.doesNotMatch(still, /<animate|<style/, name);
+    assert.ok(still.length < 12000, `${name}: ${still.length}`);
+    const { moments, rest, ms } = momentsOf(scene), colours = svg => [...svg.matchAll(/stroke="([^"]+)"/g)].map(([, colour]) => colour), shown = new Set(colours(frameAt(moving, ms * (rest + 0.5) / moments.length)));
+    for (const colour of colours(still)) assert.ok(shown.has(colour), `${name}: ${colour} is in the one that stands still and not in the other`);
+  }
+});
+
+test("what was drawn before makes no difference to a picture, though a good deal of it is used again", () => {
+  const [one, other] = [{ ...DEFAULT_APPEARANCE, guy: "cat", hat: "cap" }, { ...DEFAULT_APPEARANCE, guy: "dino", hat: "cowboy" }], reading = { ...base, state: "working", tool: "Read", variant: "code" };
+  const first = [animatedSvg(reading, one), greetingSvg(reading, one), stillSvg(one)];
+  for (const scene of scenes) animatedSvg(scene, other);
+  assert.deepEqual([animatedSvg(reading, one), greetingSvg(reading, one), stillSvg(one)], first);
 });
 
 test("an egg does not wave, nor does he while he comes out of it", () => {

@@ -8,6 +8,8 @@ export const BAND = {
   requestId: 'above-prompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 100, scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
+/** The same band on the app's page for a new chat, where there is no chat yet. */
+export const NEW_CHAT = { ...BAND, requestId: 'above-prompt-draft', props: { ...BAND.props, maxRows: 12, bodyColumns: 60 } } as const
 export const START = { cwd: '/work/shop', surface: 'desktop', isInteractive: true } as const
 export const LOOK = { name: 'Bo', guy: 'dino', color: 'coral', eyes: 'big', hat: 'cap' }
 export const BO = { id: 'bo', homes: [] as string[], look: LOOK }
@@ -26,14 +28,45 @@ export async function pictures(ui: { findAll: (what: { type: string }) => Promis
   return (await ui.findAll({ type: 'Svg' })).filter(svg => svg.props['alt'] !== '' || !hidden.includes(svg.props['source']))
 }
 
-type Trouble = { isStoreHeld?: boolean; slept?: number }
+type Drawn = string | { type: string; props: Record<string, unknown>; children?: readonly Drawn[]; press?: unknown }
+const PAGE_MAX = 65536
+/** Those of its properties that are plain values: the rest does not get there. */
+const plain = (props: Record<string, unknown> = {}) => Object.fromEntries(Object.entries(props).filter(([, value]) => typeof value !== 'object' && typeof value !== 'function'))
+/**
+ * What is left of a drawing on the page for a new chat. The app sends it there as text and leaves out what it does not take: a picture that is
+ * in a button, and all of them where the text is too long. This is its rule as of December 2026; `length` is how long the text was.
+ */
+export function asNewChat(tree: unknown) {
+  const pass = (node: Drawn, hasPictures: boolean): Drawn[] => {
+    if (typeof node === 'string') return [node]
+    const { type, props } = node, children = (isIn: boolean) => (node.children ?? []).flatMap(child => pass(child, isIn))
+    if (type === 'Box' || type === 'Text') return [{ ...node, props: plain(props), children: children(hasPictures) }]
+    if (type === 'Button') return [{ type, props: plain(props), press: node.press, children: children(false) }]
+    if (type === 'Input') return [{ type, props: plain(props), press: node.press }]
+
+    return type === 'Svg' && hasPictures ? [{ type, props: { source: props['source'], alt: props['alt'], width: props['width'], height: props['height'] } }] : []
+  }
+  const text = (hasPictures: boolean) => JSON.stringify(pass(tree as Drawn, hasPictures)[0]), whole = text(true), sent = whole.length > PAGE_MAX ? text(false) : whole
+
+  return { length: whole.length, tree: sent.length > PAGE_MAX ? null : (JSON.parse(sent) as Drawn) }
+}
+
+/** Everything of this kind in a drawing, whatever it is in. */
+export const inside = (node: unknown, type: string): Exclude<Drawn, string>[] => {
+  if (!node || typeof node !== 'object') return []
+  const one = node as Exclude<Drawn, string>
+
+  return [...(one.type === type ? [one] : []), ...(one.children ?? []).flatMap(child => inside(child, type))]
+}
+
+type Trouble = { isStoreHeld?: boolean; slept?: number; noPanes?: boolean }
 
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
-/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. `trouble`, also for the test to change: whether another session is holding the store, and for how long the computer has been asleep. */
+/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. `trouble`, also for the test to change: whether another session is holding the store, for how long the computer has been asleep, and whether there is no place for a panel. */
 export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript, chat = { id: HERE }, trouble = {} }: { chat?: { id: string; session?: string }; trouble?: Trouble; surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
-  const seen = { panes: 0, asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+  const seen = { panes: 0, open: [] as string[], asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const onSlept = ((event: string, ...rest: unknown[]) => (on as (...all: unknown[]) => unknown)(event, ...(event === 'clock.now' ? [() => ({ value: clock.now() + (trouble.slept ?? 0) })] : rest))) as unknown as On
   const clock: ReturnType<typeof mock.clock> = mock.clock(onSlept), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => {
@@ -66,7 +99,13 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? chat.id : undefined }))
   on('process.run', (_, e) => { seen.ran.push(e.argv); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
   on('ui.toast', (_, e) => { seen.said.push(String(e.text)); return { value: undefined } as never })
-  on('ui.open', () => { seen.panes += 1; return { value: { isPlaced: true } } })
+  on('ui.open', (_, e) => {
+    seen.panes += 1
+    if (!trouble.noPanes) seen.open.push(e.id)
+
+    return { value: { isPlaced: !trouble.noPanes } } as never
+  })
+  on('ui.panes', () => ({ value: seen.open.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }))
   on('tool.call', (_, e) => { if (e.tool === 'AskUserQuestion') seen.asked += 1; return { result: { stdout: 'fine', stderr: '' } } })
 
   return { seen, clock, kept }

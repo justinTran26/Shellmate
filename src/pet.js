@@ -36,6 +36,10 @@ export class Pet {
     this.stack = []; this.asks = []; this.loops = new LoopDetector(); this.mood = 1;
     this.fullness = 0; this.spent = 0; this.babies = 0;
     this.swarm = 0; this.swarmSince = 0; this.swarmEnd = 0;   // helpers still at work in the background, whose turn it is or not
+    this.jobs = [];         // commands and watches still going on in the background: { tool, target, kind }
+    this.serving = false;   // a server was left on, which nobody waits for
+    this.wakes = false;     // it goes on by itself later
+    this.isYours = true;    // you wrote the prompt this turn began with: not another agent, nor something in the background that had news
     this.passed = 0; this.failed = 0; this.dizzyCount = 0;
     // Facts the director uses to choose between versions of an animation.
     this.lastEventAt = 0; this.quietSince = 0; this.waitingSince = 0; this.sickSince = 0; this.dizzySince = 0;
@@ -50,6 +54,9 @@ export class Pet {
 
   /** The tool call currently running, if any: { tool, target, t, ... }. With several at once, the newest. */
   get active() { return this.stack.length ? this.stack[this.stack.length - 1] : null; }
+
+  /** What still goes on in the background when his turn is over, if anything: the newest of it. */
+  get left() { return this.turnActive || this.ended ? null : this.jobs.at(-1) ?? null; }
 
   /** True while something is waiting on the user: a question, a plan to approve, a permission request. */
   get waiting() { return this.asks.length > 0; }
@@ -82,6 +89,7 @@ export class Pet {
         this.#wake(t);
         this.sick = false; this.asks = []; this.dizzy = false; this.question = "";
         this.loops.reset(); this.turnTools = 0; this.crowned = false; this.refusedAt = -Infinity;
+        this.isYours = !e.from;
         this.talkUntil = Math.min(this.talkUntil, t);   // the user has the floor now
         break;
       case "tool_start": {
@@ -138,7 +146,10 @@ export class Pet {
         this.question = e.question || "";
         // Live says how many helpers are still out. A replay does not know, and the count stands as it was.
         if (e.helpers !== undefined) this.#send(t, e.helpers);
+        this.#leave(t, e);
         break;
+      // Live only: something else in the background has ended.
+      case "jobs": this.#leave(t, e); break;
       // Live only: a helper in the background has finished, or the count was found to be different.
       case "helpers": this.#send(t, e.count); break;
       case "error":
@@ -166,6 +177,12 @@ export class Pet {
     if (swarm && !this.swarm) this.swarmSince = t;
     if (!swarm && this.swarm) this.swarmEnd = t;
     this.swarm = swarm;
+  }
+
+  /** This goes on in the background now. When it ends he has something to finish, as with a helper who comes back. */
+  #leave(t, { jobs = [], serving = false, wakes = false }) {
+    if (this.jobs.length && !jobs.length) this.swarmEnd = t;
+    this.jobs = jobs; this.serving = serving; this.wakes = wakes;
   }
 
   #ask(t, ask) {
@@ -208,6 +225,10 @@ export class Pet {
     if (this.#isAsked) return "waiting";
     // His own turn is over, and the helpers he sent out are still at it: he is not done, and not thinking either.
     if (this.swarm > 0 && !this.turnActive) return "swarming";
+    // The same goes for a command: he is at it for as long as it runs.
+    if (this.left) return "working";
+    // It has planned to go on by itself: he lies down until then, and does not wave a flag first.
+    if (this.wakes && !this.turnActive && !this.ended) return "asleep";
     // Thinking only while a turn is in progress. Once it is over there is nothing to think about: it dozes off
     // (live, after resting for a while: see restingAt).
     return this.turnActive || this.restingAt(t) ? "idle" : "asleep";
@@ -232,10 +253,10 @@ export class Pet {
       case "dizzy": return t - this.dizzySince;
       case "sad": return t - (this.sadUntil - SAD_MS);
       case "waiting": return t - (this.waiting ? this.waitingSince : Math.max(this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil));
-      case "working": return t - this.active.t;
+      case "working": return t - (this.active ? this.active.t : Math.max(this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil));
       case "talking": return t - this.talkSince;
       case "swarming": return t - Math.max(this.swarmSince, this.lastTurnEnd, this.partyUntil, this.sadUntil, this.talkUntil);
-      case "asleep": return t - Math.max(this.#over + (this.ended ? 0 : this.dozeAfter), this.partyUntil, this.sadUntil, this.talkUntil);
+      case "asleep": return t - Math.max(this.#over + (this.ended || this.wakes ? 0 : this.dozeAfter), this.partyUntil, this.sadUntil, this.talkUntil);
       // Thinking began when the last thing on screen finished. Steps that show nothing (silent thinking, a helper's work) do not restart it.
       default: return t - Math.max(this.quietSince, this.partyUntil, this.sadUntil, this.talkUntil);
     }
@@ -248,7 +269,7 @@ export class Pet {
       turnTools: this.turnTools, said: this.said, reporting: this.reporting, passed: this.passed, dizzyCount: this.dizzyCount,
       sadCause: this.sadCause, partyCause: this.partyCause, sickCause: this.sickCause, resting: this.restingAt(t), stopped: this.stopped,
       refused: t - this.refusedAt < NOD_MS, relieved: t - this.compactedAt < RELIEF_MS, crowned: this.crowned,
-      asked: this.#isAsked,
+      asked: this.#isAsked, serving: this.serving, wakes: this.wakes, isYours: this.isYours,
     };
   }
 

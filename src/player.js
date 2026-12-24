@@ -5,15 +5,16 @@ import { STUFFED_FROM } from "./rules.js";
 
 /** Everything a view needs to draw the pet at time `cur`, apart from the director's pick (see direct.js). */
 export function viewOf(pet, cur) {
-  const active = pet.active, asking = pet.asking;
+  const state = pet.stateAt(cur), asking = pet.asking, isLeft = state === "working" && !pet.active, active = isLeft ? pet.left : pet.active;
   return {
-    state: pet.stateAt(cur),
+    state,
     facts: pet.facts(cur),
     tool: active ? active.tool : "",
     target: active ? active.target : "",
     kind: (active && active.kind) || "",                        // what a shell command is for, where the event said (see events.js)
     ships: (active && active.ships) || "",                      // what it ships, if it works (see shipKind in rules.js)
     others: Math.max(0, pet.stack.length - 1),                  // other tool calls running at the same time
+    left: isLeft ? pet.jobs.length : 0,                         // his turn is over, and so much still goes on in the background
     asking: asking ? { tool: asking.tool, target: asking.target, ships: asking.ships || "", card: asking.card || "" } : null,   // what it wants your go-ahead for
     question: asking ? "" : pet.question,                       // what it asked you at the end of its turn
     babies: pet.babies + pet.swarm,                             // helpers at work: called in this turn, or still out from an earlier one

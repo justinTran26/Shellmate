@@ -28,6 +28,8 @@ export const STUCK_MS = 5 * 3600000;
 export const OTHERS_MAX = 4;
 /** and how many more when you ask who the rest are. */
 export const NAMED_MAX = 8;
+/** Chats on the dashboard. More than that nobody has going at once, and each is a picture. */
+export const BOARD_MAX = 40;
 
 /**
  * How much room things take in the row above the message box, in character
@@ -40,6 +42,9 @@ export const NAMED_MAX = 8;
 export const ROOM = Object.freeze({ mine: 36, words: 20, roomy: 31, compact: 13, compactMost: 15, more: 11, off: 8.4, done: 3.55, choice: 9.2 });
 /** The width of a row whose width the app does not say. */
 const USUAL = 100;
+/** A row narrower than this has no room for yours, another one and the count of the rest. There are this many mates in it at most. */
+export const NARROW = ROOM.mine + ROOM.compact + ROOM.more;
+const NARROW_MAX = 2;
 
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -101,12 +106,13 @@ export function draftFor(mates) {
 /**
  * What the other sessions are told about this one. What he is doing goes in as
  * a pose and two words ("Running the tests"), never which file or command.
- * `used` is when you last wrote there or brought him in, and `quiet` when it
- * was last busy, or 0 while it is or while it cannot go on without you.
+ * `used` is when you last wrote there or brought him in, `quiet` when it was
+ * last busy, or 0 while it is or while it cannot go on without you, and `waits`
+ * since when it has needed you, or 0.
  */
-export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, scene }, now) {
-  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", take = 0, from = 0, label, needsYou } = scene;
-  return { mate, look, project, title, link, since, used, quiet, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, take, from, label, needsYou } };
+export function cardOf({ mate, look, project, title = "", link = "", since, used = since, quiet = 0, waits = 0, scene }, now) {
+  const { state, tool, variant, settled, hatching, babies, mood, energy, stuffed = false, wear = "", take = 0, from = 0, label, wants = "", rest = "", needsYou } = scene;
+  return { mate, look, project, title, link, since, used, quiet, waits, at: now, scene: { state, tool, variant, settled, hatching, babies, mood, energy, stuffed, wear, take, from, label, wants, rest, needsYou } };
 }
 
 /** What is drawn from for a chat that has no mate: a plain egg. */
@@ -121,8 +127,18 @@ export const isAsked = scene => scene.needsYou && scene.state === "waiting" && s
 /** How long a chat may be quiet before it rests. */
 export const restAfter = scene => (isStuck(scene) || isAsked(scene) ? STUCK_MS : REST_MS);
 
-/** Whether a chat has finished what you asked, so that its mate may go home. One who is only waiting for your first prompt has nothing to be done with. */
-export const isDone = ({ quiet, scene }) => quiet > 0 && !scene.needsYou && (scene.state === "asleep" || (scene.state === "idle" && ["done", "stopped"].includes(scene.variant)));
+const RESTS = Object.freeze(["done", "stopped", "later"]);
+/** Why nothing goes on in a chat, by its card (see PanelPet.scene). One of a version before this was said tells it by how he looks. */
+function restOf({ rest, state, variant }) {
+  if (rest !== undefined) return RESTS.includes(rest) ? rest : "";
+  return state === "asleep" || (state === "idle" && variant === "done") ? "done" : state === "idle" && variant === "stopped" ? "stopped" : "";
+}
+
+/** Whether nothing goes on in a chat and nothing is asked of you, so that its mate may go home. One who is only waiting for your first prompt has nothing to be done with. */
+export const mayGo = ({ quiet, scene }) => quiet > 0 && !scene.needsYou && scene.rest !== "";
+
+/** Whether it has finished what you asked, all of it: not if you stopped it, nor if it is to go on by itself. */
+export const isDone = card => mayGo(card) && card.scene.rest === "done";
 
 /** Without those you have sent home from another chat's row. `sent`: when that was, by the chat's id. Whoever has been at work since is back. */
 export const stillOut = (cards, sent) => cards.filter(card => !(card.quiet > 0 && card.quiet < (sent.get(card.id) ?? 0)));
@@ -137,12 +153,12 @@ export function readCard(id, card) {
   const { scene } = card, count = value => (Number.isSafeInteger(value) && value > 0 ? value : 0), share = value => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1), since = Number.isFinite(card.since) ? card.since : 0;
   return {
     id, mate: text(card.mate, 40), look: normalizeAppearance(card.look), project: text(card.project, 60), title: text(card.title, 80), link: isLink(card.link) ? card.link : "",
-    since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, at: card.at,
+    since, used: Number.isFinite(card.used) ? card.used : since, quiet: Number.isFinite(card.quiet) ? card.quiet : 0, waits: Number.isFinite(card.waits) ? card.waits : 0, at: card.at,
     scene: {
       state: scene.state, tool: text(scene.tool, 80), variant: text(scene.variant, 40), settled: scene.settled === true, hatching: scene.hatching === true,
       babies: Number.isInteger(scene.babies) ? Math.max(0, Math.min(9, scene.babies)) : 0, mood: share(scene.mood), energy: share(scene.energy),
       stuffed: scene.stuffed === true, wear: text(scene.wear, 20), take: count(scene.take), from: count(scene.from),
-      label: text(scene.label, 60), needsYou: scene.needsYou === true,
+      label: text(scene.label, 60), wants: text(scene.wants, 60), rest: restOf(scene), needsYou: scene.needsYou === true,
     },
   };
 }
@@ -167,6 +183,13 @@ export function hasLeft(card, uses) {
 /** Who takes over in a chat that is still at work when its mate has left it: the first one who is in no chat at all, if there is one. */
 export const standIn = (mates, home, uses) => offers(mates, home).find(mate => !uses.has(mate.id));
 
+/** Every chat that is running, those that matter most now first. Of two that a mate is in, only the one he was last used in. */
+function inOrder(cards, now) {
+  const rank = card => (isStuck(card.scene) ? 2 : isAsked(card.scene) ? 1 : card.scene.needsYou ? 0 : card.quiet ? 4 : 3), uses = lastUses(cards, now);
+  return cards.filter(card => isFresh(card, now) && !hasLeft(card, uses))
+    .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1));
+}
+
 /**
  * The other chats that matter now, most of all first: those that cannot go on
  * until you answer, those that ended with a question, those an error has
@@ -177,14 +200,32 @@ export const standIn = (mates, home, uses) => offers(mates, home).find(mate => !
  *   `needing`: how many of the `more` need you; `busy`: the mates at work in any of them
  */
 export function crowd(cards, me, now, most = 0) {
-  const rank = card => (isStuck(card.scene) ? 2 : isAsked(card.scene) ? 1 : card.scene.needsYou ? 0 : card.quiet ? 4 : 3);
-  const uses = lastUses(cards, now), all = cards.filter(card => card.id !== me && isFresh(card, now) && !hasLeft(card, uses))
-    .sort((a, b) => rank(a) - rank(b) || b.quiet - a.quiet || a.since - b.since || (a.id < b.id ? -1 : 1));
-  const rest = all.slice(OTHERS_MAX);
+  const all = inOrder(cards, now).filter(card => card.id !== me), rest = all.slice(OTHERS_MAX);
   return { cards: all.slice(0, OTHERS_MAX), rest: rest.slice(0, most), more: rest.length, needing: needy(rest), busy: [...new Set(all.filter(card => card.mate && !card.quiet).map(card => card.mate))].sort() };
 }
 
 const needy = cards => cards.filter(card => card.scene.needsYou).length;
+
+/** What the dashboard sorts chats into, from top to bottom: those that need you, those at work, those that are done, and those that wait for your first prompt. */
+export const GROUPS = Object.freeze(["needs", "working", "done", "ready"]);
+const groupOf = card => (card.scene.needsYou ? "needs" : !card.quiet || card.scene.rest === "later" ? "working" : isDone(card) ? "done" : "ready");
+
+/** Whole minutes for which it has been as it is: needed you, been at work on what you last wrote, or been done. -1 where that is not known, or says nothing. */
+function minutesOf(card, now) {
+  const group = groupOf(card), from = { needs: card.waits || card.quiet, working: card.used, done: card.quiet, ready: 0 }[group];
+  return from > 0 ? Math.max(0, Math.floor((now - from) / 60000)) : -1;
+}
+
+/**
+ * The dashboard: every chat, this one (`me`) too. Nothing on it changes but what you would see change, so that
+ * it is not drawn again for nothing: when a card was written is left out, and time is in minutes.
+ * @returns {{ chats: object[], more: number }} `chats`: cards with a `group`, `minutes` and `isHere`, in the order they are shown in
+ */
+export function boardOf(cards, me, now) {
+  const all = inOrder(cards, now).map(card => ({ ...card, at: 0, group: groupOf(card), minutes: minutesOf(card, now), isHere: card.id === me }));
+  const chats = GROUPS.flatMap(group => all.filter(card => card.group === group));
+  return { chats: chats.slice(0, BOARD_MAX), more: Math.max(0, chats.length - BOARD_MAX) };
+}
 
 /** What a chat goes by: its title, or its project's name until it has one. */
 export const chatOf = card => card.title || card.project;
@@ -198,36 +239,32 @@ export const callersIn = ({ cards, needing }) => [...cards.filter(card => card.s
  * most and a count of the rest. They stand in the order they came, so that
  * they keep their places. Whoever is left out is counted, and the last of
  * them makes way for the count: a row that hides somebody always says so,
- * however wide it is. The count never pushes the row onto a second line.
- * Where it is too narrow for one of them and a count beside yours, they go on
- * a line of their own under him, and all of that line is theirs.
+ * however wide it is.
+ * A narrow chat has little height to spare as well, so there it is two mates
+ * at most and still one row: yours and, where there is room beside him, the
+ * one that matters most. The count then goes into the corner over his words.
  * @param {{ cards: object[], rest?: object[], more: number, needing: number }} others from crowd()
  * @param {number} columns the width of the row, in cells; a usual one if the app does not say
  * @param {boolean} isAlone this session's own mate is not there: the row is all theirs
- * @returns {{ isUnder: boolean, isCompact: boolean, each: number, shown: object[], hidden: object[], more: number, needing: number, words: number }}
- *   `isUnder`: they are on a line of their own; `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
+ * @returns {{ isInCorner: boolean, isCompact: boolean, each: number, shown: object[], hidden: object[], more: number, needing: number, words: number }}
+ *   `isInCorner`: the count has no room of its own in the row; `each`: how much room one of them has; `more`: how many to say are not shown, `needing` of whom need you;
  *   `hidden`: who those are, as far as crowd() named them, those who matter most first;
  *   `words`: how wide the words of this session's own mate may be
  */
 export function lineUp({ cards, rest = [], more, needing }, columns, isAlone = false) {
-  const width = columns > 0 ? columns : USUAL, counted = more ? ROOM.more : 0;
-  const fitIn = room => {
-    const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length * ROOM.compact + counted <= room;
-    const shown = !isCompact || isAll ? [...cards] : cards.slice(0, Math.max(1, Math.floor((room - ROOM.more) / ROOM.compact)));
-    const left = more + cards.length - shown.length;
-
-    return { room, isCompact, shown, left, isHonest: shown.length * (isCompact ? ROOM.compact : ROOM.roomy) + (left ? ROOM.more : 0) <= room };
-  };
-  const beside = fitIn(width - (isAlone ? 0 : ROOM.mine)), isUnder = !isAlone && cards.length > 0 && !beside.isHonest;
-  const { room, isCompact, shown, left, isHonest } = isUnder ? fitIn(width) : beside, hidden = cards.slice(shown.length), said = isHonest ? left : 0;
+  const width = columns > 0 ? columns : USUAL, room = Math.max(0, width - (isAlone ? 0 : ROOM.mine)), isNarrow = width < NARROW, isInCorner = isNarrow && !isAlone;
+  const count = isInCorner ? 0 : ROOM.more, counted = more ? count : 0, most = isNarrow ? NARROW_MAX : cards.length;
+  const isCompact = cards.length * ROOM.roomy + counted > room, isAll = cards.length <= most && cards.length * ROOM.compact + counted <= room;
+  const fit = Math.max(isInCorner ? 0 : 1, Math.min(most, Math.floor((room - count) / ROOM.compact)));
+  const shown = !isCompact || isAll ? [...cards] : cards.slice(0, fit), hidden = cards.slice(shown.length), left = more + hidden.length;
+  const said = isInCorner || shown.length * (isCompact ? ROOM.compact : ROOM.roomy) + count <= room ? left : 0;
   // What is left over goes to the others first, until their words fit under them, and then to his, up to the longest thing he says.
   // That depends on how many stand there and never on what anybody says, so nobody moves when somebody's words change.
-  const free = room - (said ? ROOM.more : 0), fits = Math.floor(free / shown.length);
+  const free = room - (said ? count : 0), fits = Math.floor(free / Math.max(1, shown.length));
   const each = isCompact ? Math.max(ROOM.compact, Math.min(ROOM.compactMost, fits)) : ROOM.roomy;
-  const spare = isUnder ? width - ROOM.mine : free - shown.length * each;
-  const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + spare));
+  const words = Math.max(ROOM.words, Math.min(DETAIL_MAX, ROOM.words + free - shown.length * each));
   return {
-    isUnder, isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), hidden: [...hidden, ...rest], words,
+    isInCorner, isCompact, each, shown: shown.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)), hidden: [...hidden, ...rest], words,
     more: said, needing: said ? needing + needy(hidden) : 0,
   };
 }

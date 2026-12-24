@@ -32,6 +32,9 @@
  *     card: "chat",           // waiting, optional: it waits at a card of the desktop app, about this (see cardKind in rules.js)
  *     helpers: 2,             // turn_end, live only: how many helpers are still at work in the background. Absent: not known.
  *     count: 1,               // helpers (live only): how many of them are still at work now
+ *     jobs: [{ tool, target, kind }], // turn_end and jobs, live only: the commands and watches that still go on in the background. Absent: none
+ *     serving: true,          // the same: a server was left on, which nobody waits for
+ *     wakes: true,            // the same: it has planned to go on by itself later
  *     reason: "rate_limit",   // error, optional: the kind of API error
  *     contextUsed: 0.42,      // share of the context window in use (0..1), when known
  *     agentId: null,          // set for subagent events

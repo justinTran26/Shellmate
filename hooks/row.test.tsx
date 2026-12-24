@@ -188,11 +188,11 @@ describe('the row', () => {
     }
   })
 
-  test('gives the others a line of their own under yours in a narrow window, and all of it', async ($, on) => {
+  test('stays one row in a narrow window: yours, one other where there is room, and a count of the rest', async ($, on) => {
     const some = Object.fromEntries(['a', 'b', 'c'].map(id => ['out:' + id, card(id)])), { clock } = engine(on, { store: { ...WELCOME, ...some } })
     await $.session.start(START)
     await clock.settle()
-    for (const [bodyColumns, count] of [[56, 3], [75, 3], [37, 2]] as const) {
+    for (const [bodyColumns, count] of [[56, 1], [75, 3], [37, 0]] as const) {
       const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
       expect(await pictures(ui)).toHaveLength(1 + count)
       expect(Boolean(await ui.find({ key: 'more-chats' }))).toBe(count < 3)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EVENT_TYPES } from "../src/events.js";
-import { ASK_DETAIL_MAX, HELPERS_QUIET_MS, HOOK_EVENTS, HookMapper, describeAsk, permissionResponse, questionResponse, projectName } from "../src/live.js";
+import { ASK_DETAIL_MAX, HELPERS_QUIET_MS, HOOK_EVENTS, HookMapper, describeAsk, permissionResponse, questionResponse, isByItself, overIn, projectName } from "../src/live.js";
 import { Pet } from "../src/pet.js";
 
 /** A hook post as Claude Code sends it: the common fields, plus whatever the event adds. All content is made up. */
@@ -104,6 +104,8 @@ test("a failed call is an oops; one that was cut short is not", () => {
   assert.equal(failed.cancelled, undefined);
   const [, cut] = mapAll(mapper, [pre("t2", "Bash", { command: "make build" }), failure({ tool_use_id: "t2", is_interrupt: true })]);
   assert.equal(cut.cancelled, true);
+  const stop = error => mapAll(mapper, [pre("t3", "Bash", { command: "make build" }), failure({ tool_use_id: "t3", is_interrupt: false, error })])[1].cancelled;
+  assert.deepEqual([stop("Exit code 137\n[Request interrupted by user for tool use]"), stop("Exit code 1\n[Request interrupted by user for tool use] is what the log said")], [true, undefined]);
   const pet = petAfter([{ type: "prompt" }, failed, cut]);
   assert.equal(pet.failed, 1);
 });
@@ -195,7 +197,7 @@ test("a helper's own calls are marked as its own, and its permission request sti
 test("a turn that ends with helpers in the background says how many, and each one that stops is one fewer", () => {
   const mapper = new HookMapper();
   const tasks = [{ id: "a1", type: "subagent", status: "running" }, { id: "a2", type: "subagent", status: "running" }, { id: "w1", type: "workflow", status: "running" },
-    { id: "s1", type: "shell", status: "running" }, null];
+    null];
   mapper.map(post("UserPromptSubmit"));
   assert.deepEqual(mapper.map(post("Stop", { background_tasks: tasks })).events, [{ type: "turn_end", helpers: 3 }]);
   assert.deepEqual([mapper.busy, mapper.helpers], [false, 3]);
@@ -212,7 +214,7 @@ test("a turn that ends with helpers in the background says how many, and each on
 
   // An older Claude Code does not say: then nothing is claimed.
   assert.deepEqual(new HookMapper().map(post("Stop")).events, [{ type: "turn_end" }]);
-  assert.deepEqual(new HookMapper().map(post("Stop", { background_tasks: [{ id: "s", type: "shell" }] })).events, [{ type: "turn_end", helpers: 0 }]);
+  assert.deepEqual(new HookMapper().map(post("Stop", { background_tasks: [] })).events, [{ type: "turn_end", helpers: 0 }]);
   assert.deepEqual(new HookMapper().map(post("Stop", { background_tasks: [{ id: "a", type: "subagent", status: "completed" }] })).events, [{ type: "turn_end", helpers: 0 }]);
 
   // A stop that was never heard: helpers that have been silent for long are taken to have finished. One that is at work is heard at every step.
@@ -223,6 +225,17 @@ test("a turn that ends with helpers in the background says how many, and each on
   assert.deepEqual(silent.tidy(1000 + HELPERS_QUIET_MS), []);
   assert.deepEqual(silent.tidy(500000 + HELPERS_QUIET_MS), [{ type: "helpers", count: 0 }]);
   assert.deepEqual([silent.helpers, silent.tidy(9e9)], [0, []]);
+
+  // One sent out in the middle of a turn has only just begun.
+  const sent = new HookMapper(), call = { tool_name: "Agent", tool_input: { prompt: "look" }, tool_use_id: "s" };
+  sent.map(pre("s", "Agent", call.tool_input), 9e9);
+  sent.map({ hook_event_name: "PostToolUse", ...call, tool_response: { isAsync: true, status: "async_launched", agentId: "a9" } }, 9e9);
+  assert.deepEqual([sent.tidy(9e9 + 1000), sent.helpers], [[], 1]);
+
+  // One who is told of every end does not have to guess.
+  const told = new HookMapper({ hearsEnds: true });
+  told.map(post("Stop", { background_tasks: tasks }), 1000);
+  assert.deepEqual([told.tidy(9e9), told.helpers], [[], 3]);
 
   const over = new HookMapper();
   over.map(post("Stop", { background_tasks: tasks }));
@@ -510,4 +523,48 @@ test("a command that goes on in the background has neither passed nor failed, an
   assert.deepEqual([later.later, later.ok, later.ships, later.blame], [true, true, undefined, undefined]);
   const failed = error => ends("npm test && git push", post("PostToolUseFailure", { tool_name: "Bash", tool_input: { command: "npm test && git push" }, tool_use_id: "t", error }))[0].blame;
   assert.deepEqual([failed("Exit code 1\n# fail 2"), failed("Exit code 1\n# pass 5\n# fail 0\n ! [rejected] x -> x")], ["tests", "push"]);
+});
+
+const shell = (id, command = "npm run build", more = {}) => ({ id, type: "shell", status: "running", command, ...more });
+
+test("what still runs in the background when a turn ends goes along with it, by what it is and never in its own words", () => {
+  const mapper = new HookMapper(), ends = more => mapper.map(post("Stop", more)).events[0];
+  assert.deepEqual(ends({ background_tasks: [shell("s1", "npm test"), { id: "m1", type: "monitor", description: "the log" }, { id: "x1", type: "something new", description: "secret" }] }), {
+    type: "turn_end", helpers: 0, jobs: [{ id: "s1", tool: "Bash", target: "npm test", kind: "test" }, { id: "m1", tool: "Monitor", target: "", kind: "" }, { id: "x1", tool: "", target: "", kind: "" }],
+  });
+  assert.equal(mapper.jobs.length, 3);
+  assert.deepEqual(ends({ background_tasks: [shell("s1", "npm test", { status: "completed" })] }), { type: "turn_end", helpers: 0 }, "the list is right, whatever was known before");
+  assert.deepEqual(ends({ background_tasks: [shell("d", "npm run dev")] }), { type: "turn_end", helpers: 0, serving: true }, "nobody waits for a server");
+  assert.equal(mapper.jobs.length, 0);
+  assert.deepEqual(ends({ background_tasks: [], session_crons: [{ id: "c" }] }), { type: "turn_end", helpers: 0, wakes: true });
+  assert.deepEqual(ends({ background_tasks: [], session_crons: [] }), { type: "turn_end", helpers: 0 });
+});
+
+test("a turn you stop leaves running what runs, and what ends is over also when no turn begins", () => {
+  const mapper = new HookMapper(), left = (id, tool_name, tool_input, tool_response) => mapper.map({ hook_event_name: "PostToolUse", tool_use_id: id, tool_name, tool_input, tool_response });
+  mapper.map(post("UserPromptSubmit"));
+  left("1", "Bash", { command: "npm run build", run_in_background: true }, { stdout: "", backgroundTaskId: "s1" });
+  left("2", "Monitor", { command: "tail -f log" }, { taskId: "m1" });
+  left("3", "Agent", { prompt: "look" }, { isAsync: true, status: "async_launched", agentId: "a1" });
+  const [end] = mapper.map(post("Interrupt")).events;
+  assert.deepEqual([end.interrupted, end.helpers, end.jobs.map(job => job.id)], [true, 1, ["s1", "m1"]]);
+  const over = task_id => mapper.map({ hook_event_name: "TaskOver", task_id }).events;
+  assert.deepEqual(over("a1"), [{ type: "helpers", count: 0 }]);
+  assert.deepEqual(over("a1"), [], "once");
+  assert.deepEqual(over("s1").map(e => [e.type, e.jobs.length]), [["jobs", 1]]);
+  assert.deepEqual(over("m1"), [{ type: "jobs" }]);
+  assert.deepEqual(over("nobody"), []);
+  mapper.map(post("Stop", { background_tasks: [shell("s2")] }));
+  mapper.map(post("SessionEnd"));
+  assert.equal(mapper.jobs.length, 0);
+});
+
+test("a notice says which work is over, and only Claude Code's own does", () => {
+  const notice = (status, more = "") => `<task-notification>\n<task-id>b7b-1</task-id>\n${status && `<status>${status}</status>`}\n<summary>Task "x"</summary>${more}\n</task-notification>`;
+  for (const status of ["completed", "failed", "killed"]) assert.equal(overIn(notice(status)), "b7b-1", status);
+  assert.equal(overIn([{ type: "text", text: notice("completed") }]), "b7b-1");
+  assert.equal(overIn(notice("", "<event>tick</event>")), "", "a watch with news goes on");
+  assert.equal(overIn("Look at this: " + notice("completed")), "", "your own words are not one");
+  for (const none of [undefined, null, "", [], [{}], 7]) assert.equal(overIn(none), "");
+  assert.deepEqual([{ prompt: notice("completed") }, { source: "loop_wakeup", prompt: "go" }, { prompt: "go" }, {}].map(isByItself), [true, true, false, false]);
 });

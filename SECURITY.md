@@ -44,7 +44,7 @@ your machine:
   you. There is one exception, and only for a message of your own: the word
   "shellmate" by itself, or a `/shellmate` command with a capital letter in it, is
   taken as a call for your mate and does not reach Claude. Every other message is
-  handed on as it is. It makes no network requests. With the conversation it keeps your answer
+  handed on as it is. With the conversation it keeps your answer
   in that chat: "no", or an id it made up for the mate you brought in, and the
   app's id for the chat (or the session's, where the app gives none), so that a
   copy of the chat asks you anew. In its
@@ -55,11 +55,12 @@ your machine:
   show its mate: his look, his mood and his energy, whether he is stuffed or has
   a costume on, how many helpers are out, the name of the project's folder, the
   chat's title as the app shows it, the app's id for the chat, when you last
-  used it and it was last busy, and what he is doing in a few words, such as
-  "Running the tests", with the name of the tool. Never a prompt, a file, a
-  command or its output, though a title may be made from what you asked. Of a
-  question that Claude asks you the card says only that you are needed: the
-  question itself is read from the end of the reply, or from the desktop app's
+  used it, when it was last busy and since when it has needed you, and what he is
+  doing in a few words, such as "Running the tests", with the name of the tool.
+  Never a prompt, a file, a command or its output, though a title may be made from
+  what you asked. Of a question that Claude asks you, or of its asking for your
+  OK, the card says only that, in words that are always the same, such as "Asked
+  you a question" or "Wants your OK to run a command": the question itself is read from the end of the reply, or from the desktop app's
   box, shown in its own chat, and forgotten when you write again. The
   card is removed when the session ends or has been quiet for 15 minutes, or
   five hours if an error stopped it or it ended with a question; one left by a session that was cut off is
@@ -67,7 +68,20 @@ your machine:
   keeps such a card too, with no mate on it, but not before you have designed
   your first. When you send another chat's mate home, the time you did so is
   kept under that session's id until that session has seen it, or for an hour at
-  most.
+  most. So is the time you went to another chat from the dashboard, for the
+  dashboard to open there too.
+- The dashboard is a panel in the Claude app, drawn from those same cards and
+  nothing more. It is not a web page: it has no address, no server and no port,
+  and no browser is involved.
+- The plugin has no way to reach the network. Claude Code gives a plugin only what
+  it asks for by name, and `test/private.test.js` holds the whole list of what this
+  one asks for. A request to a website, to a model or to a connector is not on it,
+  and the test fails if one is ever added. `plugin.json` says the same: it names
+  no host.
+- To know whether something Claude left in the background has ended, the plugin
+  looks at the notices that Claude Code itself puts in the conversation. Of such a
+  notice it takes which task it is about and whether that is over, and nothing of
+  what the task printed. Your messages and Claude's replies do not come by there.
 - To notice that you have renamed the chat, the plugin looks once a second
   whether the session's own transcript has grown, and if so reads the last 64 KB
   of it. It takes the chat's name from there and nothing else.

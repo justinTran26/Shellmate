@@ -30,7 +30,7 @@ const shipping = (ships, which) => (Object.hasOwn(SHIPS, ships || "") ? SHIPS[sh
 /** Tools with no pose of their own that still deserve plain words. Anything else is "Using <its name>". */
 const OTHER_VERBS = Object.freeze({
   Skill: "Using a skill", SubagentHandback: "Handing its report back", SendUserFile: "Sending you a file",
-  EnterPlanMode: "Starting a plan", EnterWorktree: "Setting up a workspace", ExitWorktree: "Leaving its workspace",
+  Monitor: "Keeping watch", EnterPlanMode: "Starting a plan", EnterWorktree: "Setting up a workspace", ExitWorktree: "Leaving its workspace",
 });
 
 /** Phrases that read on into what they act on ("Reading a.js"); the rest take a colon ("Using git: git status"). */
@@ -75,6 +75,15 @@ export const STATE_DETAILS = Object.freeze({
 
 /** How many helpers are still out, for under "Swarming". */
 export const helpersOut = count => (count === 1 ? "1 helper still at work" : count + " helpers still at work");
+
+/** For under what he is doing when his turn is over and it still goes on, or so many things do. */
+const goesOn = count => (count > 1 ? count + " things still running" : "In the background");
+/** It has planned to go on by itself. */
+const BREAK = Object.freeze({ label: "On a break", detail: "Goes on by itself later" });
+/** He is done, though a server is still on: that is not something to wait for. */
+const SERVING = "Server still on";
+/** A turn you stopped is not done. */
+export const STOPPED = "Stopped";
 
 /** For a mate who has just come, before anything has happened. */
 export const NEWCOMER = Object.freeze({ label: "Ready", detail: "Waiting for your next prompt" });
@@ -209,8 +218,8 @@ function doing(tool, target, full = false, kind = "", ships = "") {
   const family = toolFamily(tool), out = ["test", "friday"].includes(kind) ? "" : shipping(ships, AT_IT);
   if (!tool) return { label: STATE_LABELS.working, detail: "" };
   if (family === "Mcp") return { label: out || VERBS.Mcp, detail: String(tool).startsWith("mcp__") ? toolName(tool) : "" };
-  const label = out ? out : family === "Bash" ? COMMAND_VERBS[tool !== "Bash" ? "run" : COMMAND_VERBS[kind] ? kind : commandKind(target)]
-    : VERBS[family] || OTHER_VERBS[tool] || "Using " + spoken(tool);
+  const label = out ? out : OTHER_VERBS[tool] ? OTHER_VERBS[tool] : family === "Bash" ? COMMAND_VERBS[tool !== "Bash" ? "run" : COMMAND_VERBS[kind] ? kind : commandKind(target)]
+    : VERBS[family] || "Using " + spoken(tool);
   return { label, detail: shortTarget(tool, target, full) };
 }
 
@@ -236,6 +245,13 @@ function wanted({ tool, target, asking, question }) {
   return { detail, full: what ? detail + ": " + what : "" };
 }
 
+/** The same in words that are always the same few, for other chats to show: never the question itself, nor what a tool is used on. "" where he does not wait. */
+export function wantedBroadly({ state, tool, asking, question }) {
+  if (state !== "waiting") return "";
+  if (question || ASKS[tool]) return ASKS[tool] || ASKS.AskUserQuestion;
+  return !asking || !asking.tool ? "" : asking.card ? CARD_WANTS[asking.card] : "Wants " + permission(asking.tool, asking.ships);
+}
+
 /**
  * Two lines for under the screen: what the pet is doing (`label`), and to what
  * (`detail`, kept short enough for one line). `full` is the detail before it
@@ -246,6 +262,7 @@ export function caption(view) {
     // The pose on screen says what kind of command it is (so a previewed pose is named for itself); failing that, the call's own kind.
     const kind = view.act && COMMAND_VERBS[view.act.variant] ? view.act.variant : view.kind;
     const { label, detail } = doing(view.tool, view.target, false, kind, view.ships || (view.act && view.act.variant));
+    if (view.left > 0) return { label: label === VERBS.Bash ? "Running a command" : label, detail: goesOn(view.left), full: "" };
     const whole = shortTarget(view.tool, view.target, true);
     // Calls made at once: the newest is shown, and the rest are counted.
     const more = view.others > 0 ? "+" + view.others + " more at once" : "";
@@ -258,7 +275,9 @@ export function caption(view) {
   const want = view.state === "waiting" ? wanted(view) : null;
   if (want) return { label: variant === "question" ? STATE_LABELS.waiting : VARIANT_DETAILS[variant] || STATE_LABELS.waiting, ...want };
   if (view.state === "swarming" && view.babies > 0) return { label: STATE_LABELS.swarming, detail: helpersOut(view.babies), full: "" };
-  if (view.state === "idle" && NOT_THINKING[variant]) return { label: NOT_THINKING[variant], detail: variant === "done" && view.stuffed ? STUFFED : VARIANT_DETAILS[variant], full: "" };
+  if (view.state === "asleep" && facts.wakes) return { ...BREAK, full: "" };
+  if (view.state === "asleep" && facts.stopped) return { label: STATE_LABELS.asleep, detail: VARIANT_DETAILS.stopped, full: "" };
+  if (view.state === "idle" && NOT_THINKING[variant]) return { label: NOT_THINKING[variant], detail: variant !== "done" ? VARIANT_DETAILS[variant] : view.stuffed ? STUFFED : facts.serving ? SERVING : VARIANT_DETAILS.done, full: "" };
   if (view.state === "party") {
     const tests = facts.partyCause === "tests" && facts.crowned ? facts.passed + " test runs passed in this session" : "";
     return { label: STATE_LABELS.party, detail: tests || (["committed", "opened", "shipped"].includes(variant) && shipping(facts.partyCause, SHIPPED)) || VARIANT_DETAILS[variant] || STATE_DETAILS.party, full: "" };
@@ -267,6 +286,7 @@ export function caption(view) {
   if (view.state === "sick" && facts.sickCause === "rate_limit") {
     return { label: STATE_LABELS.sick, detail: variant === "fever" ? "Hit the rate limit again" : "Hit a rate limit, so the turn stopped", full: "" };
   }
+  if (variant === "pondering" && facts.isYours === false) return { label: STATE_LABELS.idle, detail: VARIANT_DETAILS.calm, full: "" };   // nobody wrote him anything
   return { label: STATE_LABELS[view.state] || "", detail: VARIANT_DETAILS[variant] || STATE_DETAILS[view.state] || "", full: "" };
 }
 
@@ -305,7 +325,8 @@ export function describeEvent(e, { full = false } = {}) {
     }
     case "waiting": return e.done ? null : e.card ? CARD_WANTS[e.card] : e.tool ? "Asked for " + permission(e.tool, e.ships) : "Asked for your go-ahead";
     case "compact": return "Context compacted to make room";
-    case "turn_end": return e.interrupted ? "You stopped it" : e.question ? "Asked you: " + (full ? oneLine(masked(e.question)) : clip(oneLine(masked(e.question)))) : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : "Finished its turn";
+    case "turn_end": return e.interrupted ? "You stopped it" : e.question ? "Asked you: " + (full ? oneLine(masked(e.question)) : clip(oneLine(masked(e.question)))) : e.helpers > 0 ? "Finished its turn, with " + lowerFirst(helpersOut(e.helpers)) : e.jobs ? "Finished its turn, and goes on in the background" : "Finished its turn";
+    case "jobs": return e.jobs ? null : "What went on in the background has ended";
     case "helpers": return e.count > 0 ? null : "Its helpers have finished";
     case "error": return e.reason === "rate_limit" ? "Hit a rate limit" : "An API error stopped the turn";
     case "session_end": return "Session ended";
@@ -368,13 +389,14 @@ export function answerHint(seconds) {
 
 /* ---- the plugin ---- */
 
-/** What can come after /shellmate. On and off work there too, but have commands of their own: /shellmate-on and /shellmate-off. */
+/** What can come after /shellmate. On, off and dashboard work there too, but have commands of their own, such as /shellmate-on. */
 export const COMMAND_WORDS = Object.freeze(["design", "hide", "ask", "always"]);
 
 /** What the plugin says (hooks/register.tsx). The answers are buttons under the question. */
 export const PLUGIN = Object.freeze({
   command: "Bring your Shellmate into this chat. While Claude is working, leave out the slash",
   commandOn: "Turn Shellmate on in every chat, asking or not as before", commandOff: "Turn Shellmate off in every chat",
+  commandBoard: "See all your chats beside this one, and what each is doing",
   question: "Want a Shellmate?",
   pitch: "Design one, and he will act out what Claude is doing in each chat.",
   ask: name => "Bring " + name + " into this chat?", asking: isBusy => (isBusy ? "He is working in another chat, and will leave it to come here." : "He will act out what Claude is doing."), someone: "Someone else", always: "Always bring him",
@@ -392,6 +414,15 @@ export const PLUGIN = Object.freeze({
   sendOff: (name, where) => (name ? `Send ${name} home. He` : `Send the egg in ${where} home. It`) + " is back when you write there",
   needing: count => count + (count === 1 ? " needs you" : " need you"),
   goTo: (where, name, label) => `${where}. ${name ? name + ": " : ""}${label}. Go to this chat`, noWay: "Shellmate could not open that chat.", notSaved: "Shellmate could not save your mates.",
+  board: "All your chats", boardTitle: "All chats", boardOpen: "All your chats are in the panel beside this one.", boardNowhere: "This window has no room for a panel. The dashboard opens in the Claude desktop app.",
+  groups: Object.freeze({ needs: "Needs you", working: "Working", done: "Done", ready: "Ready" }), here: "This chat",
+  // How long it has been so. Those who are done say when that was.
+  lasted: (minutes, isDone) => (minutes < 0 ? "" : minutes < 1 ? (isDone ? "just now" : "< 1 min") : (minutes < 60 ? minutes + " min" : Math.floor(minutes / 60) + " h") + (isDone ? " ago" : "")),
+  boardOff: "Shellmate is off, so there is nothing to see here.", turnOn: "Turn it on",
+  boardNew: "Once you have a Shellmate, your chats show up here, and what each one is doing.",
+  boardEmpty: "No chat is at work. They show up here when you use them, and leave after 15 quiet minutes.",
+  stopped: VARIANT_DETAILS.stopped,
+  atAGlance: (count, group) => count + " " + { needs: count === 1 ? "needs you" : "need you", working: "working", done: "done", ready: "ready" }[group],
   nobody: "No Shellmate is in this chat. /shellmate brings one in.",
   left: name => (name || "Your Shellmate") + " was sent home from this chat. /shellmate brings him back, and /shellmate-off turns Shellmate off everywhere.",
   on: "Shellmate is on, and asks in each new chat.",
@@ -401,7 +432,7 @@ export const PLUGIN = Object.freeze({
   // Claude Code puts "Prompt dropped by a hook:" before it.
   taken: said => said + " That message was for Shellmate, so Claude did not see it.",
   desktopOnly: "Shellmates live in the Claude desktop app. This chat is not open there.",
-  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or with one of these after it: ${COMMAND_WORDS.join(", ")}. /shellmate-on and /shellmate-off turn it on and off.`,
+  unknown: what => `Shellmate does not know "${what}". Try /shellmate, or with one of these after it: ${COMMAND_WORDS.join(", ")}. /shellmate-on and /shellmate-off turn it on and off, and /shellmate-dashboard shows all your chats.`,
 });
 
 /** 83000 -> "1:23"; 3725000 -> "1:02:05" */

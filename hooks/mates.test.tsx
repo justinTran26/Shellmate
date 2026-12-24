@@ -93,6 +93,33 @@ describe('the mates', () => {
     await ui.unmount()
   })
 
+  test('have room held for their pictures, so that nothing moves when the app has them ready', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME, mates: [{ ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, BO], 'out:a': card('Fig', { link: THERE }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    /** How many pictures there are, and that each has a Box to itself, about as big as it is and never bigger. The one that lies over another needs none. */
+    const held = async () => {
+      const boxes = (await ui.findAll({ type: 'Box' })).filter(box => box.props['minHeight'])
+      for (const { props, children } of boxes) {
+        const picture = (children?.[0] as { props: Record<string, unknown> }).props, [, width, height] = /width="(\d+)" height="(\d+)"/.exec(String(picture['source'])) ?? []
+        const lines = Number(picture['height'] ?? height) / 20, cells = Number(picture['width'] ?? width) / 9.27
+        expect(Number(props['minHeight']) <= lines && Number(props['minHeight']) > lines * 0.95).toBe(true)
+        expect(Number(props['minWidth']) <= cells && Number(props['minWidth']) > cells * 0.95).toBe(true)
+      }
+      expect(boxes).toHaveLength((await pictures(ui)).length)
+
+      return boxes.length
+    }
+    expect(await held()).toBe(2)   // yours, and the other chat's
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'swap' })
+    expect(await held()).toBe(3)
+    await ui.press({ key: 'design' })
+    expect(await held() > 6).toBe(true)   // and everybody he can be
+    await ui.unmount()
+  })
+
   test('stay in sight while you choose who to swap yours for, and those you can choose are pictures too', async ($, on) => {
     const ZED = { ...BO, id: 'zed', look: { ...BO.look, name: 'Zed' } }, FIG = { ...BO, id: 'fig', look: { ...BO.look, name: 'Fig' } }
     const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [ZED, FIG, BO], 'out:a': card('Zed', { title: 'Fix the till' }) } })
@@ -141,6 +168,30 @@ describe('the mates', () => {
     for (const id of ['a', 'b']) kept['out:' + id] = card(id, { at: clock.now() }, { needsYou: true })
     await clock.advance(1000)
     expect((await ui.find({ type: 'Text', text: /^1 needs you$/ }))?.props).toMatchObject({ color: 'warning' })
+    await ui.unmount()
+  })
+
+  test('a narrow chat has two of them at most, in one row, and the rest behind a word in the corner', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME, 'out:a': card('A', { since: 1 }), 'out:b': card('B', { since: 2 }) } })
+    await $.session.start(START)
+    await clock.settle()
+    const at = (bodyColumns: number) => $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+    let ui = await at(55)
+    expect(await pictures(ui)).toHaveLength(2)
+    expect(await ui.find({ type: 'Text', text: /^\+1 more$/ })).toBeDefined()
+    await ui.unmount()
+
+    ui = await at(37)
+    expect(await pictures(ui)).toHaveLength(1)
+    expect((await ui.find({ type: 'Text', text: /^\+2 more$/ }))?.props).toMatchObject({ dimColor: true })
+    kept['out:b'] = card('B', { at: clock.now(), since: 2 }, { needsYou: true })
+    await clock.advance(1000)
+    expect((await ui.find({ type: 'Text', text: /^1 needs you$/ }))?.props).toMatchObject({ color: 'warning' })
+    expect((await ui.find({ key: 'more-chats' }))?.props).toMatchObject({ label: '2 more chats, 1 needs you: show them' })
+    await ui.press({ key: 'more-chats' })
+    expect(await pictures(ui)).toHaveLength(3)   // you asked for them
+    await ui.press({ key: 'more-chats' })
+    expect(await pictures(ui)).toHaveLength(1)
     await ui.unmount()
   })
 
@@ -240,15 +291,23 @@ describe('the mates', () => {
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await clock.advance(1500)
-    const boxes = await ui.findAll({ type: 'Box' })
-    for (const key of ['menu', 'go:a']) {
-      const inner = (await ui.find({ key }))?.children?.[0] as { props: Record<string, number> }, { paddingX, paddingY } = inner.props
-      expect(paddingX! > 0 && paddingY! > 0).toBe(true)
+    type Sides = Record<string, number | undefined>
+    const room = async (where: typeof ui, key: string) => {
+      const inner = ((await where.find({ key }))?.children?.[0] as { props: Sides }).props
+      const outer = (await where.findAll({ type: 'Box' })).find(box => (box.children?.[0] as { props?: { key?: string } } | undefined)?.props?.key === key)!.props as Sides
+      const up = inner['paddingTop'] ?? inner['paddingY']!, down = inner['paddingBottom'] ?? inner['paddingY']!
       // The Box around the button gives back exactly what the one in it takes.
-      const outer = boxes.find(box => (box.children?.[0] as { props?: { key?: string } } | undefined)?.props?.key === key)
-      expect(outer?.props).toMatchObject({ marginX: -paddingX!, marginY: -paddingY! })
+      expect([outer['marginX']! + inner['paddingX']!, (outer['marginTop'] ?? outer['marginY']!) + up, (outer['marginBottom'] ?? outer['marginY']!) + down]).toEqual([0, 0, 0])
+      expect(inner['paddingX']! > 0 && up + down > 0).toBe(true)
+      return { up, down }
     }
+    for (const key of ['menu', 'go:a']) { const { up, down } = await room(ui, key); expect(up > 0 && down > 0).toBe(true) }
     await ui.unmount()
+
+    // In a narrow chat the count is right over his name, and they meet between the two lines.
+    const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 37 }, surface: 'desktop' })
+    expect([(await room(narrow, 'more-chats')).down, (await room(narrow, 'menu')).up]).toEqual([0, 0])
+    await narrow.unmount()
   })
 
   test('somebody who is free takes over when yours leaves in the middle of the work, and stays', async ($, on) => {
@@ -393,6 +452,83 @@ describe('the mates', () => {
     expect(quiet()).toBeGreaterThan(0)
   })
 
+  test('yours is at work while a command still runs in the background, and done when Claude Code says that it is over', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.Stop', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const quiet = () => (kept['out:me'] as { quiet: number }).quiet
+    const row = (text: string, door = 'queue', kind = 'engine') => $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door, origin: { kind }, uuid: 'u' } as never)
+    const over = (status: string) => `<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n</task-notification>`
+    await $.classic.UserPromptSubmit({ prompt: 'build it' })
+    await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: '', command: 'npm run build' }] } as never)
+    await clock.advance(60000)
+    expect(quiet()).toBe(0)
+    await row(over('killed'), 'prompt')            // the same words, but not Claude Code's own notice
+    await row(over('killed'), 'queue', 'user')
+    await row(over('running'))
+    await clock.advance(5000)
+    expect(quiet()).toBe(0)
+    await row(over('killed'))                      // you stopped it: no turn begins
+    await clock.advance(5000)
+    expect(quiet()).toBeGreaterThan(0)
+  })
+
+  test('a turn that something in the background begins is not you writing', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.Stop', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const used = () => (kept['out:me'] as { used: number }).used, before = used()
+    await clock.advance(60000)
+    await $.classic.UserPromptSubmit({ prompt: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>' })
+    await clock.advance(5000)
+    expect(used()).toBe(before)
+    await $.classic.UserPromptSubmit({ prompt: 'thanks' })
+    await clock.advance(5000)
+    expect(used()).toBeGreaterThan(before)
+  })
+
+  test('yours has nothing beside him to send him home with while he is at work', async ($, on) => {
+    const { clock } = engine(on, { store: { ...WELCOME } })
+    on('classic.UserPromptSubmit', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.classic.UserPromptSubmit({ prompt: 'go' })
+    await clock.advance(3000)
+    expect(await ui.find({ key: 'home' })).toBeUndefined()
+    expect(await ui.find({ key: 'menu' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('yours can be sent home beside him as soon as nothing goes on', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME } })
+    on('classic.UserPromptSubmit', () => ({}))
+    on('classic.Interrupt', () => ({}))
+    on('classic.Stop', () => ({}))
+    await $.session.start(START)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), home = () => ui.find({ key: 'home' })
+    expect(await home()).toBeUndefined()           // he waits for your first prompt
+    // His pose follows in real time, so nothing is looked at in between: the test must not depend on how busy the computer is.
+    await $.classic.UserPromptSubmit({ prompt: 'go' })
+    await $.classic.Interrupt({ source: 'user', reason: 'stop' } as never)
+    await clock.advance(1000)
+    expect(await home()).toBeDefined()
+    await ui.press({ key: 'menu' })                // his menu has it as well: it is there once
+    expect(await home()).toBeUndefined()
+    expect(await ui.find({ key: 'hide' })).toBeDefined()
+    await ui.press({ key: 'menu' })
+    await ui.press({ key: 'home' })
+    expect(kept['out:me']).toBeUndefined()
+    await clock.advance(2500)
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.unmount()
+  })
+
   test('yours can be changed, swapped or sent home', async ($, on) => {
     const { clock, kept } = engine(on, { store: { ...WELCOME } })
     await $.session.start(START)
@@ -535,7 +671,7 @@ describe('the mates', () => {
     await clock.settle()
     const all = await Promise.all((['desktop', 'vscode', 'mobile', 'terminal'] as const).map(surface => $.ui.mount({ ...BAND, surface })))
     const [ui] = all
-    for (const one of all.slice(0, 3)) expect(await one.find({ type: 'Text', text: /^\+1 more$/ })).toBeDefined()
+    for (const one of all.slice(0, 3)) expect((await one.find({ key: 'more-chats' }))?.props).toMatchObject({ label: '1 more chat: show them' })
     await ui!.press({ key: 'menu' })
     for (const part of [null, 'guy', 'color', 'eyes', 'hat']) {
       await ui!.press({ key: part ? `part:${part}` : 'edit' })

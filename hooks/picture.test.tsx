@@ -1,6 +1,7 @@
 /** Runs inside Claude Code's own test kit: claude plugin test . (see CONTRIBUTING.md). */
 import { describe, expect, test } from 'claude-code/testing'
 
+import { HATCH_SHOW_MS } from '../src/svg.js'
 import { BAND, START, THERE, WELCOME, card, engine, pictures } from './testkit'
 
 /** What melts away in a picture: what was on screen before it. */
@@ -15,6 +16,7 @@ describe('his picture', () => {
     await $.session.start(START)
     await clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' }), source = async () => (await pictures(ui))[0]?.props['source']
+    for (const out = Date.now() + HATCH_SHOW_MS + 100; Date.now() < out;) await clock.settle()   // he comes out of his egg by the real time
     await clock.advance(2000)
     const standing = await source()
     await clock.advance(1000)

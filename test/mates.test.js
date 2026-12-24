@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
+import { BOARD_MAX, FRESH_MS, HOMES_MAX, MATES_MAX, NAMED_MAX, NARROW, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, boardOf, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, mayGo, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -99,9 +99,12 @@ test("a chat that an error stopped comes after those that ask you something and 
 });
 
 test("a mate can be sent home once his work is done, and not before", () => {
-  const isOver = (state, variant, quiet = 5, needsYou = false) => isDone(card("a", { quiet }, { state, variant, needsYou }));
-  assert.deepEqual([isOver("idle", "done"), isOver("idle", "stopped"), isOver("asleep", "nap")], [true, true, true]);
-  assert.deepEqual([isOver("idle", "calm"), isOver("idle", "done", 0), isOver("working", "test"), isOver("sick", "fever", 5, true)], [false, false, false, false]);
+  const how = (rest, quiet = 5, needsYou = false) => { const one = card("a", { quiet }, { rest, needsYou }); return [mayGo(one), isDone(one)]; };
+  assert.deepEqual(["done", "stopped", "later", ""].map(rest => how(rest)), [[true, true], [true, false], [true, false], [false, false]], "what you stopped is not done, nor what is to go on");
+  assert.deepEqual([how("done", 0), how("done", 5, true), how("nonsense")], [[false, false], [false, false], [false, false]]);
+  // A chat with a version before this was said is known by how he looks.
+  const before = (state, variant) => { const { rest, ...old } = card("a").scene; assert.equal(rest, ""); return readCard("a", { ...card("a"), quiet: 5, scene: { ...old, state, variant } }).scene.rest; };
+  assert.deepEqual([before("idle", "done"), before("asleep", "nap"), before("idle", "stopped"), before("idle", "calm"), before("working", "test")], ["done", "done", "stopped", "", ""]);
 });
 
 test("whoever was sent home stays away until something happens in his chat", () => {
@@ -158,7 +161,9 @@ test("they keep their places, stand closer when it gets tight, and those who mat
   assert.equal(lineUp(some(3), 100, true).isCompact, false);   // the row is all theirs
   assert.deepEqual(ids(lineUp(some(3), 75).shown), ["s0", "s1", "s2"]);   // three chats beside yours in a window of a usual width
   assert.deepEqual([75, 84, 120].map(columns => lineUp(some(3), columns).each), [ROOM.compact, ROOM.compactMost, ROOM.compactMost]);   // room to spare goes to their words first
-  for (const columns of [undefined, NaN, 0, 10]) assert.ok(lineUp(some(4), columns).shown.length >= 1);
+  for (const columns of [undefined, NaN, 0]) assert.equal(lineUp(some(4), columns).shown.length, 4);
+  const { shown, more, words, each } = lineUp(some(4), 10);
+  assert.deepEqual([shown.length, more, words, each], [0, 4, ROOM.words, ROOM.compact]);   // narrower than any window
 });
 
 test("those who do not fit are counted, and so are those of them who need you", () => {
@@ -169,7 +174,7 @@ test("those who do not fit are counted, and so are those of them who need you", 
   assert.deepEqual(said(some(4, 4), 85), [2, 2, 2]);
   assert.deepEqual(said(some(9, 6), 300), [4, 5, 2]);   // four at most, however wide it is
   assert.deepEqual(said(some(9, 0), 60), [1, 8, 0]);
-  assert.deepEqual(said(some(9, 0), 59), [3, 6, 0]);    // no room to say so beside yours: they get a line of their own, and fill it
+  assert.deepEqual(said(some(9, 0), 59), [1, 8, 0]);    // no room to say so in the row: it goes into the corner
   assert.deepEqual(said(some(4, 0), 65), [1, 3, 0]);    // two would fit, but a row that hides somebody says so
   for (let columns = ROOM.compact + ROOM.more; columns <= 250; columns++) {
     const { shown, more, needing } = lineUp(some(6, 6), columns);
@@ -177,18 +182,30 @@ test("those who do not fit are counted, and so are those of them who need you", 
   }
 });
 
+test("a narrow chat shows two mates at most, yours among them, and never loses anybody", () => {
+  const some = (n, needing = 0) => crowd(Array.from({ length: n }, (_, i) => card("s" + i, { since: i }, { needsYou: i < needing })), "me", NOW);
+  for (let n = 0; n <= 9; n++) for (let columns = 24; columns < NARROW; columns++) for (const isAlone of [false, true]) {
+    const { isInCorner, shown, more } = lineUp(some(n), columns, isAlone);
+    assert.ok(shown.length + (isAlone ? 0 : 1) <= 2, `${n} in ${columns}`);
+    assert.deepEqual([shown.length + more, isInCorner], [n, !isAlone]);
+  }
+  const at = (columns, ...of) => { const { shown, more, needing } = lineUp(some(...of), columns); return [ids(shown), more, needing]; };
+  assert.deepEqual([at(37, 3), at(48, 1), at(49, 1), at(49, 3, 2)], [[[], 3, 0], [[], 1, 0], [["s0"], 0, 0], [["s0"], 2, 1]], "whoever matters most is the one beside yours");
+  assert.equal(lineUp(some(3), NARROW).isInCorner, false);
+});
+
 test("the count never pushes the row onto another line, and nobody is lost from it", () => {
   for (const isAlone of [false, true]) for (let n = 1; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
-    const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { isUnder, each, shown, more } = lineUp(others, columns, isAlone);
-    const mates = shown.length * each, mine = isAlone || isUnder ? 0 : ROOM.mine;
+    const others = crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), { isInCorner, each, shown, more } = lineUp(others, columns, isAlone);
+    const mates = shown.length * each, mine = isAlone ? 0 : ROOM.mine;
     if (columns < ROOM.compact + ROOM.more) continue;   // narrower than any window
     assert.equal(shown.length + more, n);
-    assert.ok(mine + mates + (more ? ROOM.more : 0) <= columns, `${n} in ${columns}`);
+    if (columns >= mine) assert.ok(mine + mates + (more && !isInCorner ? ROOM.more : 0) <= columns, `${n} in ${columns}`);
   }
   // His words take what is left, and no more than that.
   for (let n = 0; n <= 7; n++) for (let columns = 1; columns <= 250; columns++) {
-    const { isUnder, each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
-    const rest = isUnder ? 0 : shown.length * each + (more ? ROOM.more : 0);
+    const { isInCorner, each, shown, more, words } = lineUp(crowd(Array.from({ length: n }, (_, i) => card("s" + i)), "me", NOW), columns);
+    const rest = shown.length * each + (more && !isInCorner ? ROOM.more : 0);
     assert.ok(words >= ROOM.words && words <= DETAIL_MAX);
     if (words > ROOM.words) assert.ok(ROOM.mine - ROOM.words + words + rest <= columns, `${n} in ${columns}`);
   }
@@ -254,4 +271,37 @@ test("a chat that ended with a question comes after those that stand still, and 
 
 test("other chats are told that he needs you, and never what he asked", () => {
   assert.ok(!JSON.stringify(card("a", {}, ASKED)).includes("Commit this work"));
+});
+
+const MIN = 60000, LATER = 400 * MIN;
+const seenAt = (id, more = {}, doing = {}) => card(id, { at: LATER, ...more }, doing), OVER = { state: "idle", tool: "", variant: "done", rest: "done" };
+
+test("the dashboard has every chat, by what it is to you, and since when", () => {
+  const board = boardOf([
+    seenAt("over", { quiet: LATER - 4 * MIN }, OVER), seenAt("ready", { quiet: LATER - MIN }, { ...OVER, variant: "still", rest: "" }), seenAt("busy", { used: LATER - 6 * MIN }),
+    seenAt("asks", { waits: LATER - 130 * MIN }, { state: "waiting", needsYou: true }), seenAt("old", { at: 0 }), seenAt("before", { waits: 0, quiet: 0 }, { state: "waiting", needsYou: true }),
+  ], "busy", LATER);
+  assert.deepEqual(board.chats.map(c => [c.id, c.group, c.minutes, c.isHere]), [
+    ["asks", "needs", 130, false], ["before", "needs", -1, false], ["busy", "working", 6, true], ["over", "done", 4, false], ["ready", "ready", -1, false],
+  ]);
+  assert.equal(board.more, 0);
+  const groups = ["later", "stopped"].map(rest => boardOf([seenAt("a", { quiet: LATER - MIN }, { ...OVER, rest })], "me", LATER).chats[0].group);
+  assert.deepEqual(groups, ["working", "ready"], "only what is done is under Done");
+});
+
+test("the dashboard stays the same until you would see a difference, and does not grow for ever", () => {
+  const at = now => JSON.stringify(boardOf([seenAt("a", { at: now, used: LATER - 90000 })], "me", now));
+  assert.equal(at(LATER), at(LATER + 20000));
+  assert.notEqual(at(LATER), at(LATER + 40000));   // a minute more
+  const many = Array.from({ length: BOARD_MAX + 3 }, (_, i) => seenAt("c" + i));
+  assert.deepEqual([boardOf(many, "me", LATER).chats.length, boardOf(many, "me", LATER).more], [BOARD_MAX, 3]);
+  assert.deepEqual(boardOf([], "me", LATER), { chats: [], more: 0 });
+});
+
+test("a card of a version that did not say since when he waits is still good", () => {
+  const { waits, ...before } = cardOf({ mate: "a", look: DEFAULT_APPEARANCE, project: "shop", since: 0, scene }, NOW);
+  assert.equal(waits, 0);
+  assert.equal(readCard("a", before).waits, 0);
+  assert.equal(readCard("a", { ...before, waits: "x" }).waits, 0);
+  assert.equal(readCard("a", before).scene.wants, "");
 });

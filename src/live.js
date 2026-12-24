@@ -21,7 +21,7 @@
  * as long as it is open.
  */
 import { TARGET_KEYS, callKey, resultKey, targetFor, targetOf } from "./events.js";
-import { ASK_TOOLS, WRAP_UP, askedInBox, blameFor, cardKind, commandFacts, lastQuestion, shipKind, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
+import { ASK_TOOLS, WRAP_UP, askedInBox, blameFor, cardKind, commandFacts, commandKind, lastQuestion, shipKind, staysOn, testsFailed, wasBoxShown, wasShipped } from "./rules.js";
 
 /**
  * The hook events live mode listens to. SessionStart is not among them: it
@@ -37,24 +37,55 @@ export const HOOK_EVENTS = Object.freeze([
 export const HELPER_TASKS = Object.freeze(["subagent", "workflow"]);
 /** Work that is listed though it is over, should a list ever name any. */
 const OVER = Object.freeze(["completed", "failed", "killed", "stopped", "cancelled", "canceled"]);
-/** Helpers nothing has been heard from for this long are taken to have finished: not every stop is sure to be heard. */
-export const HELPERS_QUIET_MS = 10 * 60 * 1000;
+/**
+ * Helpers nothing has been heard from for this long are taken to have finished: not every stop is sure to be heard. It is
+ * long, for one that waits for a slow command is silent all that time, and he must not say he is done before he is.
+ */
+export const HELPERS_QUIET_MS = 30 * 60 * 1000;
 /** How many helpers are at work in the background, from a hook's `background_tasks`; undefined if it does not say. `but`: one that is just stopping. */
 function helpersIn(tasks, but = "") {
   if (!Array.isArray(tasks)) return undefined;
-  return tasks.filter(task => task && typeof task === "object" && HELPER_TASKS.includes(task.type) && !OVER.includes(task.status) && task.id !== but).length;
+  return going(tasks).filter(task => HELPER_TASKS.includes(task.type) && task.id !== but).length;
+}
+const going = tasks => tasks.filter(task => task && typeof task === "object" && !OVER.includes(task.status));
+
+/** A command left running in the background, as a call: what it is and what it is for. `stays`: it is a server or the like, which nobody waits for. */
+function commandJob(id, command) {
+  const text = String(command || "");
+  return { id: String(id), tool: "Bash", target: targetFor("Bash", { command: text }), kind: commandKind(text), ...(staysOn(text) && { stays: true }) };
+}
+/** Everything else that goes on in the background, from the same list: commands, watches and what is yet to be invented. */
+const jobsIn = tasks => going(tasks).filter(task => !HELPER_TASKS.includes(task.type))
+  .map(task => (task.type === "shell" ? commandJob(task.id, task.command) : { id: String(task.id), tool: task.type === "monitor" ? WATCH : "", target: "", kind: "" }));
+const WATCH = "Monitor";
+
+/** What Claude Code writes when something in the background has news. A prompt that begins with it is not yours. */
+const NEWS = /^\s*<task-notification>/;
+/**
+ * Which work in the background is over, from a notice of Claude Code's own, or "". With you stopping it, this is all
+ * there is to hear: no turn begins.
+ * @param {string | { text?: string }[]} notice its text, or the blocks it is made of
+ */
+export function overIn(notice) {
+  const text = Array.isArray(notice) ? String(notice[0]?.text ?? "") : String(notice || "");
+  if (!NEWS.test(text)) return "";
+  const status = /<status>\s*([a-z_]+)\s*<\/status>/.exec(text)?.[1];
+  return OVER.includes(status) ? /<task-id>\s*([\w-]+)\s*<\/task-id>/.exec(text)?.[1] ?? "" : "";
 }
 
 /** Notifications that mean something is waiting on the user. A permission prompt is normally reported sooner, by PermissionRequest. */
 export const WAITING_NOTIFICATIONS = Object.freeze(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog"]);
 
 /** Where a prompt came from that nobody wrote: a scheduled task, or word from work in the background. A turn begins, but you have not answered anything. */
-export const BY_ITSELF = Object.freeze(["system", "loop_wakeup", "schedule_wakeup"]);
+const BY_ITSELF = Object.freeze(["system", "loop_wakeup", "schedule_wakeup"]);
+/** Whether a prompt is one of those. Not every version of Claude Code says where one came from. */
+export const isByItself = ({ source, prompt }) => BY_ITSELF.includes(source) || NEWS.test(String(prompt || ""));
 
 /** Hook events after which the session's token counts are worth reading again. */
 export const USAGE_EVENTS = Object.freeze(["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "PostCompact", "Stop"]);
 
-/** How the harness words a tool result when the user said no to the call. */
+/** How the harness words it when you stopped a call, and when you said no to one. */
+const SAID_STOP = /\[Request interrupted by user(?: for tool use)?\]\s*$/;   // for a command you stopped, `is_interrupt` can still be false
 const SAID_NO = /^The user doesn't want to (?:proceed with this tool use|take this action right now)/;
 
 /** What a call ships, if it works. A shell command is judged whole. */
@@ -88,7 +119,9 @@ const agentOf = payload => (typeof payload.agent_id === "string" && payload.agen
  * is worked out from what did not happen.
  */
 export class HookMapper {
-  constructor() {
+  /** @param {{ hearsEnds?: boolean }} [options] hearsEnds: it is told of everything in the background that ends (see TaskOver), so nothing is taken to have finished */
+  constructor({ hearsEnds = false } = {}) {
+    this.hearsEnds = hearsEnds;
     this.calls = new Map();     // tool_use_id -> { id, tool, target, key, kind, agentId, asked, waiting, waitId }
     this.loose = new Map();     // wait id -> agentId, for a wait that belongs to no call the pet is showing
     this.seq = 0;
@@ -96,6 +129,9 @@ export class HookMapper {
     this.busy = false;          // a turn is in progress
     this.helpers = 0;           // helpers at work in the background, as last heard
     this.helpersAt = 0;         // when one of them, or their number, was last heard of
+    this.out = new Set();       // their ids, as far as they are known
+    this.running = [];          // everything else in the background: commands and watches (see commandJob)
+    this.wakes = false;         // it has planned to go on by itself later on
     this.question = "";         // what the last turn ended with asking you, until you write again
     this.boxed = undefined;     // the same as the app shows it in this turn: "" for nothing, undefined as long as nothing is known
     this.before = "";           // a question from before a turn that began by itself: it is still open
@@ -107,9 +143,18 @@ export class HookMapper {
    * @returns {object[]} events
    */
   tidy(now) {
-    if (!(this.helpers > 0) || now - this.helpersAt < HELPERS_QUIET_MS) return [];
-    this.helpers = 0;
+    if (this.hearsEnds || !(this.helpers > 0) || now - this.helpersAt < HELPERS_QUIET_MS) return [];
+    this.helpers = 0; this.out.clear();
     return [{ type: "helpers", count: 0 }];
+  }
+
+  /** What it is still waiting for in the background. A server is not: that stays on when all is done. */
+  get jobs() { return this.running.filter(job => !job.stays); }
+
+  /** What there is to say about the background when a turn ends, for the event that says so. What there is nothing of is left out. */
+  get background() {
+    const { jobs, running, wakes } = this;
+    return { ...(jobs.length && { jobs }), ...(running.length > jobs.length && { serving: true }), ...(wakes && { wakes }) };
   }
 
   /** How the session's own calls that are still going on began, for somebody who comes in while they are. */
@@ -123,14 +168,14 @@ export class HookMapper {
    */
   map(payload, now = 0) {
     if (!payload || typeof payload !== "object") return { events: [] };
-    if (agentOf(payload) || payload.hook_event_name === "Stop") this.helpersAt = now;   // a helper's every step is heard, so one that is at work is not silent for long
+    if (agentOf(payload) || payload.hook_event_name === "Stop" || !this.helpers) this.helpersAt = now;   // a helper's every step is heard, so one that is at work is not silent for long
     const size = payload.context_window && Number(payload.context_window.context_window_size);
     if (size > 0 && !agentOf(payload)) this.contextWindow = size;
     switch (payload.hook_event_name) {
       case "UserPromptSubmit":
-        this.before = BY_ITSELF.includes(payload.source) ? this.question || this.before : "";
+        this.before = isByItself(payload) ? this.question || this.before : "";
         this.busy = true; this.question = ""; this.boxed = undefined;
-        return { events: [{ type: "prompt" }] };
+        return { events: [{ type: "prompt", ...(isByItself(payload) && { from: "task" }) }] };
       case "PreToolUse": return this.#start(payload);
       case "PermissionRequest": return this.#permission(payload);
       case "PostToolUse": return { events: this.#end(payload, true) };
@@ -145,15 +190,21 @@ export class HookMapper {
         this.question = question;
         // The turn is over, but helpers it sent into the background may still be at work: then it is not done.
         const helpers = helpersIn(payload.background_tasks);
-        if (helpers !== undefined) this.helpers = helpers;
+        if (helpers !== undefined) {
+          this.helpers = helpers;
+          this.out = new Set(going(payload.background_tasks).filter(task => HELPER_TASKS.includes(task.type)).map(task => task.id));
+          this.running = jobsIn(payload.background_tasks);
+        }
+        if (Array.isArray(payload.session_crons)) this.wakes = payload.session_crons.length > 0;
         // About four characters to a token, as in the parser; the pet talks for longer when more was said.
-        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end", ...(helpers !== undefined && { helpers }), ...(question && { question }) }] };
+        return { events: [...(said ? [{ type: "assistant_text", out: Math.ceil(said / 4), final: true }] : []), { type: "turn_end", ...(helpers !== undefined && { helpers }), ...this.background, ...(question && { question }) }] };
       }
       case "SubagentStop": {
         // One helper fewer. The list, where there is one, may still name the one that is stopping, and during a
         // turn it may name helpers that are not in the background at all: so the count only ever goes down here.
         const agentId = agentOf(payload);
         if (!agentId) return { events: [] };
+        this.out.delete(agentId);
         const listed = helpersIn(payload.background_tasks, agentId), helpers = Math.min(this.helpers, listed ?? Math.max(0, this.helpers - 1));
         // It may have been stopped in the middle of a call, or while it was asking you something.
         for (const [useId, call] of this.calls) if (call.agentId === agentId) this.calls.delete(useId);
@@ -167,8 +218,16 @@ export class HookMapper {
         const reason = typeof payload.error === "string" && /^[a-z_]{1,40}$/.test(payload.error) ? payload.error : undefined;
         return { events: [reason ? { type: "error", reason } : { type: "error" }] };
       }
-      case "Interrupt": this.#rest(); return { events: [{ type: "turn_end", interrupted: true }] };
-      case "SessionEnd": this.#rest(); this.helpers = 0; return { events: [{ type: "session_end" }] };
+      // You stopped Claude. What it left running in the background goes on, and this says nothing about it: it is what was heard of.
+      case "Interrupt": this.#rest(); return { events: [{ type: "turn_end", interrupted: true, ...(this.helpers > 0 && { helpers: this.helpers }), ...this.background }] };
+      // Not a hook: something in the background has ended, `task_id` (see overIn).
+      case "TaskOver": {
+        const id = payload.task_id, left = this.running.filter(job => job.id !== id), events = [];
+        if (this.out.delete(id)) events.push({ type: "helpers", count: this.helpers = Math.max(0, this.helpers - 1) });
+        if (left.length < this.running.length) { this.running = left; events.push({ type: "jobs", ...this.background }); }
+        return { events };
+      }
+      case "SessionEnd": this.#rest(); this.helpers = 0; this.out.clear(); this.running = []; this.wakes = false; return { events: [{ type: "session_end" }] };
       default: return { events: [] };
     }
   }
@@ -237,6 +296,7 @@ export class HookMapper {
 
   #end(payload, worked) {
     const call = this.calls.get(payload.tool_use_id);
+    this.#leave(payload, worked);
     if (!call) return [];   // it started before anyone was listening
     this.calls.delete(payload.tool_use_id);
     const text = worked ? responseText(payload.tool_response) : String(payload.error || "");
@@ -244,13 +304,22 @@ export class HookMapper {
     const end = { type: "tool_end", tool: call.tool, target: call.target, key: call.key, id: call.id, result: resultKey(text), agentId: call.agentId };
     // A test run is judged by what it printed as well: piped through "tail", the command succeeds whatever the tests did.
     end.ok = worked && !(call.kind === "test" && testsFailed(text));
-    if (!worked && payload.is_interrupt === true) end.cancelled = true;   // cut short, which is not a failure
+    if (!worked && (payload.is_interrupt === true || SAID_STOP.test(text))) end.cancelled = true;   // cut short, which is not a failure
     if (isLater) { end.later = true; return [...(call.agentId ? this.#moveOn(call.agentId) : []), { ...end, ok: true }]; }
     if (!end.ok) end.blame = blameFor(call, text);
     if (call.kind) end.kind = call.kind;
     if (end.ok && call.ships && wasShipped(text, call.ships)) end.ships = call.ships;
     if (call.boxed !== undefined && worked && !call.agentId && wasBoxShown(text)) this.boxed = call.boxed;
     return [...(call.agentId ? this.#moveOn(call.agentId) : []), end];
+  }
+
+  /** What a call has left running in the background when it came back. The list at the end of the turn has it too, but not every turn gets that far. */
+  #leave({ tool_name: tool, tool_input: input, tool_response: response }, worked) {
+    if (!worked || !response || typeof response !== "object") return;
+    const { backgroundTaskId, taskId, status, agentId } = response, add = job => { if (!this.running.some(({ id }) => id === job.id)) this.running.push(job); };
+    if (backgroundTaskId) add(commandJob(backgroundTaskId, input && input.command));
+    else if (tool === WATCH && taskId) add({ id: String(taskId), tool: WATCH, target: "", kind: "" });
+    else if (status === "async_launched" && agentId && !this.out.has(agentId)) { this.out.add(agentId); this.helpers++; }
   }
 
   /**

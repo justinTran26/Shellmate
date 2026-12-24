@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_APPEARANCE, PARTS, normalizeAppearance } from "../src/appearance.js";
 import { TOOL_VARIANTS, VARIANTS } from "../src/direct.js";
-import { GUYS } from "../src/guys.js";
+import { ARM, GUYS, handAt } from "../src/guys.js";
 import { PREVIEWS } from "../src/labels.js";
 import { Pen } from "../src/pen.js";
 import { HUE, THOUGHTS } from "../src/props.js";
@@ -262,9 +262,37 @@ test("some hats know a trick: a hard hat builds, and there is a rabbit in a top 
 });
 
 test("whatever he works with, his hand is on it, all the time", () => {
-  for (const guy of WHO) for (const [tool, variants] of Object.entries(SCENES.working)) for (const [variant, scene] of Object.entries(variants)) for (const hat of ["none", "hardhat"]) for (let t = 0; t < 8; t += 0.08) {
-    const { pose, over } = scene(t, { guy: GUYS[guy], babies: 1, glum: false, hat });
-    assert.ok(over ? pose.hold : pose.reach?.every(Number.isInteger), `${guy} ${tool}:${variant} at ${t.toFixed(2)}`);
+  const LETS_GO = ["commit", "download", "helper", "busy"];   // he goes back for the next one, or points
+  const colours = { a: "#6aa3d8", b: "#f7a93c" };
+  for (const guy of WHO) for (const [tool, variants] of Object.entries(SCENES.working)) for (const [variant, scene] of Object.entries(variants)) for (const hat of variant === "install" ? ["none", "hardhat"] : ["none"]) for (let i = 0; i < 100; i++) {
+    const t = i * 80 / 1000, him = GUYS[guy], { pose, over, prop } = scene(t, { guy: him, babies: 1, glum: false, hat }), what = `${guy} ${tool}:${variant} at ${t.toFixed(2)}`;
+    assert.ok(over ? pose.hold : pose.reach?.every(Number.isInteger), what);
+    if (over || LETS_GO.includes(variant) || (variant === "install" && hat === "hardhat")) continue;
+    // Where his hand really gets, his arm being short: some of it touches the thing.
+    const [x, y] = handAt(him, [pose.reach[0] + him.nudge, pose.reach[1]]), p = new Pen(colours.a);
+    let gap = Infinity;
+    p.at(him.nudge, 0, () => prop(p, colours, t)); p.each((px, py) => { gap = Math.min(gap, Math.hypot(px - x, py - y)); });
+    assert.ok(gap <= 3, `${what}: ${gap.toFixed(1)} pixels from his hand`);
+  }
+});
+
+test("his arms are short, whoever he is and whatever he does", () => {
+  const every = Object.entries(SCENES).flatMap(([state, set]) => (state === "working" ? Object.values(set).flatMap(Object.values) : Object.values(set)));
+  for (const guy of WHO) {
+    const him = GUYS[guy], look = { a: "#6aa3d8", b: him.accent, bare: true, eyes: { style: "blocks" }, time: 0 };
+    const pixels = draw => { const p = new Pen(look.a), all = []; draw(p); p.each((x, y) => all.push([x, y])); return all; };
+    const drawn = pose => pixels(p => him.draw(p, { ...look, pose: { head: [0, 0], glow: -1, ...pose } }));
+    const body = drawn({ hold: true });   // with a book in front of him, he is drawn without arms
+    const known = new Map(), fromHim = ([x, y]) => { const key = x * 100 + y; if (!known.has(key)) known.set(key, Math.min(...body.map(([bx, by]) => Math.hypot(x - bx, y - by)))); return known.get(key); };
+    const sticksOut = all => Math.max(0, ...all.map(fromHim)), LONG = ARM + 3;   // and half his hand, with the line round it
+    for (const pose of [{ up: true }, { wave: 0 }, { wave: 1 }, { far: 0 }, { far: 1 }]) assert.ok(sticksOut(drawn(pose)) <= LONG, `${guy} ${JSON.stringify(pose)}`);
+    // And what he goes for, however far off it is.
+    const places = new Set(every.flatMap(scene => Array.from({ length: 40 }, (_, i) => scene(i * 0.16, { guy: him, babies: 2, glum: false, hat: "hardhat" }).pose.reach)).filter(Boolean).map(([x, y]) => String(handAt(him, [x + him.nudge, y]))));
+    for (const place of [...places, String(handAt(him, [60, 0])), String(handAt(him, [60, 30]))]) {
+      const to = place.split(",").map(Number), [x, y] = him.shoulder;
+      assert.ok(Math.hypot(to[0] - x, to[1] - y) <= ARM, `${guy}: a hand at ${place}`);
+      assert.ok(sticksOut(pixels(p => him.arm(p, look.a, to, 0))) <= LONG, `${guy}: an arm to ${place}`);
+    }
   }
 });
 

@@ -167,6 +167,31 @@ export function commandKind(command) {
   return "run";
 }
 
+/**
+ * Commands that stay on until somebody stops them: servers, and runners that watch the files. Each pattern is tried from
+ * the first word of a step. Work is not held up by one of these, and with any other command in the background it is.
+ */
+const STAYS_ON = [
+  /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|develop|start|serve|server|preview|watch|storybook)(?:[:.][\w:.-]+)?(?:\s|$)/,
+  /^vite(?!\s+(?:build|optimize)\b)(?:\s|$)/,
+  /^(?:next|nuxt|nuxi|astro|remix|wrangler|storybook|expo|gatsby|vercel|netlify|convex|react-scripts|vue-cli-service|webpack|ng|firebase)\s+(?:dev|develop|start|serve|preview|emulators:start)\b/,
+  /^(?:nodemon|webpack-dev-server|http-server|live-server|json-server|serve|ngrok|air)(?:\s|$)/,
+  /^node\s+(?:-\S+\s+)*(?:\S*\/)?(?:dev-?)?serve(?:r)?\.[cm]?[jt]s\b/,
+  /^python[\d.]*\s+(?:-m\s+http\.server|(?:\S*\/)?manage\.py\s+runserver)\b/,
+  /^(?:flask|streamlit)\s+run\b/, /^(?:uvicorn|gunicorn|hypercorn)(?:\s|$)/, /^jupyter(?:-|\s+)(?:lab|notebook)\b/,
+  /^(?:rails|bundle\s+exec\s+rails)\s+(?:s|server)(?:\s|$)/, /^php\s+(?:-S|artisan\s+serve)\b/,
+  /^(?:hugo\s+server|jekyll\s+serve|mkdocs\s+serve|caddy\s+run|cloudflared\s+tunnel)\b/,
+  /^docker(?:-compose|\s+compose)\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*up\b(?!.*\s(?:-d|--detach)(?:\s|$))/,
+  /^tail\s+(?:.*\s)?(?:-\w*[fF]\w*|--follow\S*)(?:\s|$)/,
+  /^tsc\b.*\s-w(?:\s|$)/, /\s--watch(?:All)?(?:\s|$)/,
+];
+/** Whether a command that was left running is one of them. It goes by its last step: "npm run dev & npm test" is over when the tests are. */
+export function staysOn(command) {
+  const plain = String(command || "").replace(/\d*>&\d+|&>+/g, " ");   // "2>&1" is not the end of a step
+  const last = commandSteps(plain).findLast(step => !/^(?:tee|cat|grep|true)\b/.test(step)) ?? "";
+  return STAYS_ON.some(re => re.test(last));
+}
+
 /* ---- shipping ---- */
 
 /** Where git's own options may stand: "git -C app --no-pager commit". */

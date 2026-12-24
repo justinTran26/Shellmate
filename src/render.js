@@ -1,12 +1,13 @@
 /**
  * Puts a picture together: the backdrop, the guy in the pose his scene asks
  * for, his hat, and the prop. The only output is a 2D canvas context
- * (fillStyle and fillRect), so this runs against a fake context in tests.
+ * (fillStyle and fillRect), so this runs against a fake context in tests. One
+ * that has a `stamp` of its own is handed a pen's pixels whole.
  *
  * Who he is comes from guys.js and wardrobe.js, what he does from scenes.js.
  * Every picture is a function of its inputs; nothing is random.
  */
-import { GUYS } from "./guys.js";
+import { GUYS, handAt } from "./guys.js";
 import { CREAM, Pen, WHITE, mix, near } from "./pen.js";
 import { toolFamily } from "./rules.js";
 import { helper, sceneFor } from "./scenes.js";
@@ -48,15 +49,10 @@ function coloursOf(look) {
   return { a, b: near(a, accent) ? CREAM : accent };
 }
 
-/** Where his near hand is when it is not at his side: on something, somewhere between the two ends of a wave, or at his chin. */
-function handOf(guy, { reach, wave, chin }) {
-  if (reach) return [reach[0] + guy.nudge, reach[1]];
-  if (wave === undefined) return chin ? guy.chin : null;
-  const [low, high] = guy.wave;
-  return low.map((v, i) => Math.round(v + (high[i] - v) * wave));
-}
+/** Where his near hand is when it is on something: as far towards that as his arm gets. */
+const handOf = (guy, { reach }) => (reach ? handAt(guy, [reach[0] + guy.nudge, reach[1]]) : null);
 
-/** Draw the guy himself, hat and all, but for the arm that is on something or in the air: that one comes last. */
+/** Draw the guy himself, hat and all, but for the arm that is on something: that one comes last. */
 function drawGuy(look, pose, time, { a, b }) {
   const guy = GUYS[look.guy], p = new Pen(a), full = { head: [0, 0], ...pose, reach: handOf(guy, pose) };
   const eyes = { style: look.eyes, mood: full.mood, look: full.look, awake: full.awake, flushed: full.flushed, blink: ((time % 4.3) + 4.3) % 4.3 < 0.13 };
@@ -70,6 +66,7 @@ function drawGuy(look, pose, time, { a, b }) {
  * everything above it moves down one: a standing guy breathing out.
  */
 function stamp(ctx, p, dx, dy, waist = 0) {
+  if (ctx.stamp) { ctx.stamp(p.pixels, dx, dy, waist); return; }
   p.each((x, y, c) => {
     if (waist && y === waist) return;
     ctx.fillStyle = c;
@@ -160,15 +157,11 @@ export function createRenderer(ctx) {
     const him = drawGuy({ ...look, hat: scene.hat ?? hat }, { ...scene.pose, stuffed, busy: Boolean(scene.prop) && !scene.over }, time, tones);
     stamp(ctx, him, left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
     const hand = handOf(guy, scene.pose), p = new Pen(a, him);
-    if (scene.prop) p.at(scene.over || scene.pose.up ? 0 : guy.nudge, 0, () => scene.prop(p, tones, time));
+    // Close to him, but for what he throws his arms up at: that leaves them room.
+    if (scene.prop) p.at(scene.over ? 0 : scene.pose.up ? Math.round((guy.nudge + 4) / 2) : guy.nudge, 0, () => scene.prop(p, tones, time));
     if (scene.over) guy.hands(p, a);
-    if (scene.pose.reach) guy.arm(p, a, hand, breathingOut ? 1 : 0);   // in front of what it is on, and still there when he breathes
+    if (hand) guy.arm(p, a, hand, breathingOut ? 1 : 0);   // in front of what it is on, and still there when he breathes
     stamp(ctx, p, left, SCREEN.TOP + (scene.over ? bob : 0));
-    if (hand && !scene.pose.reach) {   // in the air, or at his chin, it goes where he goes
-      const q = new Pen(a, him);
-      q.at(scene.pose.chin ? scene.pose.head?.[0] || 0 : 0, 0, () => guy.arm(q, a, hand, 0));
-      stamp(ctx, q, left + (scene.dx || 0), SCREEN.TOP + bob + jump, breathingOut ? guy.waist : 0);
-    }
     if (hatch >= 0 && hatch < HATCH_MS) {
       const p = new Pen(a);
       drawShell(p, hatch);
