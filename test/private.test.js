@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,14 @@ test("the one program it runs opens a chat in the Claude app", () => {
   assert.equal(runs.length, 3);
   for (const run of runs) assert.match(run, /^\[(?:'open'|'explorer\.exe'|'xdg-open'), address\]$/);
   assert.match(code(PLUGIN), /const address = linkTo\(card\.link\)/);
+});
+
+test("installing the plugin downloads nothing but the plugin", () => {
+  // Claude Code installs whatever a lock file lists, tools for working on the code too, and whatever the plugin itself depends on.
+  for (const lock of ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"]) assert.ok(!existsSync(join(ROOT, lock)), lock);
+  const { dependencies, optionalDependencies, devDependencies } = JSON.parse(text(join(ROOT, "package.json")));
+  assert.deepEqual([dependencies, optionalDependencies], [undefined, undefined]);
+  for (const version of Object.values(devDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/, "without a lock file a version has to be exact");
 });
 
 test("the plugin tells whoever installs it that it needs no website", () => {

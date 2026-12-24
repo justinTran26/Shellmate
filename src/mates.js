@@ -95,6 +95,12 @@ export function asTheyAre(mates, saved) {
   return now.some((mate, i) => mate !== mates[i]) ? now : mates;
 }
 
+/** The same cards, each mate as he was last saved: a look you change shows at once, and not when his own chat next says so. */
+export const asSaved = (cards, saved) => cards.map(card => { const found = card.mate && saved.find(one => one.id === card.mate); return found ? { ...card, look: found.look } : card; });
+
+/** `mates` with another look for one of them. One you have no more is not made anew. */
+export const restyled = (mates, id, look) => mates.map(mate => (mate.id === id ? { ...mate, look } : mate));
+
 /**
  * Where designing starts: the robot for your first, and after that a guy you
  * have fewest of, with a name of his own. Always as he comes, in his own colour
@@ -228,7 +234,9 @@ function minutesOf(card, now) {
 export function boardOf(cards, me, now) {
   const all = inOrder(cards, now).map(card => ({ ...card, at: 0, group: groupOf(card), minutes: minutesOf(card, now), isHere: card.id === me }));
   const chats = GROUPS.flatMap(group => all.filter(card => card.group === group));
-  return { chats: chats.slice(0, BOARD_MAX), more: Math.max(0, chats.length - BOARD_MAX) };
+  const shown = chats.slice(0, BOARD_MAX), here = chats.find(card => card.isHere);
+  if (here && !shown.includes(here)) shown.splice(-1, 1, here);   // however many there are, you can change the one who is here
+  return { chats: shown, more: chats.length - shown.length };
 }
 
 /** What a chat goes by: its title, or its project's name until it has one. */

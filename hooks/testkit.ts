@@ -59,14 +59,14 @@ export const inside = (node: unknown, type: string): Exclude<Drawn, string>[] =>
   return [...(one.type === type ? [one] : []), ...(one.children ?? []).flatMap(child => inside(child, type))]
 }
 
-type Trouble = { isStoreHeld?: boolean; slept?: number; noPanes?: boolean }
+type Trouble = { isStoreHeld?: boolean; slept?: number; noPanes?: boolean; during?: (call: string) => unknown }
 
 /** He may come without asking: for tests about what happens once he is there. */
 export const WELCOME = { when: 'always', mates: [BO] }
 
-/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. `trouble`, also for the test to change: whether another session is holding the store, for how long the computer has been asleep, and whether there is no place for a panel. */
+/** `context` is how full the context is. `store` is what the plugin finds in its store; `kept` is what is in it now, for the test to read or change. `transcript` is this chat's own: `text` is all that is in it. `chat` is what the app calls the chat, for the test to change: started again under another name it is a copy. `trouble`, also for the test to change: whether another session is holding the store, for how long the computer has been asleep, whether there is no place for a panel, and what else happens while the plugin waits for an answer (`during`). */
 export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {}, transcript, chat = { id: HERE }, trouble = {} }: { chat?: { id: string; session?: string }; trouble?: Trouble; surfaces?: RenderSurface[]; store?: Record<string, unknown>; context?: Record<string, unknown>; transcript?: { text: string } } = {}) {
-  const seen = { panes: 0, open: [] as string[], asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
+  const seen = { panes: 0, open: [] as string[], waiting: [] as string[], asked: 0, bytes: 0, ran: [] as (readonly string[])[], said: [] as string[], commands: [] as string[] }, kept: Record<string, unknown> = { ...store }, versions: Record<string, number> = {}
   const onSlept = ((event: string, ...rest: unknown[]) => (on as (...all: unknown[]) => unknown)(event, ...(event === 'clock.now' ? [() => ({ value: clock.now() + (trouble.slept ?? 0) })] : rest))) as unknown as On
   const clock: ReturnType<typeof mock.clock> = mock.clock(onSlept), versionOf = (key: string) => versions[key] ?? (key in kept ? 1 : 0)
   on('store.get', (_, e) => {
@@ -75,12 +75,14 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
     return { value: kept[e.key], ...(e.isVersioned && { version: versionOf(e.key) }) }
   })
   on('store.set', (_, e) => {
+    if (trouble.isStoreHeld) throw new Error('The store is held by another session.')
     const isSet = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
     if (isSet) { versions[e.key] = versionOf(e.key) + 1; kept[e.key] = JSON.parse(JSON.stringify(e.value)) }
 
     return { value: e.ifVersion === undefined ? undefined : { isSet, version: versionOf(e.key) } } as never
   })
   on('store.delete', (_, e) => {
+    if (trouble.isStoreHeld) throw new Error('The store is held by another session.')
     const isDeleted = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
     if (isDeleted) { delete kept[e.key]; delete versions[e.key] }
 
@@ -90,7 +92,7 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   on('command.register', (_, e) => { seen.commands.push(e.name); return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.surfaces', () => ({ value: surfaces }))
-  on('session.root', () => ({ value: '/work/shop' }))
+  on('session.root', async () => { await trouble.during?.('session.root'); return { value: '/work/shop' } })
   on('session.id', () => ({ value: chat.session ?? 'me' }))
   on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { tokens: 100000, window: 200000, ...context } } }))
   on('session.info', () => ({ value: { transcriptPath: transcript ? '/chats/me.jsonl' : '', platform: 'macos' } }))
@@ -101,12 +103,16 @@ export function engine(on: On, { surfaces = ['desktop'], store = {}, context = {
   on('ui.toast', (_, e) => { seen.said.push(String(e.text)); return { value: undefined } as never })
   on('ui.open', (_, e) => {
     seen.panes += 1
-    if (!trouble.noPanes) seen.open.push(e.id)
+    ;(trouble.noPanes ? seen.waiting : seen.open).push(e.id)   // one without a place is kept waiting for it
 
     return { value: { isPlaced: !trouble.noPanes } } as never
   })
-  on('ui.close', (_, e) => { seen.open = seen.open.filter(id => id !== e.id); return { value: undefined } as never })
-  on('ui.panes', () => ({ value: seen.open.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }))
+  on('ui.close', (_, e) => { for (const list of ['open', 'waiting'] as const) seen[list] = seen[list].filter(id => id !== e.id); return { value: undefined } as never })
+  on('ui.panes', async () => {
+    await trouble.during?.('ui.panes')
+
+    return { value: [...seen.open, ...seen.waiting].map((id, i) => ({ id, title: id, isShown: i < seen.open.length, isFocused: false, isPlaced: i < seen.open.length })) } as never
+  })
   on('tool.call', (_, e) => { if (e.tool === 'AskUserQuestion') seen.asked += 1; return { result: { stdout: 'fine', stderr: '' } } })
 
   return { seen, clock, kept }

@@ -45,7 +45,7 @@ your machine:
   "shellmate" by itself, or a `/shellmate` command with a capital letter in it, is
   taken as a call for your mate and does not reach Claude. Every other message is
   handed on as it is. With the conversation it keeps your answer
-  in that chat: "no", or an id it made up for the mate you brought in, and the
+  in that chat: that you closed it, or an id it made up for the mate you brought in, and the
   app's id for the chat (or the session's, where the app gives none), so that a
   copy of the chat asks you anew. In its
   own store, a file in your Claude Code folder, it keeps when to ask you (and
@@ -54,9 +54,9 @@ your machine:
   session is in use, it also keeps a card there so that your other sessions can
   show its mate: his look, his mood and his energy, whether he is stuffed or has
   a costume on, how many helpers are out, the name of the project's folder, the
-  chat's title as the app shows it, the app's id for the chat, when you last
-  used it, when it was last busy and since when it has needed you, and what he is
-  doing in a few words, such as "Running the tests", with the name of the tool.
+  chat's title as the app shows it, the app's id for the chat, when he came, when
+  you last used it, when it was last busy and since when it has needed you, whether
+  you closed Shellmate there, and what he is doing in a few words, such as "Running the tests", with the name of the tool.
   Never a prompt, a file, a command or its output, though a title may be made from
   what you asked. Of a question that Claude asks you, or of its asking for your
   OK, the card says only that, in words that are always the same, such as "Asked
@@ -71,8 +71,8 @@ your machine:
   most. So is the time you went to another chat from the dashboard, for the
   dashboard to open there too. Under each mate's id is the app's id for the chat
   he is in, until he leaves it or it ends.
-- The dashboard is a panel in the Claude app, drawn from those same cards and
-  nothing more. It is not a web page: it has no address, no server and no port,
+- The dashboard is a panel in the Claude app, drawn from those same cards and the
+  mates you designed, and nothing more. It is not a web page: it has no address, no server and no port,
   and no browser is involved.
 - The plugin has no way to reach the network. Claude Code gives a plugin only what
   it asks for by name, and `test/private.test.js` holds the whole list of what this

@@ -42,8 +42,9 @@ running the tests, who is done, and who is waiting for you.
   still on.
 - **A dashboard, if you want it.** `/shellmate-dashboard` opens a panel beside the
   chat with every one of them: who needs you and for what, who is at work, who is
-  done, and since when. It is part of the Claude app, not a web page. While it is
-  open the row makes way for it: it is one or the other.
+  done, and since when. You can do all you do in the row from there too, and change
+  the mates in your other chats. It is part of the Claude app, not a web page. While
+  it is open the row makes way for it: it is one or the other.
 - **Nothing to manage.** Chats that have been quiet for 15 minutes leave the others'
   rows by themselves, and come back when you use them. Your mate stays in his own
   chat and sleeps.
@@ -98,6 +99,13 @@ To remove it:
 claude plugin uninstall shellmate@shellmate
 ```
 
+```bash
+claude plugin marketplace remove shellmate
+```
+
+Your mates are kept, in case you come back. To be rid of them too, delete the files whose
+names begin with `shellmate_` in `~/.claude/plugins/store`.
+
 </details>
 
 ## Use it
@@ -115,8 +123,9 @@ claude plugin uninstall shellmate@shellmate
 Click his name to change his look, swap him for another, or send him home, and
 **Cancel** if you change your mind. The others step aside while you are at it. **All
 chats** is there too: it opens the dashboard. Click a chat on it to go there, and the
-dashboard comes along; close it like any other panel, and the row is back. If you would
-rather type:
+dashboard comes along. **Edit** beside a chat changes its mate without leaving the
+dashboard; beside the chat you are in, it opens the same choices as his name does. Close
+the dashboard like any other panel, and the row is back. If you would rather type:
 
 | Command | What it does |
 |---|---|
@@ -143,7 +152,7 @@ It keeps a small file in your Claude Code folder: the mates you designed, and,
 while a chat is in use, a card so that your other chats can show it. The card has
 the chat's title, its project folder's name and a few words such as "Running the
 tests". It never holds your prompts, files, commands or their output. The dashboard
-is drawn from those cards, inside the Claude app, and from nothing else. When Claude
+is drawn from those cards and your mates, inside the Claude app, and from nothing else. When Claude
 ends a turn with a question, he shows it in that chat only, until you write again.
 [SECURITY.md](SECURITY.md) has the full list, and says how to report a problem.
 
@@ -184,7 +193,7 @@ nothing goes on until you write in that chat. It waits in the row for up to five
 had last.
 
 **Why is a chat not on the dashboard?** You sent its mate home, nothing has happened
-there for 15 minutes, or it runs in the cloud. A chat you closed Shellmate in is there
+there for 15 minutes, or it runs in the cloud. The chat you are in is always there. A chat you closed Shellmate in is there
 as an egg once there is work in it. A chat that was open before you updated Shellmate
 shows up as it did, but to see the dashboard in it, type `/reload-plugins` there first.
 

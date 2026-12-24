@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_APPEARANCE, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { DETAIL_MAX } from "../src/labels.js";
-import { BOARD_MAX, FRESH_MS, HOMES_MAX, LOW, MATES_MAX, NAMED_MAX, NARROW, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asTheyAre, boardOf, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, mayGo, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from "../src/mates.js";
+import { BOARD_MAX, FRESH_MS, HOMES_MAX, LOW, MATES_MAX, NAMED_MAX, NARROW, OTHERS_MAX, REST_MS, ROOM, STUCK_MS, asSaved, asTheyAre, boardOf, callersIn, cardOf, choicesIn, crowd, draftFor, homeOf, isAsked, isDone, mayGo, isStuck, lastUses, lineUp, linkTo, moveIn, offers, readCard, readMates, restAfter, restyled, standIn, stillOut } from "../src/mates.js";
 
 const mate = (id, homes = [], look = {}) => ({ id, homes, look: { ...DEFAULT_APPEARANCE, ...look } });
 const scene = { state: "working", tool: "Bash", variant: "test", settled: false, hatching: false, babies: 0, mood: 1, energy: 1, fullness: 0.4, label: "Running the tests", detail: "npm test -- secret", needsYou: false };
@@ -297,6 +297,15 @@ test("the dashboard stays the same until you would see a difference, and does no
   const many = Array.from({ length: BOARD_MAX + 3 }, (_, i) => seenAt("c" + i));
   assert.deepEqual([boardOf(many, "me", LATER).chats.length, boardOf(many, "me", LATER).more], [BOARD_MAX, 3]);
   assert.deepEqual(boardOf([], "me", LATER), { chats: [], more: 0 });
+  const mine = boardOf([...many, seenAt("me", { quiet: LATER - 9 * MIN }, OVER)], "me", LATER);
+  assert.deepEqual([mine.chats.length, mine.more, mine.chats.at(-1).isHere], [BOARD_MAX, 4, true], "you can always get at the mate who is here");
+});
+
+test("a look you change shows on every card of his at once, and makes nobody anew", () => {
+  const saved = [mate("ma"), mate("mb")], look = { ...DEFAULT_APPEARANCE, name: "Pippa", hat: "cowboy" }, now = restyled(saved, "ma", look);
+  assert.deepEqual(now, [{ ...saved[0], look }, saved[1]]);
+  assert.deepEqual(restyled(saved, "gone", look), saved);
+  assert.deepEqual(asSaved([card("a"), card("b"), card("c"), card("d", { mate: "" })], now).map(c => c.look.name), ["Pippa", ...new Array(3).fill(DEFAULT_APPEARANCE.name)]);
 });
 
 test("a card of a version that did not say since when he waits is still good", () => {

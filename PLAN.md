@@ -117,9 +117,10 @@ versions:
 
 - **You design him.** Nobody is made up for you. The first thing the plugin
   offers is the designer.
-- **No side pane.** A plugin can ask for a pane's small form, but the app may
-  seat it at full size beside the chat, and one mate is not worth that.
-  Everything is in the band above the message box.
+- **The band, or a panel if you ask for it.** Everything is in the band above the
+  message box. A panel beside the chat takes a lot of room, so it only ever opens when
+  you ask for it. It shows every chat, can do all that the band can, and takes its place
+  while it is open.
 - **Nothing to manage.** With a thousand chats open you see the few that matter:
   those that need you, then those that ended with a question, then those an error
   stopped, then those at work, then those that finished last, and a count of the
@@ -129,8 +130,9 @@ versions:
   goes when a chat has been quiet for 15 minutes, and is back when you use it. You
   can send another chat's mate home as soon as he is done, but never have to. A new
   idea that needs tidying up after is not worth it.
-- **The row stays.** The other chats are in sight whatever else is open: the
-  question, the designer, or nothing at all where you have sent your mate home.
+- **All or nothing.** The question, or your mate with the others beside him, or nothing
+  at all where you closed it. The others step aside only while his menu is open, or the
+  designer, and are back when it closes.
 - **One mate, one chat.** He is in the chat you used him in last, and leaves the
   one before it, even in the middle of its work. A mate who is in no chat then
   takes over that work, so that it stays in sight. If there is none, the chat is
@@ -150,12 +152,13 @@ versions:
 What the band keeps to, however wide the window is:
 
 - **One thing, one button.** All of a chat lights up as one when you point at it.
-  Only "Send home" lies over it, on a mate who is done, and lights up by itself.
+  "Send home", on a mate who is done, stands beside it and lights up by itself. Nothing
+  that lights up lies over anything else.
 - **Nobody is pushed about.** Every mate has a fixed place, which depends on how
   many there are and never on what they say. The count of the rest is always on the
   same line as they are.
-- **No line is wasted.** Where the others do not fit beside yours, they go under him
-  and get the whole line.
+- **One row.** Where the others do not all fit beside yours, those who matter most are
+  there and the rest are counted.
 - **What ends a job is in sight.** The app shows about 16 lines of the band and
   scrolls the rest, so Save is above the choices, not after them.
 
@@ -182,7 +185,6 @@ Next, in this order:
 
 1. One set of pets: the page's builder and the plugin share looks.
 2. A picture in the terminal, which draws cells of colour and not SVG.
-3. Publishing, so that others can install it with one line.
 
 ## 3. Data sources
 

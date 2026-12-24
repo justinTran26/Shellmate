@@ -1,5 +1,6 @@
 {
   "name": "shellmate",
+  "description": "Shellmate, a pixel pet for Claude Code.",
   "owner": { "name": "The Shellmate contributors" },
   "plugins": [
     {

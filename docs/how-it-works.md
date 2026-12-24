@@ -147,6 +147,7 @@ src/
 hooks/           the plugin: register.tsx connects Claude Code to the engine in src/, and
                  *.test.tsx, with testkit.ts, are its tests
 types/           what the plugin keeps while a session runs
+concepts/        drafts of the guys, from when they were chosen: nothing uses them
 .claude-plugin/  the plugin's name, its icon, made by scripts/shots.js, and the listing it is installed from
 scripts/
   serve.js       the local server behind npm start, standard library only
@@ -194,7 +195,11 @@ menu is open, or what you opened from it. Under a mate's id the store says
 which chat he is in (`in:`), and the chat you used him in last writes it: that is how
 one that has been quiet for hours still knows that he has gone elsewhere, and asks
 whether he should come back. The row and the dashboard are never both open: the row is
-left out while `board` has a value, and whatever opens in the row closes the panel.
+left out while `board` has a value, and `/shellmate`, which asks for the row, closes the
+panel. So the panel has all that the row has: whatever `view` says is open is drawn there,
+by the same functions. The designer and the list of your other mates take the place of the
+chats, a question stands above them, and his menu under the chat you are in. Close the
+panel in the middle of it, and it goes on in the row.
 
 The plugin's dashboard is a panel of the app (a `Pane`), opened by
 `/shellmate-dashboard` or from his menu, and never by itself. It shows the cards
@@ -202,7 +207,10 @@ every session writes for the others anyway: `boardOf` in `src/mates.js` sorts th
 and `seeBoard` in `hooks/register.tsx` keeps the result in the session's state, once a
 second while the panel is open. Times are in whole minutes there, and nothing in it
 says when a card was written, so that it is only drawn again when you would see a
-difference. A panel belongs to one chat. When you go to another from it, a key of the
+difference. The chat you are in is always on it, however long it has been quiet. A look
+you give a mate who is in another chat (`restyle`) only changes the list of mates in the
+store: he stays there, and that chat sees it when it next looks around, within a second
+or so. A panel belongs to one chat. When you go to another from it, a key of the
 store says so (`panel:` and that session's id), and that chat opens its own, if it sees
 the key within a few seconds. The first twelve chats move and the rest stand still.
 The browser's dashboard (`dashboard.js`) is a different thing.

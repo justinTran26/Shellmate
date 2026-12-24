@@ -30,11 +30,15 @@ describe('the dashboard', () => {
     expect(seen.open).toEqual([BOARD, BOARD])
   })
 
-  test('says so where there is no place for it', async ($, on) => {
+  test('says so where there is no place for it, and the row stays', async ($, on) => {
     const { clock } = engine(on, { store: WELCOME, trouble: { noPanes: true } })
     await $.session.start(START)
     await clock.settle()
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await run($, 'shellmate-dashboard')).toMatchObject({ text: 'This window has no room for a panel. The dashboard opens in the Claude desktop app.' })
+    await clock.advance(3000)
+    expect(await band.find({ key: 'menu' })).toBeDefined()
+    await band.unmount()
   })
 
   test('sorts your chats by who needs you, and says since when', async ($, on) => {
@@ -46,18 +50,18 @@ describe('the dashboard', () => {
     const ui = await $.ui.mount(PANE)
     expect(words(await ui.drawn()).filter(word => word.trim())).toEqual([
       'All your chats',
-      'Needs you', '1', 'Chat asks', '2 min', 'asks ·', 'Wants your OK to run a command',
-      'Working', '1', 'Chat busy', '6 min', 'busy ·', 'Running the tests',
-      'Done', '1', 'Chat done', '4 min ago', 'done ·', 'Done', 'Send home',
-      'Ready', '1', 'shop', 'This chat', 'Bo ·', expect.any(String),
+      'Needs you', '1', 'Chat asks', '2 min', 'asks ·', 'Wants your OK to run a command', 'Edit',
+      'Working', '1', 'Chat busy', '6 min', 'busy ·', 'Running the tests', 'Edit',
+      'Done', '1', 'Chat done', '4 min ago', 'done ·', 'Done', 'Edit', 'Send home',
+      'Ready', '1', 'shop', 'This chat', 'Bo ·', expect.any(String), 'Edit',
     ])
-    // One for each chat but this one, which you are in already.
-    expect(buttons(await ui.drawn())).toEqual(['go:asks', 'go:busy', 'go:done', 'off:done'])
+    // One for each chat but this one, which you are in already, and one to change each mate.
+    expect(buttons(await ui.drawn())).toEqual(['go:asks', 'edit:asks', 'go:busy', 'edit:busy', 'go:done', 'edit:done', 'off:done', 'edit:me'])
     trouble.slept += 3 * MIN
     Object.assign(kept['out:busy'] as object, { at: T + 3 * MIN })   // still at it, unlike the other two
     await clock.advance(WAKING_MS + 2000)
     expect(words(await ui.drawn())).toContain('9 min')
-    expect(buttons(await ui.drawn())).toEqual(['go:busy'])
+    expect(buttons(await ui.drawn())).toEqual(['go:busy', 'edit:busy', 'edit:me'])   // this chat stays, however quiet it is
     await ui.unmount()
   })
 
@@ -68,10 +72,12 @@ describe('the dashboard', () => {
     await run($, 'shellmate-dashboard')
     const ui = await $.ui.mount(PANE)
     await clock.advance(10000)
-    const before = JSON.stringify(await ui.drawn())
+    // Your own mate goes by the real clock and not by the test's: on a slow computer he may be done hatching in between, so look at the other one.
+    const seen = async () => { const tree = await ui.drawn(); return [words(tree).slice(0, 8), inside(tree, 'Svg')[0]!.props['source']] }, before = await seen()
+    expect(before[0]).toContain('Chat a')
     kept['out:a'] = { ...(kept['out:a'] as object), at: T + 11000 }   // he is still there, and says so
     await clock.advance(5000)
-    expect(JSON.stringify(await ui.drawn())).toEqual(before)
+    expect(await seen()).toEqual(before)
     await ui.unmount()
   })
 
@@ -149,7 +155,28 @@ describe('the dashboard', () => {
     await terminal.unmount()
   })
 
-  test('lets you bring one in where this chat has none, and asks who in the row', async ($, on) => {
+  test('gives the row back, also when it goes in the middle of being filled', async ($, on) => {
+    let step = ''
+    const during = async (call: string) => {
+      if (step === 'look' && call === 'ui.panes') step = 'fill'
+      else if (step === 'fill') { step = 'gone'; await run($, 'shellmate') }
+    }
+    on('classic.UserPromptSubmit', () => ({}))
+    const { clock, seen } = engine(on, { store: WELCOME, trouble: { during } })
+    await $.session.start(START)
+    await clock.settle()
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await run($, 'shellmate-dashboard')
+    await clock.advance(2000)
+    await $.classic.UserPromptSubmit({ prompt: 'go' })   // so that there is something new on it
+    step = 'look'
+    await clock.advance(3000)
+    expect([step, seen.open]).toEqual(['gone', []])
+    expect(await band.find({ key: 'menu' })).toBeDefined()
+    await band.unmount()
+  })
+
+  test('lets you bring one in where this chat has none, and asks who right there', async ($, on) => {
     const { clock, seen } = engine(on, { store: { mates: [BO], ...other('a') }, trouble: { slept: T } })
     on('classic.UserPromptSubmit', () => ({}))
     await $.session.start(START)
@@ -164,8 +191,13 @@ describe('the dashboard', () => {
     const ui = await $.ui.mount(PANE)
     expect(buttons(await ui.drawn())).toContain('bring-here')
     await ui.press({ key: 'bring-here' })
-    expect(seen.open).toEqual([])
-    expect(await band.find({ key: 'yes' })).toBeDefined()
+    expect(buttons(await ui.drawn())).toEqual(['yes', 'other', 'always', 'close', 'go:a', 'edit:a'])
+    expect([seen.open, await band.find({ type: 'Button' })]).toEqual([[BOARD], undefined])   // not in the row as well
+    await ui.press({ key: 'close' })
+    expect(buttons(await ui.drawn())).toEqual(['bring-here', 'go:a', 'edit:a'])
+    await ui.press({ key: 'bring-here' })
+    await ui.press({ key: 'yes' })
+    expect(buttons(await ui.drawn())).toEqual(['go:a', 'edit:a', 'edit:me'])
     await ui.unmount()
     await band.unmount()
   })
@@ -192,8 +224,133 @@ describe('the dashboard', () => {
     const ui = await $.ui.mount(PANE)
     await ui.press({ key: 'off:a' })
     await clock.advance(2000)
-    expect(buttons(await ui.drawn())).toEqual([])
+    expect(buttons(await ui.drawn())).toEqual(['edit:me'])
     expect(kept['home:a']).toEqual(expect.any(Number))
+    await ui.unmount()
+  })
+
+  test('has all you can do with your own mate, and stays open', async ($, on) => {
+    const { clock, kept, seen } = engine(on, { store: { ...WELCOME, mates: [{ id: 'zed', homes: [], look: { ...LOOK, name: 'Zed' } }, BO], ...other('a') }, trouble: { slept: T } })
+    await $.session.start(START)
+    await clock.settle()
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE), list = ['go:a', 'edit:a', 'edit:me'], has = async () => buttons(await ui.drawn()), names = () => (kept['mates'] as { look: { name: string } }[]).map(one => one.look.name)
+    expect(await has()).toEqual(list)
+    await ui.press({ key: 'edit:me' })
+    expect(await has()).toEqual([...list, 'edit', 'swap', 'hide', 'cancel'])
+    await ui.press({ key: 'cancel' })
+    expect(await has()).toEqual(list)
+
+    await ui.press({ key: 'edit:me' })
+    await ui.press({ key: 'edit' })
+    expect(words(await ui.drawn())).toContain("Change Bo's look")
+    expect(words(await ui.drawn())).not.toContain('All your chats')
+    await ui.press({ key: 'back' })
+    expect([await has(), names()]).toEqual([list, ['Zed', 'Bo']])
+    await ui.press({ key: 'edit:me' })
+    await ui.press({ key: 'edit' })
+    await ui.input({ key: 'name', text: 'Bob', kind: 'change' })
+    await ui.press({ key: 'done' })
+    expect([await has(), names()]).toEqual([list, ['Zed', 'Bob']])
+    expect(words(await ui.drawn())).toContain('Bob ·')
+
+    await ui.press({ key: 'edit:me' })
+    await ui.press({ key: 'swap' })
+    await ui.press({ key: 'bring:zed' })
+    expect(await has()).toEqual(list)
+    expect(words(await ui.drawn())).toContain('Zed ·')
+
+    await ui.press({ key: 'edit:me' })
+    await ui.press({ key: 'hide' })
+    await clock.advance(5000)
+    expect(await has()).toEqual(['go:a', 'edit:a', 'bring-here'])
+    expect(seen.open).toEqual([BOARD])
+    await ui.unmount()
+  })
+
+  test('goes on in the row with what was open, when you close it in the middle', async ($, on) => {
+    const { clock, seen } = engine(on, { store: { ...WELCOME, ...other('a') }, trouble: { slept: T } })
+    await $.session.start(START)
+    await clock.settle()
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE)
+    await ui.press({ key: 'edit:a' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await ui.unmount()
+    seen.open.length = 0
+    await clock.advance(1500)
+    expect(words(await band.drawn())).toContain("Change a's look")
+    await band.press({ key: 'back' })
+    expect(await band.find({ key: 'menu' })).toBeDefined()
+    await band.unmount()
+  })
+
+  test('brings back the one you sent home from another chat', async ($, on) => {
+    const { clock, kept } = engine(on, { store: WELCOME })
+    await $.session.start(START)
+    await clock.advance(5000)
+    await run($, 'shellmate-dashboard')
+    kept['home:me'] = clock.now()
+    await clock.advance(5000)
+    const ui = await $.ui.mount(PANE)
+    expect(buttons(await ui.drawn())).toEqual(['bring-here'])
+    await ui.press({ key: 'bring-here' })
+    expect(buttons(await ui.drawn())).toEqual(['edit:me'])
+    await ui.unmount()
+  })
+
+  test('lets you out of the list of your other mates without taking yours from his work', async ($, on) => {
+    const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [{ id: 'zed', homes: [], look: { ...LOOK, name: 'Zed' } }, BO] } })
+    await $.session.start(START)
+    await clock.advance(3000)
+    kept['in:bo'] = 'local_there'
+    await clock.advance(5000)
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE)
+    await ui.press({ key: 'other' })
+    expect(buttons(await ui.drawn())).toEqual(['design', 'keep', 'bring:zed', 'close'])
+    await ui.press({ key: 'close' })
+    expect(buttons(await ui.drawn())).toContain('yes')
+    expect(kept['in:bo']).toBe('local_there')
+    await ui.unmount()
+  })
+
+  test('never shows for a moment how it was before', async ($, on) => {
+    let look: (() => Promise<void>) | null = null, isLooking = false
+    const during = async () => { if (!look || isLooking) return; isLooking = true; try { await look() } finally { isLooking = false } }
+    const { clock } = engine(on, { store: { ...WELCOME, mates: [{ id: 'zed', homes: [], look: { ...LOOK, name: 'Zed' } }, BO] }, trouble: { during } })
+    await $.session.start(START)
+    await clock.advance(3000)
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE), seen: string[] = []
+    await ui.press({ key: 'edit:me' })
+    await ui.press({ key: 'swap' })
+    look = async () => { const there = words(await ui.drawn()); if (there.includes('All your chats')) seen.push(there.find(word => / ·$/.test(word)) ?? 'nobody') }
+    await ui.press({ key: 'bring:zed' })
+    await look()
+    expect([...new Set(seen)]).toEqual(['Zed ·'])
+    look = null
+    await ui.unmount()
+  })
+
+  test("changes another chat's mate too, who stays where he is", async ($, on) => {
+    const PIP = { id: 'pip', homes: [], look: { ...LOOK, name: 'Pip' } }
+    const { clock, kept } = engine(on, { store: { ...WELCOME, mates: [PIP, BO], ...other('a', { mate: 'pip', look: PIP.look }) }, trouble: { slept: T } })
+    await $.session.start(START)
+    await clock.settle()
+    await run($, 'shellmate-dashboard')
+    const ui = await $.ui.mount(PANE)
+    await ui.press({ key: 'edit:a' })
+    expect(words(await ui.drawn())).toContain("Change Pip's look")
+    await ui.input({ key: 'name', text: 'Pippa', kind: 'change' })
+    await ui.press({ key: 'part:hat' })
+    await ui.press({ key: 'hat:cowboy' })
+    await ui.press({ key: 'done' })
+    expect(buttons(await ui.drawn())).toEqual(['go:a', 'edit:a', 'edit:me'])
+    expect(words(await ui.drawn())).toContain('Pippa ·')   // at once, though his chat has not said so yet
+    expect(kept['mates']).toEqual([{ ...PIP, look: { ...PIP.look, name: 'Pippa', hat: 'cowboy' } }, expect.objectContaining({ id: BO.id })])
+    expect([kept['in:pip'], (kept['out:me'] as { mate: string }).mate]).toEqual([undefined, BO.id])
     await ui.unmount()
   })
 
@@ -208,6 +365,7 @@ describe('the dashboard', () => {
     await clock.advance(2000)
     expect(kept['when']).not.toEqual('never')
     expect(words(await ui.drawn())).toContain('Chat a')
+    expect(buttons(await ui.drawn())).toContain('yes')   // on again, it asks here as it does in every other chat
     await ui.unmount()
   })
 
@@ -218,6 +376,8 @@ describe('the dashboard', () => {
     await run($, 'shellmate-dashboard')
     const ui = await $.ui.mount(PANE)
     expect(words(await ui.drawn())).toContain('Once you have a Shellmate, your chats show up here, and what each one is doing.')
+    expect(buttons(await ui.drawn())).toEqual(['design', 'never', 'close'])   // as in the row
+    await ui.press({ key: 'close' })
     expect(buttons(await ui.drawn())).toEqual(['design'])
     await ui.unmount()
   })
@@ -259,7 +419,7 @@ describe('the dashboard', () => {
     expect(inside(tree, 'Svg').length).toEqual(surface === 'terminal' ? 0 : 2)
     expect(inside(tree, 'Button').flatMap(button => inside(button, 'Svg'))).toEqual([])
     expect(words(tree).join(' ')).toMatch(/Chat a.*Running the tests/)
-    expect(buttons(tree)).toEqual(surface === 'terminal' ? [] : ['go:a'])
+    expect(buttons(tree)).toEqual(surface === 'terminal' ? [] : ['go:a', 'edit:a', 'edit:me'])
     await ui.unmount()
   })
 })

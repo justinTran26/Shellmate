@@ -406,7 +406,7 @@ export const PLUGIN = Object.freeze({
   designing: "Design your Shellmate", editing: name => "Change " + name + "'s look",
   name: "Name", chosen: label => label + ", chosen", surprise: "Surprise me", back: "Back", cancel: "Cancel", hatch: "Hatch", save: "Save",
   preview: "What your Shellmate looks like so far", egg: "An egg, waiting",
-  menu: (name, isOpen) => name + (isOpen ? ": hide what you can do" : ": show what you can do"), edit: "Change look", swap: "Swap", hide: "Send home", fullness: "Context used",
+  menu: (name, isOpen) => name + (isOpen ? ": hide what you can do" : ": show what you can do"), edit: "Change look", editOne: "Edit", swap: "Swap", hide: "Send home", fullness: "Context used",
   needsYou: "Needs you", mine: (name, needsYou) => (needsYou ? name + " needs you" : name), line: (name, label) => name + ": " + label,
   others: "In other chats", who: name => name + " ·",
   moreChats: (count, needing, isOpen) => `${count} more ${count === 1 ? "chat" : "chats"}${needing ? `, ${needing} ${needing === 1 ? "needs" : "need"} you` : ""}: ${isOpen ? "hide them" : "show them"}`,

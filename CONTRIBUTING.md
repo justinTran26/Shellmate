@@ -52,7 +52,7 @@ folder, and bring it over in one go. Chats that are open keep the version they
 began with until you type `/reload-plugins` there.
 
 The tests are the `hooks/*.test.tsx` files, one for each subject, since files
-run side by side. Run them with nothing else going on: each has five seconds, and
+run side by side. Run them with nothing else going on: most have five seconds, and
 on a busy computer that is not enough. What they share, a stand-in for Claude Code, is in
 `hooks/testkit.ts`.
 
@@ -94,7 +94,8 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   (`src/mates.js`): words of our own, never what was asked, typed or run.
 - **No dependencies at run time, and no build step.** The app is plain
   JavaScript modules that the browser loads as they are. Development tools
-  (the linter) are the only packages.
+  (the linter) are the only packages, and there is no lock file: Claude Code would
+  download all that is in it for everybody who installs the plugin.
 - **Only `src/main.js`, `src/builder.js`, `src/dashboard.js` and
   `src/popout.js` touch the page.** Everything else is plain logic that also runs in Node, so it can be tested without a
   browser. The linter fails if `document`, `window` or any other page global

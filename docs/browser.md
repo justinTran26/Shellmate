@@ -193,11 +193,12 @@ Nothing leaves your machine. In detail:
   and no further.
 - The server keeps none of it on disk and passes on only what the pet
   needs: the name of the project's folder, which tool, a shortened file path
-  or command for the caption and the log, whether it worked. Your prompts and the agent's words are not
-  passed on at all, only the fact that there was one. The one exception is a
-  question you are being asked, and only if you turned answering on: the page
-  is shown the whole request (for an edit, that includes the text), or the
-  question and its options.
+  or command for the caption and the log, whether it worked. Your prompts and the
+  agent's words are not passed on, only the fact that there was one. The one
+  exception is what you are being asked. When a reply ends with a question, the page
+  gets that question, for the pet to say it. And if you turned answering on, the page
+  is shown the whole request (for an edit, that includes the text), or the question
+  and its options.
 - Hooks do not carry token counts, so the server reads them from the
   session's transcript file. It reads only the numbers, and only from files
   inside Claude Code's own folder.
@@ -217,8 +218,8 @@ Nothing leaves your machine. In detail:
 npm run live:uninstall
 ```
 
-This shows the entries it will remove (only its own: your other hooks and
-settings are not touched), asks, removes them, and deletes the secret. If
+This says how many entries it will remove, and from which file (only its own: your
+other hooks and settings are not touched), asks, removes them, and deletes the secret. If
 you installed into a project's settings file, pass the same `--settings`.
 
 If you stop the server and leave the hooks installed, Claude Code keeps

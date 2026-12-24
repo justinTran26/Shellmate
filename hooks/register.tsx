@@ -20,7 +20,7 @@ import { NAME_MAX, PARTS, cleanName, normalizeAppearance, randomAppearance, with
 import { Film } from '../src/film.js'
 import { COMMAND_WORDS, DONE, PLUGIN } from '../src/labels.js'
 import { isByItself, overIn, projectName } from '../src/live.js'
-import { BEAT_MS, GROUPS, LOW, NAMED_MAX, NOBODY, ROOM, STALE_MS, asTheyAre, boardOf, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, mayGo, moveIn, offers, readCard, readMates, restAfter, standIn, stillOut } from '../src/mates.js'
+import { BEAT_MS, GROUPS, LOW, NAMED_MAX, NOBODY, ROOM, STALE_MS, asSaved, asTheyAre, boardOf, callersIn, cardOf, chatOf, choicesIn, crowd, draftFor, hasLeft, homeOf, isAsked, isDone, isStuck, lastUses, lineUp, linkTo, mayGo, moveIn, offers, readCard, readMates, restAfter, restyled, standIn, stillOut } from '../src/mates.js'
 import { GOES_ON, GOODBYE_MS, PanelPet, goodbye } from '../src/panel.js'
 import { chatTitle } from '../src/parser.js'
 import { SCREEN } from '../src/render.js'
@@ -40,6 +40,8 @@ const TAIL = 65536
 const SCALE = { mine: 1.5, other: 1 }
 /** How big he is while you design him: as big as leaves the choices beside him on one line, from this many cells on. */
 const PREVIEW = [[90, 2], [60, 1.5], [0, 1]] as const
+/** Narrower than this, in cells, the choices are under him and not beside him. */
+const BESIDE_HIM = 60
 /** Said to the drawing's element and not in the drawing, so that one drawing does for every size. */
 const sized = (scale: number) => ({ width: SCREEN.W * scale, height: SCREEN.H * scale })
 /** Prompts that are yours: typed here, in the desktop app or on your phone. Not another session's, or a plugin's. */
@@ -94,6 +96,7 @@ let used = 0                   // when you last wrote here, or brought him in
 let isAway = false             // used in another chat since: he is there until this one is used again
 let placedAs = ''              // what this chat goes by where it is written down that he is in it
 let settling: Promise<unknown> = Promise.resolve()   // until that is written
+let closes = 0                 // how often you have closed it here, for whoever is just on his way in to notice
 let isOff = false              // turned off, here or in another session
 let drawn = ''                 // what is on screen, to tell whether anything changed
 let leaving = 0                // when he has finished waving goodbye; 0 when nobody is going
@@ -153,6 +156,9 @@ async function changeMates($: EngineInterface, change: (mates: Mate[]) => Mate[]
   $.ui.log(PLUGIN.notSaved)
 }
 
+/** What can wait: when another session is holding the store just now, the next look around does it. */
+const orNext = async (job: Promise<unknown>) => { try { await job } catch { /* as above */ } }
+
 /** Clear something away that nobody keeps up any more. It may just have been written again, since every session wakes at once after a night's sleep: so look once more, and leave it if it has moved on. */
 async function drop($: EngineInterface, key: string, isOld: (value: unknown) => boolean) {
   try {
@@ -165,14 +171,14 @@ const writtenAt = (card: unknown) => (card as { at?: unknown } | null | undefine
 
 /** The cards of every session, this one's too, but for those you have sent home. Those left behind by a session that is long gone are cleared away. */
 async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
-  const cards: Card[] = [], sent = new Map<string, number>(), isOld = (at: unknown) => !(now - Number(at) < STALE_MS)
+  const me = await $.session.id(), cards: Card[] = [], sent = new Map<string, number>(), isOld = (at: unknown) => !(now - Number(at) < STALE_MS)
   for (const key of await $.store.keys()) {
     const kind = [CARD, EGG_CARD, SENT, CALLED].find(one => key.startsWith(one))
     if (!kind) continue
     const id = key.slice(kind.length), value = await $.store.get(key)
     if (kind === CALLED) {
       if (isOld(value)) await drop($, key, isOld)
-      else if (id === (await $.session.id())) calledAt = Number(value)
+      else if (id === me) calledAt = Number(value)
       continue
     }
     if (kind === SENT) {
@@ -183,7 +189,8 @@ async function loadCards($: EngineInterface, now: number): Promise<Card[]> {
       continue
     }
     const card = readCard(id, value) as Card | null
-    if (card && !isOld(card.at)) cards.push(card)
+    const isBefore = card && link && card.link === link && id !== me   // this very chat, under the id it had before it was cleared: not another one he is in
+    if (card && !isOld(card.at)) { if (!isBefore) cards.push(card) }
     else if (isOld(writtenAt(value))) await drop($, key, latest => isOld(writtenAt(latest)))   // a newer version may write cards that this one cannot read: those stay
   }
 
@@ -220,19 +227,26 @@ async function release($: EngineInterface, id: string) {
 /** Who is in this chat at the moment: nobody while he is in another one. */
 const whoIsHere = () => (isAway ? null : mate)
 
+/** What there is to say about this chat: what goes on here, and whose mate it is if there is one. */
+async function cardHere($: EngineInterface, scene: Scene, now: number) {
+  const where = await project($), who = lastBusy < sentAt ? null : whoIsHere()   // nor has it anybody while he is sent home from another chat
+
+  return cardOf({ mate: who?.id ?? '', look: who?.look ?? NOBODY, project: where, title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, waits, isOut: !who && answered === CLOSED, scene }, now) as Omit<Card, 'id'>
+}
+
 /** Tell the other sessions what goes on here, and whose mate it is if there is one, when that has changed, and now and then that this chat is still there. */
 async function tell($: EngineInterface, scene: Scene) {
   const who = whoIsHere(), as = who ? CARD : EGG_CARD
   if (isOver || (!who && !hasMates)) return
   const now = await $.clock.now(), id = await $.session.id()
   if (told.id && (told.id !== id || told.as !== as)) await untell($)   // a cleared conversation goes on under another id
-  const card = cardOf({ mate: who?.id ?? '', look: who?.look ?? NOBODY, project: await project($), title, link, since, used, quiet: isQuiet(scene) ? lastBusy : 0, waits, isOut: !who && answered === CLOSED, scene }, now)
+  const card = await cardHere($, scene, now)
   const key = JSON.stringify({ ...card, at: 0 })
   if (told.id && now - told.at < (key === told.key ? BEAT_MS : CROWD_MS)) return
   if (whoIsHere() !== who || isOver || isOff) return   // sent home, turned off or gone, or the session ended, while this was being worked out
   const isFirst = !told.id
   told = { id, as, key, at: now }
-  await $.store.set(as + id, card)
+  try { await $.store.set(as + id, card) } catch (error) { told.key = ''; told.at = 0; throw error }   // another session was holding the store: nobody has heard it, so say it again
   if (isFirst && told.id === id && told.as === as) await $.store.delete((who ? EGG_CARD : CARD) + id)   // the plugin was reloaded, and does not know what it had told them before
 }
 
@@ -283,7 +297,7 @@ async function lookAround($: EngineInterface) {
   if (isOff && (up.mode === 'invite' || up.mode === 'swap')) await (mate ? showMates($) : setView($, { mode: 'off' }))
   if (!mate && !greeted) return   // nobody is looking at this session
   // What is on screen is read last: reading the store takes a moment, and you may have answered in it.
-  const mates = await loadMates($), home = homeOf(await project($)), asked = await read($, view)
+  const was = mate, mates = await loadMates($), home = homeOf(await project($)), asked = await read($, view)
   hasMates = mates.length > 0
   if (asked.mode === 'invite' && (asked.who || mates.length)) {
     // Your first may have been designed in another chat since you were asked: no need for a second.
@@ -292,10 +306,9 @@ async function lookAround($: EngineInterface) {
     if (!asked.who) await update($, view, (latest): View => (latest.mode === 'invite' && !latest.who ? { mode: 'invite', who } : latest))
   }
   if (refreshAsked(asked, mates) !== asked) await update($, view, latest => refreshAsked(latest, mates))
-  const id = mate?.id, saved = mates.find(one => one.id === id), me = await $.session.id(), now = await $.clock.now(), cards = isOff || (!mate && !hasMates) ? [] : await loadCards($, now)
-  if (saved && mate?.id === id) mate = saved   // he may have been given another look
+  const id = mate?.id, saved = mates.find(one => one.id === id), me = await $.session.id(), now = await $.clock.now(), cards = isOff || (!mate && !hasMates) ? [] : asSaved(await loadCards($, now), mates) as Card[]
+  if (saved && mate === was) mate = saved   // he may have been given another look: there, that is, and not here while the list was being read
   if (calledAt) await answerCall($, me, now)
-  await seeBoard($, cards)
   const uses = lastUses(cards, now)
   if (mate) {
     await settling
@@ -304,8 +317,9 @@ async function lookAround($: EngineInterface) {
     // refresh() takes him off the screen, or puts him back. You may have written here in the meantime: then he is here.
     else if (mate?.id === who && used === before) isAway = hasLeft({ id: me, mate: who, used }, uses) || (typeof place === 'string' && place !== here)
   }
-  // The work here goes on without him: somebody who is free takes over, so that you still see it. Not while you are choosing or designing.
-  const taker = isAway && !isQuiet(pet.scene() as Scene) && asked.mode === 'mate' ? standIn(mates.filter(one => one.id !== mate?.id), home, uses) as Mate | undefined : undefined   // not himself, who may be in a chat that says nothing
+  await seeBoard($, cards)
+  // The work here goes on without him: somebody who is free takes over, so that you still see it. Not while you are choosing or designing, nor while Shellmate is off: then nobody says where he is.
+  const taker = !isOff && isAway && !isQuiet(pet.scene() as Scene) && asked.mode === 'mate' ? standIn(mates.filter(one => one.id !== mate?.id), home, uses) as Mate | undefined : undefined   // not himself, who may be in a chat that says nothing
   if (taker) return bring($, taker, false, false)
   const next = crowd(cards, me, now, await read($, unfolded) ? NAMED_MAX : 0) as Crowd
   pet.callers = callersIn(next)
@@ -318,22 +332,34 @@ async function lookAround($: EngineInterface) {
 /** Keep it up to date while it is open, and nothing of it once it is closed. */
 async function seeBoard($: EngineInterface, cards: Card[]) {
   const isUp = isOpening || (await $.ui.panes()).some(pane => pane.id === BOARD)
-  if (!isUp && !hasBoard) return
+  if (!isUp && !hasBoard && !(await read($, board))) return
   hasBoard = isUp
-  const before = await read($, board)
-  const next: Board = isUp ? { ...(boardOf(cards, await $.session.id(), await $.clock.now()) as { chats: Listed[]; more: number }), why: isOff ? 'off' : mate || hasMates ? '' : 'new' } : null
-  if (JSON.stringify(next) !== JSON.stringify(before)) await update($, board, () => next)
+  const before = await read($, board), me = await $.session.id(), now = await $.clock.now()
+  // This chat is always on it, also when it has been quiet for so long that the others no longer hear of it: he is here, and you can change him.
+  const all = isUp && !isOff && (mate || hasMates) ? [...cards.filter(card => card.id !== me), { ...(await cardHere($, pet.scene() as Scene, now)), id: me }] : []
+  const next: Board = isUp ? { ...(boardOf(all, me, now) as { chats: Listed[]; more: number }), why: isOff ? 'off' : mate || hasMates ? '' : 'new' } : null
+  // It may have been closed while this was put together: then it stays closed, or the row would wait for it for ever.
+  if (JSON.stringify(next) !== JSON.stringify(before)) await update($, board, latest => (isUp && !hasBoard ? latest : next))
+}
+
+/** Bring it up to date at once, before what is open on it closes, so that you never see how it was before. */
+async function fillBoard($: EngineInterface) {
+  if (hasBoard) await seeBoard($, asSaved(await loadCards($, await $.clock.now()), await loadMates($)) as Card[])
 }
 
 /** Open it, or bring it to the front, and say whether there is a place for it. It is filled first, so that it does not come up empty. */
 async function openBoard($: EngineInterface) {
   isOpening = true
   try {
-    hasMates = (await loadMates($)).length > 0
-    await seeBoard($, isOff ? [] : await loadCards($, await $.clock.now()))
+    const mates = await loadMates($)
+    hasMates = mates.length > 0
+    await seeBoard($, isOff ? [] : asSaved(await loadCards($, await $.clock.now()), mates) as Card[])
 
     const { isPlaced } = await $.ui.open({ id: BOARD, title: PLUGIN.boardTitle, columns: BOARD_WIDTH })
-    if (!isPlaced) await boardIsGone($)
+    if (!isPlaced) {
+      await $.ui.close({ id: BOARD })   // or Claude Code keeps it waiting for a place, and the row would wait too
+      await boardIsGone($)
+    }
 
     return isPlaced
   } finally { isOpening = false }
@@ -345,7 +371,7 @@ async function boardIsGone($: EngineInterface) {
   if (await read($, board)) await update($, board, () => null)
 }
 
-/** It is the dashboard or the row, never both: what opens in the row closes the dashboard. */
+/** It is the dashboard or the row, never both. All that the row has is on the dashboard too, so only what you type opens the row, and that closes the dashboard. */
 async function closeBoard($: EngineInterface) {
   if (!hasBoard) return
   await $.ui.close({ id: BOARD })
@@ -469,13 +495,16 @@ async function findRoom($: EngineInterface) {
  * or he takes over from another) and he is in another, he comes once you write here. `isBorn`: you have just designed him.
  */
 async function bring($: EngineInterface, who: { id: string; look: Look }, isNews: boolean, isYou = true, isBorn = false) {
+  const before = closes, isClosed = () => closes !== before   // you may close it while he is on his way: then he does not come
   const leaving = mate && mate.id !== who.id ? mate.id : '', isNew = mate?.id !== who.id, home = homeOf(await project($))
   if (isNews) await changeMates($, mates => moveIn(mates, who, home, leaving))
   // Back in a chat he was in before: he may be in another one by now, also where that has been quiet for long. New to this one he comes, but for the work he is at.
   const place = !isYou && answered === who.id ? await $.store.get(PLACE + who.id) : undefined
   const now = await $.clock.now(), isElsewhere = !isYou && (hasLeft({ id: await $.session.id(), mate: who.id, used: 0 }, lastUses(await loadCards($, now), now)) || (typeof place === 'string' && place !== (await thisChat($))))
+  if (isClosed()) return
   if (leaving) void release($, leaving)
   if (!isElsewhere) await settle($, who.id)
+  if (isClosed()) return void release($, who.id)
   mate = { id: who.id, look: who.look, homes: [home] }
   pet.id = who.id
   lastBusy = now
@@ -489,10 +518,13 @@ async function bring($: EngineInterface, who: { id: string; look: Look }, isNews
     if (!isBorn) pet.hatch()
     await measure($)
   }
+  if (isClosed()) return
   await decide($, who.id)
-  await refresh($)
+  await orNext(refresh($))   // he is here all the same
+  await orNext(fillBoard($))
+  if (isClosed()) return
   await showMates($)
-  await lookAround($)
+  await orNext(lookAround($))
 }
 
 const showMates = ($: EngineInterface, isOpen = false) => setView($, { mode: 'mate', isOpen })
@@ -512,6 +544,13 @@ async function turnBackOn($: EngineInterface): Promise<When> {
   await turn($, when)
 
   return when
+}
+
+/** The same from the dashboard. This chat finds out by looking around, as every other does, and so asks you too. */
+async function turnOnHere($: EngineInterface) {
+  if ((await $.store.get(WHEN_KEY)) === 'never') await $.store.set(WHEN_KEY, (await $.store.get(BEFORE_KEY)) === 'always' ? 'always' : 'ask')
+  await lookAround($)
+  await refresh($)
 }
 
 /**
@@ -543,6 +582,7 @@ async function sendHome($: EngineInterface) {
 /** This chat has no mate any more, and does not ask for one: it is closed here until you call for him. */
 async function forget($: EngineInterface) {
   const id = mate?.id
+  closes += 1
   mate = null
   drawn = ''   // at once, or the next look would take him away before he has waved
   sentAt = await $.clock.now()
@@ -597,9 +637,19 @@ async function finish($: EngineInterface) {
     const now = await read($, view)
     if (now.mode !== 'design') return
     const look = normalizeAppearance({ ...now.look, name: cleanName(typed) || now.look.name }) as Look
+    // One who is in another chat stays there. Right after the plugin was reloaded nobody is here yet, and it may be the one who belongs here.
+    if (now.id && now.id !== whoIsHere()?.id && (mate || now.id !== (await read($, choice)))) return await restyle($, now.id, look)
     const id = now.id || (await $.clock.now()).toString(36) + Math.random().toString(36).slice(2, 8)
     await summon($, { id, look }, true, !now.id)
   } finally { isHatching = false }
+}
+
+/** Another look for a mate who is in another chat. He stays there, and that chat gives it to him when it next looks around. */
+async function restyle($: EngineInterface, id: string, look: Look) {
+  await changeMates($, mates => restyled(mates, id, look))
+  await orNext(fillBoard($))
+  await goBack($)
+  await orNext(lookAround($))
 }
 
 /** Send another chat's mate home, now that he is done there. That chat hears of it when it next looks around; until then this is what keeps him out of every row. */
@@ -1019,22 +1069,27 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
     return still({ ...look, [part]: option }, { face: part === 'eyes', scale: part === 'eyes' ? 1.5 : 1 })
   }
   const choose = (option: string) => redraw($, { look: (part === 'guy' ? withGuy(look, option) : { ...look, [part]: option }) as Look })
+  // Where it is narrow, only his name is beside him, and the choices have the whole width.
+  const isNarrow = columns < BESIDE_HIM, preview = drawPet(table, 'preview', STANDING, look, scale, PLUGIN.preview)
+  const naming = (
+    <Box alignItems="center" columnGap="md" flexWrap="wrap" flexShrink={1} minWidth={0}>
+      <Text weight="semibold">{id ? PLUGIN.editing(look.name) : PLUGIN.designing}</Text>
+      <Input
+        key="name"
+        label={PLUGIN.name}
+        placeholder={look.name}
+        value={typed}
+        onInput={value => { typed = value.slice(0, NAME_MAX) }}
+        onSubmit={async value => { typed = value; await finish($) }}
+      />
+    </Box>
+  )
 
   return (
     <Box alignItems="flex-start" gap="md">
-      {drawPet(table, 'preview', STANDING, look, scale, PLUGIN.preview)}
+      {!isNarrow && preview}
       <Box flexDirection="column" rowGap={UNDER} flexGrow={1} flexShrink={1} minWidth={0}>
-        <Box alignItems="center" columnGap="md" flexWrap="wrap">
-          <Text weight="semibold">{id ? PLUGIN.editing(look.name) : PLUGIN.designing}</Text>
-          <Input
-            key="name"
-            label={PLUGIN.name}
-            placeholder={look.name}
-            value={typed}
-            onInput={value => { typed = value.slice(0, NAME_MAX) }}
-            onSubmit={async value => { typed = value; await finish($) }}
-          />
-        </Box>
+        {isNarrow ? <Box alignItems="center" gap="sm">{preview}{naming}</Box> : naming}
         <Box justifyContent="space-between" columnGap="md" rowGap={UNDER} flexWrap="wrap">
           <Box columnGap="xs" rowGap={UNDER} flexWrap="wrap">
             {PARTS.map(([key, title]: [string, string]) => (
@@ -1043,7 +1098,7 @@ function drawDesigner($: EngineInterface, table: Table, now: View & { mode: 'des
           </Box>
           <Box columnGap="xs" rowGap={UNDER} flexWrap="wrap">
             <Button key="random" label={PLUGIN.surprise} onPress={() => redraw($, { look: randomAppearance(Math.random, look.name) as Look })} />
-            <Button key="back" label={mate ? PLUGIN.cancel : PLUGIN.back} onPress={() => goBack($)} />
+            <Button key="back" label={mate || id ? PLUGIN.cancel : PLUGIN.back} onPress={() => goBack($)} />
             <Button key="done" variant="primary" label={id ? PLUGIN.save : PLUGIN.hatch} onPress={() => finish($)} />
           </Box>
         </Box>
@@ -1186,13 +1241,13 @@ function drawMine($: EngineInterface, table: Table, mine: NonNullable<Shown>, is
 const sayGoodbye = async ($: EngineInterface, look: Look) => { await sendHome($); $.ui.toast(PLUGIN.left(look.name)) }
 
 /** What you can do with your mate, or nothing: a click on his name closes it too, but who would guess that. */
-function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene, look }: NonNullable<Shown>) {
+function drawMenu($: EngineInterface, { Box, Button, Progress }: Table, { scene, look }: NonNullable<Shown>, isOnBoard = false) {
   return (
     <Box alignItems="center" columnGap="xs" rowGap={UNDER} flexWrap="wrap">
       <Button key="edit" label={PLUGIN.edit} onPress={() => design($, mate)} />
       <Button key="swap" label={PLUGIN.swap} onPress={() => swap($)} />
       <Button key="hide" label={PLUGIN.hide} onPress={() => sayGoodbye($, look)} />
-      {!page && <Button key="board" label={PLUGIN.boardTitle} onPress={async () => { await showMates($); await showBoard($) }} />}
+      {!page && !isOnBoard && <Button key="board" label={PLUGIN.boardTitle} onPress={async () => { await showMates($); await showBoard($) }} />}
       <Button key="cancel" label={PLUGIN.cancel} onPress={() => goBack($)} />
       <Box width={ROOM.words}><Progress label={PLUGIN.fullness} value={scene.fullness} /></Box>
     </Box>
@@ -1268,26 +1323,51 @@ function drawMates($: EngineInterface, table: Table, mine: Shown, others: Crowd,
         </Box>
       )}
       {open && (hasRow ? open : <Box flexDirection="column" paddingRight={ROOM.close}>{open}</Box>)}
-      <Box position="absolute" top={-0.175} right={-0.95}>
-        <Button key="close" plain label={PLUGIN.close} onPress={() => closeRow($)}>{isWordsOnly ? '✕' : <Box paddingX={0.79} paddingY={0.2}><Text dimColor>✕</Text></Box>}</Button>
-      </Box>
+      {drawClose($, table)}
     </Box>
   )
+}
+
+/** The X, level with the first line of whatever it closes, and as far from the corner on both sides. */
+function drawClose($: EngineInterface, { Box, Button, Text }: Table) {
+  return (
+    <Box position="absolute" top={-0.175} right={-0.95}>
+      <Button key="close" plain label={PLUGIN.close} onPress={() => closeRow($)}>{isWordsOnly ? '✕' : <Box paddingX={0.79} paddingY={0.2}><Text dimColor>✕</Text></Box>}</Button>
+    </Box>
+  )
+}
+
+/** What you are asked in this chat, if you are: whether he should come, or come back, or whether you want one at all. */
+function drawQuestion($: EngineInterface, table: Table, now: View, away: Mate | null, busy: string[]) {
+  if (now.mode === 'invite') return now.who ? drawAsk($, table, now.who, busy) : drawInvite($, table)
+
+  return now.mode === 'mate' && away && drawAsk($, table, away, busy, true)
 }
 
 /** The most chats on the dashboard whose pictures move: those that matter most. The rest stand still in what they are doing. */
 const MOVING_MAX = 12
 
-/** What "Bring one in" takes, as `ROOM.off` is for "Send home". */
-const BRING = 11
+/** What "Bring one in" takes, and "Edit", as `ROOM.off` is for "Send home". */
+const BRING = 11, EDIT = 4.9
+/** A name of more letters than this makes room for what he is doing, and is cut short itself. */
+const LONG_NAME = 10
 
-/** A chat on the dashboard, over its whole width: a button that takes you there, but for the one you are in. "Send home" is beside it, as in the row. Where this one has no mate you can bring one in: the question is in the row, which is not there now. */
-function drawListed($: EngineInterface, table: Table, card: Listed, columns: number, isStill: boolean) {
+/** What is open on the dashboard besides the chats: a question at the top, and your mate's menu under this chat. */
+type Open = { question: RenderChildren; menu: RenderChildren }
+
+/**
+ * A chat on the dashboard, over its whole width: a button that takes you there, but for the one you are in. Beside it is what you can do
+ * with its mate without going there: change him, and send him home once he may go. In this chat "Edit" opens the same menu as in the row.
+ * Where this one has no mate you can bring one in.
+ */
+function drawListed($: EngineInterface, table: Table, card: Listed, columns: number, isStill: boolean, { question, menu }: Open) {
   const { Box, Button, Text } = table, { scene, look, isHere, minutes, group } = card, { name, where, isOver, isFree, doing, pose, alt } = about(card)
   // Under "Needs you" there is room to say what for.
   const said = group === 'needs' ? scene.wants || scene.label : doing, when = isHere ? PLUGIN.here : PLUGIN.lasted(minutes, isOver)
   const picture = { source: moving('all:' + card.id, pose, look, isStill).doing, alt, ...sized(SCALE.other) }
-  const button = { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, said), onPress: () => goTo($, card, true) }, canGo = !!card.link && !isHere, canBring = isHere && !card.mate, canLeave = isFree && !canBring, beside = canBring ? BRING : canLeave ? ROOM.off : 0
+  const button = { key: 'go:' + card.id, label: PLUGIN.goTo(where, name, said), onPress: () => goTo($, card, true) }, canGo = !!card.link && !isHere
+  const canEdit = !!card.mate, canBring = isHere && !canEdit && !question, canLeave = isFree && !(isHere && !canEdit)
+  const beside = canBring ? BRING : canLeave ? ROOM.off : canEdit ? EDIT : 0
   const frame = { alignItems: 'center', gap: 'sm', width: columns - beside, paddingX: LIT.across, paddingTop: LIT.over, paddingBottom: LIT.over } as const
   const words = (
     <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -1296,58 +1376,62 @@ function drawListed($: EngineInterface, table: Table, card: Listed, columns: num
         {!(beside && columns < 40) && <Box flexShrink={0}><Text size="caption" dimColor>{when || ' '}</Text></Box>}
       </Box>
       <Box columnGap={0.5}>
-        {name && <Box flexShrink={said === DONE ? 1 : 0} minWidth={0}><Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text></Box>}
+        {name && <Box flexShrink={said === DONE || name.length > LONG_NAME ? 1 : 0} minWidth={0}><Text size="caption" dimColor wrap="truncate-end" maxLines={1}>{PLUGIN.who(name)}</Text></Box>}
         <Box flexShrink={said === DONE ? 0 : 1} minWidth={0}><Text size="caption" color={isOver ? 'success' : mood(scene)} dimColor={!isOver && !scene.needsYou} wrap="truncate-end" maxLines={1}>{said}</Text></Box>
       </Box>
     </Box>
   )
+  const small = (key: string, label: string, text: string, onPress: () => unknown, isQuiet = false) => drawPlain(table, { key, label, onPress }, <Text size="caption" color={isQuiet ? undefined : 'suggestion'} dimColor={isQuiet}>{text}</Text>, text)
 
   return (
-    <Box key={card.id} alignItems="center" justifyContent="space-between" width={columns} paddingRight={beside ? LIT.across : 0}>
-      {canGo && !isWordsOnly ? drawPictured(table, button, frame, picture, words)
-        : <Box {...frame}>{drawHeld(table, picture)}{words}</Box>}
-      {canBring && drawPlain(table, { key: 'bring-here', label: PLUGIN.bringHere, onPress: () => bringHere($) }, <Text size="caption" color="suggestion">{PLUGIN.bringOne}</Text>, PLUGIN.bringOne)}
-      {canLeave && drawPlain(table, { key: 'off:' + card.id, label: PLUGIN.sendOff(name, where), onPress: () => sendOff($, card) }, <Text size="caption" color="suggestion">{PLUGIN.hide}</Text>, PLUGIN.hide)}
+    <Box key={card.id} flexDirection="column">
+      <Box alignItems="center" justifyContent="space-between" width={columns} paddingRight={beside ? LIT.across : 0}>
+        {canGo && !isWordsOnly ? drawPictured(table, button, frame, picture, words)
+          : <Box {...frame}>{drawHeld(table, picture)}{words}</Box>}
+        {beside > 0 && (
+          <Box flexDirection="column" alignItems="flex-end" rowGap={0.6}>
+            {canBring && small('bring-here', PLUGIN.bringHere, PLUGIN.bringOne, () => (mate && !isAway ? summon($, mate) : invite($)))}
+            {canEdit && small('edit:' + card.id, isHere ? PLUGIN.menu(name, Boolean(menu)) : PLUGIN.editing(name), PLUGIN.editOne, () => (isHere ? showMates($, !menu) : design($, { id: card.mate, homes: [], look })), true)}
+            {canLeave && !(isHere && menu) && small('off:' + card.id, PLUGIN.sendOff(name, where), PLUGIN.hide, () => (isHere ? sayGoodbye($, look) : sendOff($, card)))}
+          </Box>
+        )}
+      </Box>
+      {isHere && menu && <Box paddingX={LIT.across} paddingTop={0.8} paddingBottom={1}>{menu}</Box>}
     </Box>
   )
-}
-
-/** From the dashboard to the row, where you are asked who it should be. */
-async function bringHere($: EngineInterface) {
-  if ((await read($, view)).mode === 'off') await invite($)
-  await closeBoard($)
 }
 
 const whyEmpty = (why: '' | 'off' | 'new') => (why === 'off' ? PLUGIN.boardOff : why === 'new' ? PLUGIN.boardNew : PLUGIN.boardEmpty)
 
 /** Why the dashboard is empty, and the way out of it. */
-function drawEmpty($: EngineInterface, { Box, Button, Text }: Table, why: '' | 'off' | 'new') {
+function drawEmpty($: EngineInterface, { Box, Button, Text }: Table, why: '' | 'off' | 'new', isAsked: boolean) {
   return (
     <Box flexDirection="column" alignItems="flex-start" gap="sm">
       <Text dimColor>{whyEmpty(why)}</Text>
-      {why === 'off' && <Button key="on" variant="primary" label={PLUGIN.turnOn} onPress={() => turnBackOn($)} />}
-      {why === 'new' && <Button key="design" variant="primary" label={PLUGIN.designFirst} onPress={async () => { await design($, null); await closeBoard($) }} />}
+      {why === 'off' && <Button key="on" variant="primary" label={PLUGIN.turnOn} onPress={() => turnOnHere($)} />}
+      {why === 'new' && !isAsked && <Button key="design" variant="primary" label={PLUGIN.designFirst} onPress={() => design($, null)} />}
     </Box>
   )
 }
 
 const inGroup = (chats: Listed[], group: Group) => chats.filter(card => card.group === group)
 
-/** Every chat you have running, those that need you first. */
-function drawBoard($: EngineInterface, table: Table, { chats, more, why }: NonNullable<Board>, columns: number) {
+/** Every chat you have running, those that need you first. What this chat asks you is above them. */
+function drawBoard($: EngineInterface, table: Table, { chats, more, why }: NonNullable<Board>, columns: number, open: Open) {
   const { Box, Text } = table
 
   return (
     <Box flexDirection="column" gap="md">
       <Box paddingX={LIT.across}><Text weight="semibold">{PLUGIN.board}</Text></Box>
-      {!chats.length && <Box paddingX={LIT.across}>{drawEmpty($, table, why)}</Box>}
+      {open.question && <Box paddingX={LIT.across}><Box flexDirection="column" flexGrow={1} paddingRight={ROOM.close}>{open.question}{drawClose($, table)}</Box></Box>}
+      {!chats.length && <Box paddingX={LIT.across}>{drawEmpty($, table, why, Boolean(open.question))}</Box>}
       {(GROUPS as readonly Group[]).filter(group => inGroup(chats, group).length > 0).map(group => (
         <Box key={'group:' + group} flexDirection="column" rowGap={0.4}>
           <Box paddingX={LIT.across} columnGap={0.5}>
             <Text size="caption" weight="semibold" dimColor>{PLUGIN.groups[group]}</Text>
             <Text size="caption" dimColor>{String(inGroup(chats, group).length)}</Text>
           </Box>
-          {inGroup(chats, group).map(card => drawListed($, table, card, columns, chats.indexOf(card) >= MOVING_MAX))}
+          {inGroup(chats, group).map(card => drawListed($, table, card, columns, chats.indexOf(card) >= MOVING_MAX, open))}
         </Box>
       ))}
       {more > 0 && <Box paddingX={LIT.across}><Text size="caption" dimColor>{PLUGIN.more(more)}</Text></Box>}
@@ -1535,10 +1619,23 @@ export const register: Register = on => {
 
       return <Box flexDirection="column">{now.chats.map(card => <Text color={mood(card.scene)} dimColor={!card.scene.needsYou}>{PLUGIN.line(chatOf(card), about(card).doing)}</Text>)}</Box>
     }
-    const table = $.ui.resolve(e) as Table
+    // The row is not there now, so whatever would be open in it is here: the designer and your other mates in place of the chats, the question above them, and his menu under this one.
+    const table = $.ui.resolve(e) as Table, columns = e.props.bodyColumns, up = await read($, view), away = await read($, gone)
+    const mine = up.mode === 'mate' && up.isOpen ? await read($, shown) : null, busy = up.mode === 'mate' && !away ? [] : (await read($, others)).busy
     await roll($, e.surface + e.requestId)
 
-    return inOneGo($, e.surface, () => (e.props.placement === 'widget' ? drawGlance(table, now, e.props.bodyColumns) : drawBoard($, table, now, e.props.bodyColumns)))
+    return inOneGo($, e.surface, () => {
+      if (e.props.placement === 'widget') return drawGlance(table, now, columns)
+      const { Box } = table, inside = columns - 2 * LIT.across
+      if (up.mode === 'design' && now.why !== 'off') return <Box flexDirection="column" paddingX={LIT.across}>{drawDesigner($, table, up, inside)}</Box>
+      if (up.mode === 'swap') return (
+        <Box flexDirection="column" paddingX={LIT.across}>
+          <Box flexDirection="column" paddingRight={ROOM.close}>{drawSwap($, table, up, busy, inside - ROOM.close)}{drawClose($, table)}</Box>
+        </Box>
+      )
+
+      return drawBoard($, table, now, columns, { question: now.why !== 'off' && drawQuestion($, table, up, away, busy), menu: mine && !isGoing(mine) && drawMenu($, table, mine, true) })
+    })
   })
 
   /* ---- the band above the message box ---- */
@@ -1561,9 +1658,8 @@ export const register: Register = on => {
     await roll($, e.surface + e.requestId)   // last of all that is waited for: from here on it is drawn in one go
     const isMineThere = now.mode === 'mate' || now.mode === 'swap', me = isMineThere ? mine : null, isOpen = now.mode === 'swap' || (now.mode === 'mate' && now.isOpen)
     const under = (columns: number) => now.mode === 'design' ? drawDesigner($, table, now, columns)
-      : now.mode === 'invite' ? (now.who ? drawAsk($, table, now.who, rest.busy) : drawInvite($, table))
-        : now.mode === 'swap' ? drawSwap($, table, now, rest.busy, columns)
-          : me ? (isOpen && !isGoing(me) ? drawMenu($, table, me) : null) : away && drawAsk($, table, away, rest.busy, true)
+      : now.mode === 'swap' ? drawSwap($, table, now, rest.busy, columns)
+        : me ? (isOpen && !isGoing(me) ? drawMenu($, table, me) : null) : drawQuestion($, table, now, away, rest.busy)
 
     // The others step aside for his menu and for what you open from it, and are back when it closes. While you are asked they stay: that can wait, and they may need you.
     const isAside = Boolean(mine) && (isOpen || now.mode === 'design'), beside = isAside ? { ...rest, cards: [], rest: [], more: 0, needing: 0 } : rest
