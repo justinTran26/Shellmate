@@ -1,0 +1,5 @@
+# The same line endings for everybody, also on Windows.
+* text=auto eol=lf
+
+# Old drafts: no part of the project's code, so GitHub does not count them in its languages.
+concepts/** linguist-documentation

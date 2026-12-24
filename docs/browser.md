@@ -46,10 +46,10 @@ PORT=8080 npm start
    minutes and visits every state the pet has. (If your system asks for
    reduced motion, it waits for you to press Play, and live and demo sessions
    show still pictures that change only when what a pet is doing does.)
-3. **Replay a real session.** Choose **Change session**, then **Open
-   transcript**, or drag the file onto the page. Claude Code keeps transcripts as `.jsonl` files under
-   `~/.claude/projects/`, one folder per project. That folder is hidden: in the
-   Mac file picker, press Cmd+Shift+G and type the path. The menu has the same
+3. **Replay a real session.** Choose **Change session**, then **Open transcript**,
+   or drag the file onto the page. Claude Code keeps transcripts as `.jsonl` files
+   under `~/.claude/projects/`, one folder per project. That folder is hidden: in
+   the Mac file picker, press Cmd+Shift+G and type the path. The menu has the same
    tip for Windows.
 4. **See the dashboard.** Choose **Change session**, then **Demo dashboard**:
    five made-up sessions at once, each with a pet of its own. There is nothing
@@ -60,8 +60,8 @@ PORT=8080 npm start
 Controls: play and pause (or the space bar), a speed from 1x to 50x, and a
 timeline you can drag. **Stats and events**, under the pet, unfolds the three
 bars, the counters, a list of what just happened, and **Preview a pose**, which
-pauses the session and shows any single pose. A long session opens at a faster speed, and files over 256 MB are
-refused.
+pauses the session and shows any single pose. A long session opens at a faster
+speed, and files over 256 MB are refused.
 
 The pet finishes what he starts. If the session moves on in the middle of an
 animation, he plays the rest of it first, faster if there is much left
@@ -79,7 +79,8 @@ A real session is mostly waiting, so the replay squeezes it. The rules are in
   screen long enough to see what the pet did, however fast it really was
   (`TOOL_MIN`).
 - Something the agent says in the middle of its work gets a moment before the
-  next thing happens (`TALK_MIN`).
+  next thing happens, and a longer remark gets longer (`talkMs()` in
+  `src/rules.js`).
 - A pause while the agent thinks is squeezed on a curve: short ones play as
   they were, long ones shrink, and none lasts longer than `GAP_MAX`.
 - Time the session spent waiting for you, before your next prompt or your
@@ -155,12 +156,12 @@ open: closing or reloading it closes the small window too.
 
 ### Answering through the pet
 
-Off by default. Tick **Let me answer permission prompts and questions here**
-on the page, and when Claude Code asks for permission the pet waves. Open him
-if he is on the dashboard (with the keyboard, that takes you straight to the
-request): he shows which project it is, the whole request, every field of it, and three buttons: **Allow once**,
-**Deny**, and **Answer in Claude Code**. A multiple-choice question shows its
-options and **Send answer**.
+Off by default. Tick **Let me answer permission prompts and questions here** on
+the page, and when Claude Code asks for permission the pet waves. Open him if he
+is on the dashboard (with the keyboard, that takes you straight to the request):
+he shows which project it is, the whole request, every field of it, and three
+buttons: **Allow once**, **Deny**, and **Answer in Claude Code**. A
+multiple-choice question shows its options and **Send answer**.
 
 It is built to fail safe:
 
@@ -219,8 +220,9 @@ npm run live:uninstall
 ```
 
 This says how many entries it will remove, and from which file (only its own: your
-other hooks and settings are not touched), asks, removes them, and deletes the secret. If
-you installed into a project's settings file, pass the same `--settings`.
+other hooks and settings are not touched), asks, removes them, and deletes the
+secret. If you installed into a project's settings file, pass the same
+`--settings`.
 
 If you stop the server and leave the hooks installed, Claude Code keeps
 working: a hook that cannot connect is skipped. It does say so, with a
@@ -276,10 +278,11 @@ See [SECURITY.md](../SECURITY.md) for how to report a problem with any of this.
 
 ## Known limits
 
-- The transcript format is not formally documented and may change between
-  Claude Code releases. The parser is best effort: lines it does not recognise
-  are skipped. It has been checked against a hand-written fixture and 37 real
-  session files from one setup (the Claude desktop app); an 18 MB transcript parses in well under a second.
+- The transcript format is not formally documented and may change between Claude
+  Code releases. The parser is best effort: lines it does not recognise are
+  skipped. It has been checked against a hand-written fixture and 37 real session
+  files from one setup (the Claude desktop app); an 18 MB transcript parses in
+  well under a second.
 - Transcripts do not record the size of the context window. Fullness assumes
   the smallest size in `CONTEXT_LIMITS` (`src/parser.js`) that the session ever
   fitted in, so a large-window session that stayed small looks fuller than it

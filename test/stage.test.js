@@ -76,6 +76,19 @@ test("something that came and went meanwhile is shown before going back to think
   }
 });
 
+test("a step too quick to be seen while it lasts is shown before he goes on thinking, whenever it comes", () => {
+  const thinking = view("idle", "pondering"), { ms } = LENGTHS.idle.pondering;
+  for (const hurries of [true, false]) for (let at = 0; at < 2 * ms; at += 80) {
+    const stage = new Stage({ hurries });
+    run(stage, thinking, 0, at);
+    stage.show(read(), at + 16);
+    let seen = 0;
+    for (let t = at + 32; t < at + 9000; t += FRAME) if (stage.show(thinking, t).tool === "Read") seen += FRAME;
+    assert.ok(seen >= HURRY_MS - FRAME, `after ${at} ms of thinking it is there for ${seen} ms`);
+    assert.ok(stage.show(thinking, at + 9000).state === "idle" && stage.left === Infinity, "once, and then he thinks on");
+  }
+});
+
 test("what is caught up on is seen, and not gone in a blink", () => {
   const thinking = view("idle", "calm");
   for (const hurries of [true, false]) for (const [group, versions] of Object.entries(LENGTHS)) for (const [variant, { ms, once }] of Object.entries(versions)) {

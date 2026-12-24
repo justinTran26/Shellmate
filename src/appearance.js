@@ -32,13 +32,6 @@ export function cleanName(value) {
   return [...letters].slice(0, NAME_MAX).join("").trim();
 }
 
-/** The display label of a choice, e.g. partLabel("guy", "cat") -> "Loaf cat". */
-export function partLabel(key, id) {
-  const part = PARTS.find(p => p[0] === key);
-  const choice = part && part[2].find(c => c[0] === id);
-  return choice ? choice[1] : "";
-}
-
 /** Any input -> a complete, valid appearance. Unknown or missing choices fall back to the default. */
 export function normalizeAppearance(input) {
   const src = input && typeof input === "object" ? { ...input } : {};

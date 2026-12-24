@@ -35,16 +35,15 @@ edit one, run a command. *Tokens* are the units a model counts text in, and the
 When two apply at once, the order in `STATES` in `src/pet.js` decides which one
 shows.
 
-Three bars go with the pet. **Fullness** is the share of the context window
-in use. From three quarters (`STUFFED_FROM` in `src/rules.js`) he has a
-full belly, whatever he is doing; in the plugin that is three quarters of what fits
-before Claude Code makes room by itself, which can be well before the window is
-full. **Mood** drops with each
-failed call and recovers with each success, faster when tests pass (`MOOD_DROP`,
-`MOOD_LIFT`, `MOOD_CHEER` in `src/pet.js`); when it is low the pet stops smiling. **Energy** drains as
-the session spends tokens (new input and output, not re-read cache), and the
-pet breathes more slowly as it runs out.
-Counters show tokens used, test runs passed, failures and how often he got
+Three bars go with the pet. **Fullness** is the share of the context window in
+use. From three quarters (`STUFFED_FROM` in `src/rules.js`) he has a full belly,
+whatever he is doing; in the plugin that is three quarters of what fits before
+Claude Code makes room by itself, which can be well before the window is full.
+**Mood** drops with each failed call and recovers with each success, faster when
+tests pass (`MOOD_DROP`, `MOOD_LIFT`, `MOOD_CHEER` in `src/pet.js`); when it is
+low the pet stops smiling. **Energy** drains as the session spends tokens (new
+input and output, not re-read cache), and the pet breathes more slowly as it runs
+out. Counters show tokens used, test runs passed, failures and how often he got
 dizzy.
 
 ### Versions of each state
@@ -160,12 +159,12 @@ fixtures/        a hand-written transcript used by the tests
 test/            the tests
 ```
 
-The data flows one way: transcript → `parser` → events → `player` feeds `pet`
-→ a snapshot of the current moment, with the director's pick → `stage` → `render`.
-Live mode has a different front end and the same back: hook posts →
-`src/live.js` (in the server) → events, streamed to the page → `liveplayer`
-feeds the same `pet`, one of each for every session. The only thing that flows the other way is your click
-on an answer.
+The data flows one way: transcript → `parser` → events → `player` feeds `pet` → a
+snapshot of the current moment, with the director's pick → `stage` → `render`.
+Live mode has a different front end and the same back: hook posts → `src/live.js`
+(in the server) → events, streamed to the page → `liveplayer` feeds the same
+`pet`, one of each for every session. The only thing that flows the other way is
+your click on an answer.
 
 The plugin has a front end of its own too: hooks inside Claude Code →
 `src/panel.js` → the same mapper, player and stage → `src/svg.js`, which turns
@@ -180,42 +179,44 @@ ten seconds, so little is worked out twice: a `Pen` keeps what it has drawn befo
 makes at most three new pictures. Whoever is left stands still until the next one, a
 quarter of a second later.
 
-The app's page for a new chat, before there is a chat, is a case of its own. The app
-sends the band there as text and leaves out every picture that is inside a button, and
-all of them if the text is longer than 65,536 characters. So there a picture lies under
-its button, which is clear, and `drawToFit` in `hooks/register.tsx` lets as many of
-them move as there is room for. VS Code and the phone show only a button's words: there
-the picture stands beside it.
+The app's page for a new chat, before there is a chat, is a case of its own. The
+app sends the band there as text and leaves out every picture that is inside a
+button, and all of them if the text is longer than 65,536 characters. So there a
+picture lies under its button, which is clear, and `drawToFit` in
+`hooks/register.tsx` lets as many of them move as there is room for. VS Code and
+the phone show only a button's words: there the picture stands beside it.
 
-What is above the message box is all or nothing. It is the question (`invite`), your
-mate with the others beside him (`mate`), or nothing, because you closed it there
-(`closed`, kept with the conversation). The others are never there by themselves, and in
-a narrow chat they wait until the question is answered. They step aside, too, while his
-menu is open, or what you opened from it. Under a mate's id the store says
-which chat he is in (`in:`), and the chat you used him in last writes it: that is how
-one that has been quiet for hours still knows that he has gone elsewhere, and asks
-whether he should come back. The row and the dashboard are never both open: the row is
-left out while `board` has a value, and `/shellmate`, which asks for the row, closes the
-panel. So the panel has all that the row has: whatever `view` says is open is drawn there,
-by the same functions. The designer and the list of your other mates take the place of the
-chats, a question stands above them, and his menu under the chat you are in. Close the
+What is above the message box is all or nothing. It is the question (`invite`),
+your mate with the others beside him (`mate`), or nothing, because you closed it
+there (`closed`, kept with the conversation). The others are never there by
+themselves, and in a narrow chat they wait until the question is answered. They
+step aside, too, while his menu is open, or what you opened from it. Under a
+mate's id the store says which chat he is in (`in:`), and the chat you used him in
+last writes it: that is how one that has been quiet for hours still knows that he
+has gone elsewhere, and asks whether he should come back. The row and the
+dashboard are never both open: the row is left out while `board` has a value, and
+`/shellmate`, which asks for the row, closes the panel. So the panel has all that
+the row has: whatever `view` says is open is drawn there, by the same functions.
+The designer and the list of your other mates take the place of the chats, a
+question stands above them, and his menu under the chat you are in. Close the
 panel in the middle of it, and it goes on in the row.
 
 The plugin's dashboard is a panel of the app (a `Pane`), opened by
 `/shellmate-dashboard` or from his menu, and never by itself. It shows the cards
-every session writes for the others anyway: `boardOf` in `src/mates.js` sorts them,
-and `seeBoard` in `hooks/register.tsx` keeps the result in the session's state, once a
-second while the panel is open. Times are in whole minutes there, and nothing in it
-says when a card was written, so that it is only drawn again when you would see a
-difference. The chat you are in is always on it, however long it has been quiet. A look
-you give a mate who is in another chat (`restyle`) only changes the list of mates in the
-store: he stays there, and that chat sees it when it next looks around, within a second
-or so. A panel belongs to one chat. When you go to another from it, a key of the
-store says so (`panel:` and that session's id), and that chat opens its own, if it sees
-the key within a few seconds. The first twelve chats move and the rest stand still.
-The browser's dashboard (`dashboard.js`) is a different thing.
+every session writes for the others anyway: `boardOf` in `src/mates.js` sorts
+them, and `seeBoard` in `hooks/register.tsx` keeps the result in the session's
+state, once a second while the panel is open. Times are in whole minutes there,
+and nothing in it says when a card was written, so that it is only drawn again
+when you would see a difference. The chat you are in is always on it, however long
+it has been quiet. A look you give a mate who is in another chat (`restyle`) only
+changes the list of mates in the store: he stays there, and that chat sees it when
+it next looks around, within a second or so. A panel belongs to one chat. When you
+go to another from it, a key of the store says so (`panel:` and that session's
+id), and that chat opens its own, if it sees the key within a few seconds. The
+first twelve chats move and the rest stand still. The browser's dashboard
+(`dashboard.js`) is a different thing.
 
-Only `main.js`, `builder.js`, `dashboard.js` and `popout.js` touch the page. Everything else is plain logic
-that also runs in Node, which is what makes it testable, and the lint
-configuration fails the build if a page global such as `document` is used
-anywhere else.
+Only `main.js`, `builder.js`, `dashboard.js` and `popout.js` touch the page.
+Everything else is plain logic that also runs in Node, which is what makes it
+testable, and the lint configuration fails the build if a page global such as
+`document` is used anywhere else.

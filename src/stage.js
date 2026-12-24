@@ -131,8 +131,9 @@ export class Stage {
     if (!this.view) this.#begin(view, scene, since);
     else {
       const length = lengthOf(this.view), { ms, once: ends } = length;
-      if (scene === this.scene) {
+      if (scene === this.scene && !(this.missed && isFiller(view))) {
         // The same animation, perhaps for another file: it carries on, without a jump back to the start.
+        // Not if he is back at thinking or rest, and a quick step that came in between has yet to be seen: that goes first.
         this.end = -1; this.rate = 1; this.view = view; this.missed = null;
         this.played += passed;
         if (since < this.asked) this.again = ends;

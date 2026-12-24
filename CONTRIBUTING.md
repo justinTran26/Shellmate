@@ -51,10 +51,10 @@ then has no mate and no `/shellmate`. So make a bigger change in a copy of the
 folder, and bring it over in one go. Chats that are open keep the version they
 began with until you type `/reload-plugins` there.
 
-The tests are the `hooks/*.test.tsx` files, one for each subject, since files
-run side by side. Run them with nothing else going on: most have five seconds, and
-on a busy computer that is not enough. What they share, a stand-in for Claude Code, is in
-`hooks/testkit.ts`.
+The tests are the `hooks/*.test.tsx` files, one for each subject, since files run
+side by side. Run them with nothing else going on: most have five seconds, and on
+a busy computer that is not enough. What they share, a stand-in for Claude Code,
+is in `hooks/testkit.ts`.
 
 `validate` also suggests a `version` in `plugin.json`. Leave it out: without one,
 each commit counts as a new version, and with one, people get no update until
@@ -96,10 +96,10 @@ anything that can be worked out without Claude Code belongs in `src/`, where
   JavaScript modules that the browser loads as they are. Development tools
   (the linter) are the only packages, and there is no lock file: Claude Code would
   download all that is in it for everybody who installs the plugin.
-- **Only `src/main.js`, `src/builder.js`, `src/dashboard.js` and
-  `src/popout.js` touch the page.** Everything else is plain logic that also runs in Node, so it can be tested without a
-  browser. The linter fails if `document`, `window` or any other page global
-  appears elsewhere.
+- **Only `src/main.js`, `src/builder.js`, `src/dashboard.js` and `src/popout.js`
+  touch the page.** Everything else is plain logic that also runs in Node, so it
+  can be tested without a browser. The linter fails if `document`, `window` or any
+  other page global appears elsewhere.
 - **A picture in the plugin is a plain image.** Never set `isInteractive` on an
   `Svg`: the app then draws it in a frame of its own, which is empty for a moment
   whenever the picture in it changes, so the pet flashes each time he does

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_APPEARANCE, NAME_MAX, PARTS, cleanName, loadAppearance, normalizeAppearance, partLabel, randomAppearance, saveAppearance, withGuy } from "../src/appearance.js";
+import { DEFAULT_APPEARANCE, NAME_MAX, PARTS, cleanName, loadAppearance, normalizeAppearance, randomAppearance, saveAppearance, withGuy } from "../src/appearance.js";
 import { GUYS } from "../src/guys.js";
 import { COLORS, EYES, HATS } from "../src/wardrobe.js";
 
@@ -37,13 +37,6 @@ test("another guy brings his own colour and eyes, but keeps what you chose", () 
   const chosen = { ...DEFAULT_APPEARANCE, color: "violet", eyes: "glasses", hat: "cap" };
   assert.deepEqual(withGuy(chosen, "dino"), { ...chosen, guy: "dino" });
   for (const id of Object.keys(GUYS)) assert.deepEqual(withGuy(withGuy(DEFAULT_APPEARANCE, id), "robot"), { ...DEFAULT_APPEARANCE }, "there and back: " + id);
-});
-
-test("partLabel names a choice", () => {
-  assert.equal(partLabel("color", "coral"), "Coral");
-  assert.equal(partLabel("guy", "cat"), "Loaf cat");
-  assert.equal(partLabel("guy", "nope"), "");
-  assert.equal(partLabel("nope", "x"), "");
 });
 
 test("normalize repairs anything", () => {

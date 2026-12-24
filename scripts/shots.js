@@ -95,14 +95,16 @@ export function contactSheet(cells, { cols = 4, scale = 4, gap = 1 } = {}) {
   return sheet;
 }
 
-/** The picture at the top of the README: different pets, each in the middle of something. */
+/** The picture in the README: every mate once, each in the middle of something. */
 const LINEUP = [
   ["idle::calm", {}],
   ["working:Read:docs", { guy: "dino", color: "sky", hat: "bucket" }],
   ["party::cheer", { guy: "cat", color: "orange", eyes: "closed" }],
   ["waiting::wave", { guy: "wisp", color: "mint" }],
-  ["working:Bash:run", { guy: "robot", color: "coral", eyes: "glasses", hat: "headphones" }],
-  ["talking::report", { guy: "dino", color: "violet", hat: "tophat" }],
+  ["working:Bash:run", { guy: "penguin", color: "sky", hat: "headphones" }],
+  ["working:Edit:diff", { guy: "meerkat", color: "orange", eyes: "big" }],
+  ["working:Todo:checklist", { guy: "sprout", color: "coral" }],
+  ["talking::report", { guy: "handheld", color: "violet" }],
 ];
 const LINEUP_FILE = "docs/lineup.png";
 
@@ -150,7 +152,7 @@ Usage
   node scripts/shots.js [options] [pose ...]
 
 What gets drawn
-  (nothing named)      the README picture: six pets, written to ${LINEUP_FILE}
+  (nothing named)      the README picture: every mate, written to ${LINEUP_FILE}
   --icon               the plugin's icon, written to ${ICON_FILE}
   --all                every pose in the page's Preview menu
   pose ...             just those. A pose is state:tool:variant, as --list shows them.
@@ -319,7 +321,7 @@ function plan(opt) {
   if (opt.icon) return { out: opt.out ? resolve(opt.out) : resolve(ROOT, ICON_FILE) };
   const lineup = opt.poses.length === 0;
   const jobs = lineup ? LINEUP : opt.poses.map(pose => [pose, opt.look]);
-  const cols = opt.cols || (opt.frames > 1 ? opt.frames : lineup ? 3 : Math.min(6, jobs.length));
+  const cols = opt.cols || (opt.frames > 1 ? opt.frames : lineup ? 4 : Math.min(6, jobs.length));
   const rows = Math.ceil((jobs.length * opt.frames) / cols);
   const width = cols * SCREEN.W * opt.scale + cols + 1, height = rows * SCREEN.H * opt.scale + rows + 1;
   if (width * height > MAX_PIXELS) {

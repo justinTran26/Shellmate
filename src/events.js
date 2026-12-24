@@ -44,7 +44,7 @@
  *   }
  */
 
-import { ASK_TOOLS, NOD_MS, PARTY_MS, SAD_MS, TALK_MIN_MS, askedIn, isTestRun, talkMs } from "./rules.js";
+import { ASK_TOOLS, NOD_MS, PARTY_MS, SAD_MS, askedIn, isTestRun, talkMs } from "./rules.js";
 
 export const EVENT_TYPES = Object.freeze([
   "session_start", "prompt", "tool_start", "tool_end", "assistant_text",
@@ -76,8 +76,6 @@ export const GAP_MIN = 500;
 export const GAP_MAX = 6000;
 /** A tool call stays on screen at least this long, however fast it really was, so its pose can be seen. */
 export const TOOL_MIN = 1200;
-/** Something said is given at least this long before the next thing happens (longer for a longer remark). */
-export const TALK_MIN = TALK_MIN_MS;
 /** Time the session spent waiting for the user (before a prompt or an answer) is compressed, up to this. */
 export const REST_MAX = 12000;
 const REST_KNEE = 3000;

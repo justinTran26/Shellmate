@@ -12,9 +12,9 @@ Design one, and he stands above your message box and acts out what Claude is doi
 
 [Install](#install) · [Use it](#use-it) · [Privacy](#privacy) · [Questions](#questions) · [How it works](docs/how-it-works.md)
 
-<a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="A 35-second demo. A cat called Mochi is designed and hatches above the message box. He reads, edits and runs the tests along with Claude, and celebrates when they pass. The mates of two other chats stand beside him. One needs an answer, and a click on it opens that chat."></a>
+<a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="A 42-second demo. A cat called Mochi is designed and hatches above the message box. He reads, edits and runs the tests along with Claude, and celebrates when they pass. The mates of two other chats stand beside him. One needs an answer, and a click on it opens that chat. At the end a panel shows all three chats at once."></a>
 
-<sub>The plugin's own screens and animations, in a drawn chat window with made-up chats. <a href="docs/demo.mp4">Watch it as a video.</a></sub>
+<sub>The plugin at work, in a drawn chat window with made-up chats. <a href="docs/demo.mp4">Watch it as a video.</a></sub>
 
 </div>
 
@@ -50,7 +50,7 @@ running the tests, who is done, and who is waiting for you.
   chat and sleeps.
 - **Private.** No account, no AI calls, no network requests.
 
-![Six pets: a robot with a lit lightbulb, a dino in a bucket hat reading a book, a loaf cat jumping next to a green tick, a wisp waving with a question mark, a robot in headphones at a terminal, and a dino in a top hat reporting back](docs/lineup.png)
+![The eight mates, each at something: a robot with a lit lightbulb, a dino in a bucket hat reading a book, a loaf cat with a green tick, a wisp with a question mark, a penguin in headphones at a terminal, a meerkat editing a page, a sprout ticking off a list, and a game console reporting back.](docs/lineup.png)
 
 ## Install
 
@@ -144,16 +144,17 @@ works too, but Claude Code keeps commands waiting until the whole reply is done.
 
 ## Privacy
 
-The plugin only watches. It never allows, denies or changes anything, and it
-makes no network requests: it has no way to, and a test keeps it that way. The one message it keeps from Claude is a call for
-your mate: the word `shellmate` by itself, or one of the commands above.
+The plugin only watches. It never allows, denies or changes anything, and it makes no
+network requests: it has no way to, and a test keeps it that way. The one message it
+keeps from Claude is a call for your mate: the word `shellmate` by itself, or one of
+the commands above.
 
-It keeps a small file in your Claude Code folder: the mates you designed, and,
-while a chat is in use, a card so that your other chats can show it. The card has
-the chat's title, its project folder's name and a few words such as "Running the
-tests". It never holds your prompts, files, commands or their output. The dashboard
-is drawn from those cards and your mates, inside the Claude app, and from nothing else. When Claude
-ends a turn with a question, he shows it in that chat only, until you write again.
+It keeps a small file in your Claude Code folder: the mates you designed, and, while a
+chat is in use, a card so that your other chats can show it. The card has the chat's
+title, its project folder's name and a few words such as "Running the tests". It never
+holds your prompts, files, commands or their output. The dashboard is drawn from those
+cards and your mates, inside the Claude app, and from nothing else. When Claude ends a
+turn with a question, he shows it in that chat only, until you write again.
 [SECURITY.md](SECURITY.md) has the full list, and says how to report a problem.
 
 ## Questions
@@ -193,9 +194,10 @@ nothing goes on until you write in that chat. It waits in the row for up to five
 had last.
 
 **Why is a chat not on the dashboard?** You sent its mate home, nothing has happened
-there for 15 minutes, or it runs in the cloud. The chat you are in is always there. A chat you closed Shellmate in is there
-as an egg once there is work in it. A chat that was open before you updated Shellmate
-shows up as it did, but to see the dashboard in it, type `/reload-plugins` there first.
+there for 15 minutes, or it runs in the cloud. The chat you are in is always there. A
+chat you closed Shellmate in is there as an egg once there is work in it. A chat that
+was open before you updated Shellmate shows up as it did, but to see the dashboard in
+it, type `/reload-plugins` there first.
 
 **Can I watch old sessions?** Yes, in the browser: see below.
 

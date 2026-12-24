@@ -77,6 +77,20 @@ test("a picture that changes in the middle of an animation goes on from there, a
   assert.ok(next.take > began.take);
 });
 
+test("he is seen at every step, also one that is over in a blink", () => {
+  for (let gap = 1500; gap <= 6000; gap += 250) {
+    const { pet, after, hear } = setup(), seen = new Set(), look = ms => { for (; ms > 0; ms -= 250) { after(250); seen.add(pet.scene().detail); } };
+    hear("UserPromptSubmit", { prompt: "hi" }); after(3000);
+    for (let n = 0; n < 6; n++) {
+      const step = { tool_name: n % 2 ? "Edit" : "Read", tool_input: { file_path: `/x/${n}.js` }, tool_use_id: "u" + n };
+      hear("PreToolUse", step); after(10); hear("PostToolUse", { ...step, tool_response: {} });
+      look(gap);
+    }
+    look(3000);
+    for (let n = 0; n < 6; n++) assert.ok([...seen].some(detail => detail.endsWith(`${n}.js`)), `step ${n} of six, ${gap} ms apart`);
+  }
+});
+
 test("the same short animation twice in a row is shown twice", () => {
   const { after, hear } = setup(), takes = new Set();
   hear("UserPromptSubmit"); after(3000);

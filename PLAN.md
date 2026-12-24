@@ -16,9 +16,9 @@ file needs fixing.
   plays is decided by session facts (the tool, the file or command, how long
   it has lasted, how many failures in a row), never by chance.
 - Obvious at a glance, and calm. Each state has one recognisable symbol, drawn
-  cleanly and held or used by the pet: a lightbulb for thinking, an open book
-  for reading, a speech bubble for talking, a wave and a question mark when it needs you.
-  One clear motion per pose; the pet stays in one place. Obvious beats busy.
+  cleanly and held or used by the pet: a lightbulb for thinking, an open book for
+  reading, a speech bubble for talking, a wave and a question mark when it needs
+  you. One clear motion per pose; the pet stays in one place. Obvious beats busy.
 - Its own look, not a copy of an existing toy or character: a plain habitat
   card, bold simple silhouettes, and a creature "type" that sets its colours.
 - Runs entirely on the local machine. No AI calls, no accounts, no paid
@@ -50,8 +50,9 @@ Not goals for now: a desktop or menu-bar app of its own, sound.
 - Build-your-pet: a name, a mate, a colour, eyes and a hat, saved in the browser.
 - A Preview menu that shows any single pose.
 - A stage (`src/stage.js`) between the session and the drawing, which lets
-  every animation finish before the next one begins. It never puts the pet
-  more than two times `HURRY_MS` behind.
+  every animation finish before the next one begins, and shows a step that was
+  over in a blink before the pet goes back to thinking. It never puts him more
+  than two times `HURRY_MS` behind.
 - One page with the pet in the middle: his card holds the controls, "Change
   session" the three sources, and "Stats and events" folds the rest away.
 - A renderer that draws everything from data on a canvas, and a script that
@@ -319,11 +320,11 @@ Limits that shaped it:
   off until the page's checkbox turns it on, why the wait is short, and why
   there is an "Answer in Claude Code" button. Whether a permission prompt is
   held back the same way in a terminal session is not known (2.2).
-- **Not everything is answerable.** A plan (`ExitPlanMode`) is never held: it
-  is too long to approve from under a pet. A request (all of its fields,
-  not only the command) longer than the page can show in full gets "Deny" and "Answer in Claude Code", not "Allow".
-  Free text cannot be given: a question's "Other" has to be typed in
-  Claude Code.
+- **Not everything is answerable.** A plan (`ExitPlanMode`) is never held: it is too
+  long to approve from under a pet. A request (all of its fields, not only the
+  command) longer than the page can show in full gets "Deny" and "Answer in Claude
+  Code", not "Allow". Free text cannot be given: a question's "Other" has to be
+  typed in Claude Code.
 - **The pet cannot start a conversation.** No hook can put a prompt into a
   session.
 
@@ -419,11 +420,11 @@ yardstick (5.5).
 ### 5.5 What live mode changes
 
 - **Time.** Replay rules assume squeezed time. Live, the thresholds in
-  `src/direct.js` have real-time values (`LIVE_TIMING`: a minute of waiting
-  before the pet gets impatient, not a few seconds), and after a turn the
-  pet holds up a flag for `LIVE_DOZE_MS` ("Your turn") before it falls asleep. A tool call that took
-  a few milliseconds still shows for `LIVE_TOOL_MIN`, and the pet is never
-  more than `LIVE_LAG_MAX` behind.
+  `src/direct.js` have real-time values (`LIVE_TIMING`: a minute of waiting before
+  the pet gets impatient, not a few seconds), and after a turn the pet holds up a
+  flag for `LIVE_DOZE_MS` ("Your turn") before it falls asleep. A tool call that
+  took a few milliseconds still shows for `LIVE_TOOL_MIN`, and the pet is never more
+  than `LIVE_LAG_MAX` behind.
 - **Energy** drains towards a fixed budget of `LIVE_BUDGET_WINDOWS` context
   windows, since the session's total is not known until it ends.
 - **Waiting** is real: a `PermissionRequest` produces the `waiting` event at
@@ -437,16 +438,16 @@ yardstick (5.5).
   click cannot land on another's.
 - **The page's network rule.** `index.html` allows requests to the page's own
   origin and nowhere else (`connect-src 'self'`).
-- **The server is a security boundary.** It listens on `127.0.0.1` only.
-  A hook post must come from this machine, to the server's own `Host`, with
-  the secret made at install time, and with no `Origin` header (so no web
-  page can send one). The page's requests must be same-origin and carry a
-  key, new at each start, that is only in the link `npm start` prints: an
-  `Origin` header alone proves nothing about a program that is not a browser.
-  What is streamed is the normalized event, never the hook payload; the one
-  exception is a pending question, where the whole request or the options are
-  shown so that the click is an informed one. An answer must name the one request it is for, and can be
-  used once. Nothing is written to disk but the secret.
+- **The server is a security boundary.** It listens on `127.0.0.1` only. A hook post
+  must come from this machine, to the server's own `Host`, with the secret made at
+  install time, and with no `Origin` header (so no web page can send one). The
+  page's requests must be same-origin and carry a key, new at each start, that is
+  only in the link `npm start` prints: an `Origin` header alone proves nothing about
+  a program that is not a browser. What is streamed is the normalized event, never
+  the hook payload; the one exception is a pending question, where the whole request
+  or the options are shown so that the click is an informed one. An answer must name
+  the one request it is for, and can be used once. Nothing is written to disk but
+  the secret.
 - **Failing safe.** With the server stopped, a hook fails and Claude Code
   carries on; it says that the hook failed (2.2).
 
@@ -458,9 +459,9 @@ yardstick (5.5).
 - **Pixel art drawn in code** from small grids and geometry, so there are no
   image assets to manage and poses are easy to change.
 - **No dependencies at run time.** The linter is the only package.
-- **Tests with Node's built-in runner.** Everything except `main.js`,
-  `builder.js`, `dashboard.js` and `popout.js` is plain logic that needs no browser, including the renderer,
-  which draws to a stand-in canvas. Lint fails if page globals are used
+- **Tests with Node's built-in runner.** Everything except `main.js`, `builder.js`,
+  `dashboard.js` and `popout.js` is plain logic that needs no browser, including the
+  renderer, which draws to a stand-in canvas. Lint fails if page globals are used
   outside those four files.
 - **No network beyond this machine.** A content security policy on the page
   limits requests to the page's own origin, so an opened transcript has

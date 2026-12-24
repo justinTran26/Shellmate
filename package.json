@@ -1,7 +1,10 @@
 {
   "name": "shellmate",
   "version": "0.2.0",
-  "description": "A pixel pet that lives through a Claude Code session.",
+  "description": "A pixel pet for every Claude Code chat.",
+  "homepage": "https://github.com/justinTran26/Shellmate#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/justinTran26/Shellmate.git" },
+  "bugs": "https://github.com/justinTran26/Shellmate/issues",
   "private": true,
   "type": "module",
   "license": "MIT",
